@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+import copy
+from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import numpy as np
 import polars as pl
@@ -22,6 +23,10 @@ from ..features import (
 )
 from ..panel import Panel, steps
 from ._estimators import Encoder, fit_estimator, predict_estimator, quantile_params, validate
+
+if TYPE_CHECKING:
+    from .._engine import Leaf
+    from .._paths import _PathSampler
 
 __all__ = ["Direct", "MultiOutput", "Recursive"]
 
@@ -53,7 +58,14 @@ def _groups(
     return groups
 
 
-def _training_grid(panel: Panel, fields: list[str], h: int) -> pl.DataFrame:
+def _training_grid(panel: Panel, h: int) -> pl.DataFrame:
+    # Direct horizons and recursive lookback checks can reuse an
+    # ordered source. Each model recomputes its own scale and features.
+    columns = [*_id(panel), panel.target, *panel.static, *panel.known, *panel.observed]
+    if panel.weight:
+        columns.append(panel.weight)
+    columns.extend(c for c in panel.frame.collect_schema() if c.startswith("_zk_"))
+    fields = list(dict.fromkeys([*columns, "__step"]))
     # Multi-horizon fits already need a materialized grid. Check the original
     # order once here to avoid sorting a wide, ordered history in every fold.
     grid = panel._indexed(sort=False).select(fields).filter(pl.col("__step") <= h).collect()
@@ -110,6 +122,11 @@ class Tabular:
         default=None, init=False, repr=False, compare=False
     )
 
+    _capabilities: ClassVar[Capabilities] = Capabilities()
+    _column_major: ClassVar[bool] = False
+    _history_only: ClassVar[bool] = False
+    _split_paths: ClassVar[bool] = True
+
     def __post_init__(self) -> None:
         """Validate estimator options and normalize feature settings."""
         validate(self)
@@ -123,29 +140,30 @@ class Tabular:
         object.__setattr__(self, "transforms", tuple(self.transforms))
         if self.monotone and not set(self.monotone.values()) <= {-1, 0, 1}:
             raise ValueError("monotone values must be -1, 0, or 1")
-        if isinstance(self, Recursive) and self.observed not in (None, "hold"):
-            raise ValueError("Recursive observed must be 'hold' or None")
 
     @property
     def capabilities(self) -> Capabilities:
         """Return the input and uncertainty capabilities."""
-        return Capabilities(
-            requires_h=not isinstance(self, Recursive), sampling=isinstance(self, Recursive)
-        )
+        return self._capabilities
 
     def replace(self, **changes: Any) -> Self:
         """Create a new model with selected options changed."""
         return replace(self, **changes)
 
-    def inputs(self, panel: Panel) -> tuple[str, ...]:
-        """Resolve input columns and validate the feature plan without reading data."""
+    def _seeded(self, seed: int) -> Self:
+        estimator = copy.deepcopy(self.estimator)
+        if not hasattr(estimator, "set_params") or "random_state" not in estimator.get_params():
+            raise ValueError("Bag needs an estimator with random_state")
+        estimator.set_params(random_state=seed)
+        return self.replace(estimator=estimator)
+
+    def _validate_roles(self, panel: Panel) -> None:
         if set(self.by or ()) - set((*panel.keys, *panel.static)):
             raise ValueError("by must use only key or static columns")
-        if isinstance(self, Recursive) and self.observed != "hold":
-            if any(col in panel.observed for col, _ in lag_names(self.features).values()):
-                raise ValueError(
-                    'Recursive observed lags require observed="hold" or zk.models.Direct'
-                )
+
+    def inputs(self, panel: Panel) -> tuple[str, ...]:
+        """Resolve input columns and validate the feature plan without reading data."""
+        self._validate_roles(panel)
         columns = (*panel.static, *panel.known, *feature_names(self.features))
         if set(self.exclude) - set(columns):
             raise ValueError(
@@ -165,27 +183,30 @@ class Tabular:
         return names
 
     def _plan(self, p: Panel, h: int) -> dict[int, list[int]]:
-        if not isinstance(self, Direct):
-            return {1: [1]}
-        if self.steps:
-            chosen = sorted(_positive(x, p.freq) for x in self.steps)
-            if chosen[-1] > h or len(set(chosen)) != len(chosen):
-                raise ValueError("Direct steps must be distinct and inside h")
-            return {n: [n] for n in chosen}
-        width = h if self.block == "all" else _positive(self.block, p.freq)
-        return {
-            min(i + width, h): list(range(i + 1, min(i + width, h) + 1)) for i in range(0, h, width)
-        }
+        return {1: [1]}
+
+    def _clamp(self, panel: Panel, step: int, h: int | None) -> int:
+        return 1
+
+    def _importance_steps(self, fitted: _Fitted, clamp: int) -> Sequence[int]:
+        return fitted.plan[clamp]
+
+    def _targets(self, p: Panel, h: int) -> list[str]:
+        return [p.target]
+
+    def _labels(self, df: pl.DataFrame, targets: list[str]) -> np.ndarray:
+        return df[targets[0]].to_numpy()
+
+    def _check_quantile(self, q: float) -> None:
+        raise ValueError("quantile_regression requires a Direct model")
 
     def training_frame(self, panel: Panel, step: int = 1, *, h: int | None = None) -> pl.LazyFrame:
         """Build the training matrix including targets and keys for inspection."""
         if step < 1:
             raise ValueError("step must be at least one")
         names = self.inputs(panel)
-        clamp = step if isinstance(self, Direct) else 1
-        if isinstance(self, Direct) and h:
-            clamp = next(n for n, ss in self._plan(panel, h).items() if step in ss)
-        df = self._frame(panel, names, clamp, h or (step if isinstance(self, Direct) else 1))
+        clamp = self._clamp(panel, step, h)
+        df = self._frame(panel, names, clamp, h or clamp)
         return df.drop("__step")
 
     def _inputs(self, p: Panel, names: tuple[str, ...], clamp: int) -> pl.LazyFrame:
@@ -207,7 +228,7 @@ class Tabular:
         if not indexed:
             # One-step recursive estimation sees the training history. Its
             # prediction loop appends known future rows through horizon h.
-            stop = 0 if isinstance(self, Recursive) else h
+            stop = 0 if self._history_only else h
             p = p.replace(frame=p._indexed().filter(pl.col("__step") <= stop).drop("cutoff"))
         metadata = [p.target, "__step"]
         if p.weight:
@@ -223,13 +244,12 @@ class Tabular:
             features = self._inputs(p, names, clamp)
         # Both plans emit one row per panel row sorted by keys and time.
         frame = pl.concat([features, labels], how="horizontal")
-        if not isinstance(self, Recursive):
+        if not self._history_only:
             frame = frame.filter(pl.col("__step") <= 0)
         if self.history is not None:
             frame = frame.filter(pl.col("__step") > -_positive(self.history, p.freq))
-        targets = [p.target]
-        if isinstance(self, MultiOutput):
-            targets.extend(f"_zk_target_{i}" for i in range(1, h))
+        targets = self._targets(p, h)
+        if len(targets) > 1:
             frame = frame.with_columns(
                 pl.col(p.target).shift(-i).over(p.keys, order_by=p.time).alias(targets[i])
                 for i in range(1, h)
@@ -241,67 +261,15 @@ class Tabular:
             frame = frame.with_columns(weight.alias("_zk_weight"))
         return frame.drop_nulls(targets + (list(names) if self.dropna else []))
 
-    def _checked_history(
-        self, p: Panel, names: tuple[str, ...], n: int, h: int, *, complete: bool
-    ) -> tuple[Panel, pl.LazyFrame, pl.DataFrame]:
-        history = p.frame.filter(pl.col("__step") <= 0).collect()
-        training = p.replace(frame=history)
-        matrix = self._inputs(training, names, 1).collect(engine="in-memory")
-
-        def agrees(full: pl.Series, tail: pl.Series) -> bool:
-            if full.equals(tail):
-                return True
-            if not full.dtype.is_float() or not full.is_null().equals(tail.is_null()):
-                return False
-            # Floating rolling sums can differ by a few rounding units when
-            # an earlier value enters and leaves the full-history window.
-            eps = np.finfo(np.float32 if full.dtype == pl.Float32 else np.float64).eps
-            return full.is_close(tail, rel_tol=float(16 * eps), nans_equal=True).all()
-
-        if complete:
-            # Validated expanding histories have one observation at each
-            # timestamp through step zero, including shorter series.
-            ends = (history["__step"] == 0).arg_true()
-            bounded = p.frame.filter(pl.col("__step") >= -n).collect()
-            retained = bounded.filter(pl.col("__step") <= 0)
-            last = (retained["__step"] == 0).arg_true()
-        else:
-            # For series ending before the cutoff, index the last actual
-            # row in each run, rather than assuming it is at step zero.
-            key = pl.col(p.keys[0]) if len(p.keys) == 1 else pl.struct(p.keys)
-            ends = history.select(
-                key.rle().struct.field("len").cast(pl.Int64).cum_sum() - 1
-            ).to_series()
-            starts = (ends - n).clip(lower_bound=(ends + 1).shift(1, fill_value=0))
-            rows = pl.int_ranges(starts, ends + 1, eager=True).explode()
-            retained = history[rows]
-            last = (ends + 1 - starts).cum_sum() - 1
-            future = p.frame.filter(pl.col("__step").is_between(1, h)).collect()
-            bounded = pl.concat([retained, future]).sort(_id(p))
-
-        full = matrix[ends]
-        tail = (
-            self._inputs(p.replace(frame=retained), names, 1)
-            .gather(last)
-            .collect(engine="in-memory")
-        )
-        if not all(agrees(full[c], tail[c]) for c in full.columns):
-            raise ValueError(
-                "Recursive lookback changes the last feature row, increase lookback or use None"
-            )
-
-        # These rows were already gathered for validation. Retain the
-        # bounded grid so prediction on the same panel avoids collecting
-        # the full history again. Updates always use their new panel.
-        return training, matrix.lazy(), bounded
+    def _training_frames(self, fitted: _Fitted) -> Iterator[tuple[int, pl.DataFrame]]:
+        for clamp in fitted.plan:
+            yield clamp, self._frame(fitted.training, fitted.names, clamp, fitted.h).collect()
 
     def fit(self, panel: Panel, h: int, quantiles: Sequence[float] | None = None) -> _Fitted:
         """Clone, partition, and train the estimators required by this strategy."""
         names = self.inputs(panel)
         if quantiles:
-            if not isinstance(self, Direct):
-                raise ValueError("quantile_regression requires a Direct model")
-            quantile_params(self.estimator, quantiles[0])
+            self._check_quantile(quantiles[0])
         plan = self._plan(panel, h)
         merged: set[tuple[Any, ...]] = set()
         by = self.by or ()
@@ -311,46 +279,8 @@ class Tabular:
                 counts.filter(pl.col("_n") < self.min_series).select(by).collect().iter_rows()
             )
         payload = _Fitted(self, h, names, plan, merged, panel)
-        target_names = [panel.target]
-        if isinstance(self, MultiOutput):
-            target_names.extend(f"_zk_target_{i}" for i in range(1, h))
-        indexed = len(plan) > 1 or (isinstance(self, Recursive) and self.lookback is not None)
-        training = panel
-        future_steps = None
-        if indexed:
-            # Direct horizons and recursive lookback checks can reuse an
-            # ordered source. Each model recomputes its own scale and features.
-            columns = [*_id(panel), panel.target, *panel.static, *panel.known, *panel.observed]
-            if panel.weight:
-                columns.append(panel.weight)
-            columns.extend(c for c in panel.frame.collect_schema() if c.startswith("_zk_"))
-            fields = list(dict.fromkeys([*columns, "__step"]))
-            grid = _training_grid(panel, fields, h)
-            training = panel.replace(frame=grid)
-            if (
-                isinstance(self, Direct)
-                and panel.known
-                and panel._masked is not None
-                and _rolling_source(panel) is None
-            ):
-                future_steps = grid["__step"]
-        features = None
-        if isinstance(self, Recursive) and self.lookback is not None:
-            n = _positive(self.lookback, panel.freq)
-            training, features, payload.tail = self._checked_history(
-                training, names, n, h, complete=panel._starts is not None
-            )
-        for clamp in plan:
-            if future_steps is not None:
-                # The feature pass for training already evaluated the future
-                # covariates on the masked panel. Keep only the rows assigned
-                # to this estimator, never the full training matrix.
-                matrix = self._inputs(training, names, clamp).collect()
-                payload.future_rows[clamp] = matrix[future_steps.is_in(plan[clamp]).arg_true()]
-                features = matrix.lazy()
-            frame = self._frame(
-                training, names, clamp, h, indexed=indexed, features=features
-            ).collect()
+        target_names = self._targets(panel, h)
+        for clamp, frame in self._training_frames(payload):
             if frame.is_empty():
                 raise ValueError(
                     f"No training rows for step {clamp}, check lags, history and missing values"
@@ -365,21 +295,14 @@ class Tabular:
 
             def train(df: pl.DataFrame) -> _EstimatorSet:
                 excluded = select_relevant(self.features, df, panel.target)
-                # Direct horizons rebuild whole matrices. Preserve their
-                # column layout for backends that accept it. Recursive calls
-                # repeatedly score small batches of individual feature rows.
                 encoder = Encoder.fit(
                     df,
                     tuple(n for n in names if n not in excluded),
                     self,
-                    column_major=isinstance(self, Direct),
+                    column_major=self._column_major,
                 )
                 X, _ = encoder.encode(df)
-                y = (
-                    df.select(target_names).to_numpy()
-                    if isinstance(self, MultiOutput)
-                    else df[panel.target].to_numpy()
-                )
+                y = self._labels(df, target_names)
                 weights = df["_zk_weight"].to_numpy() if "_zk_weight" in df else None
                 validation = None
                 if self.early_stopping is not None:
@@ -403,6 +326,73 @@ class Tabular:
             for key, model in zip(parts, trained, strict=True):
                 payload.models[clamp, key] = model
         return payload
+
+    def _predict(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        h: int,
+        quantiles: Sequence[float],
+        errors: pl.DataFrame | None,
+    ) -> pl.DataFrame:
+        ids = _id(panel)
+        names = fitted._columns(panel)
+        parts = []
+        # All horizon models use the same time-ordered input. Materialize
+        # the grid once so each clamp only rebuilds the features.
+        grid = panel._indexed().filter(pl.col("__step") <= h).drop("cutoff").collect()
+        offsets = grid["__step"]
+        p = panel.replace(frame=grid.drop("__step"))
+        for clamp, forecast_steps in fitted.plan.items():
+            selected = [s for s in forecast_steps if s <= h]
+            if not selected:
+                continue
+            positions = offsets.is_in(selected).arg_true()
+            frame = (
+                featurize(p, self.features, step=clamp, ordered=True)
+                .select(names)
+                .gather(positions)
+                .collect()
+            )
+            parts.append(fitted._run(frame, ids, clamp, quantiles))
+        if not parts:
+            raise ValueError("No requested Direct steps inside this horizon")
+        return fitted._finish(panel, parts)
+
+    def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+        """Cache complete out-of-sample errors for each horizon and model."""
+        from .. import uncertainty
+        from ..evaluation import backtest
+        from ..splits import expanding
+
+        f, name, p = sampler.fitted, sampler.name, sampler.panel
+        label = f"{name}.paths"
+        if label not in f.state:
+            fc = f.spec.replace(
+                models={name: f.spec.models[name]},
+                adjustments=(),
+                uncertainty=uncertainty._point(),
+            )
+            size = (
+                f._history._with_cutoff()
+                .filter(pl.col(p.time) <= pl.col("cutoff"))
+                .group_by(p.keys)
+                .len()
+                .select(pl.col("len").min())
+                .collect()
+                .item()
+            )
+            # Leave at least half the history for training each estimator.
+            folds = min(4, int(size or 0) // (2 * f.h))
+            if folds < 1:
+                raise ValueError(
+                    f"{name} sample requires enough history for a complete validation horizon"
+                )
+            bt = backtest(fc, f.panel, expanding(f.h, folds))
+            f.state[label] = bt.select(
+                *p.keys, "fold", "step", (pl.col("actual") - pl.col("pred")).alias("error")
+            )
+        return sampler.resample(base, f.state[label])
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -464,6 +454,10 @@ class Direct(Tabular):
     block: int | str = 1
     steps: Sequence[int | str] | None = None
 
+    # Horizon models consume whole matrices. Preserve column layout for
+    # backends that accept it.
+    _column_major = True
+
     def __post_init__(self) -> None:
         """Validate estimator options and normalize feature settings."""
         super().__post_init__()
@@ -473,6 +467,65 @@ class Direct(Tabular):
             object.__setattr__(self, "steps", tuple(self.steps))
         if isinstance(self.block, int) and self.block < 1:
             raise ValueError("Direct block must be positive or 'all'")
+
+    def _plan(self, p: Panel, h: int) -> dict[int, list[int]]:
+        if self.steps:
+            chosen = sorted(_positive(x, p.freq) for x in self.steps)
+            if chosen[-1] > h or len(set(chosen)) != len(chosen):
+                raise ValueError("Direct steps must be distinct and inside h")
+            return {n: [n] for n in chosen}
+        width = h if self.block == "all" else _positive(self.block, p.freq)
+        return {
+            min(i + width, h): list(range(i + 1, min(i + width, h) + 1)) for i in range(0, h, width)
+        }
+
+    def _clamp(self, panel: Panel, step: int, h: int | None) -> int:
+        if not h:
+            return step
+        return next(n for n, ss in self._plan(panel, h).items() if step in ss)
+
+    def _check_quantile(self, q: float) -> None:
+        quantile_params(self.estimator, q)
+
+    def _training_frames(self, fitted: _Fitted) -> Iterator[tuple[int, pl.DataFrame]]:
+        if len(fitted.plan) == 1:
+            yield from super()._training_frames(fitted)
+            return
+        panel, names, h = fitted.training, fitted.names, fitted.h
+        grid = _training_grid(panel, h)
+        training = panel.replace(frame=grid)
+        future_steps = None
+        if panel.known and panel._masked is not None and _rolling_source(panel) is None:
+            future_steps = grid["__step"]
+        for clamp, forecast_steps in fitted.plan.items():
+            features = None
+            if future_steps is not None:
+                # The feature pass for training already evaluated the future
+                # covariates on the masked panel. Keep only the rows assigned
+                # to this estimator, never the full training matrix.
+                matrix = self._inputs(training, names, clamp).collect()
+                fitted.future_rows[clamp] = matrix[future_steps.is_in(forecast_steps).arg_true()]
+                features = matrix.lazy()
+            yield (
+                clamp,
+                self._frame(training, names, clamp, h, indexed=True, features=features).collect(),
+            )
+
+    def _predict(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        h: int,
+        quantiles: Sequence[float],
+        errors: pl.DataFrame | None,
+    ) -> pl.DataFrame:
+        if panel is fitted.training and h == fitted.h and fitted.future_rows:
+            parts = [
+                fitted._run(frame, _id(panel), clamp, quantiles)
+                for clamp, frame in fitted.future_rows.items()
+            ]
+            return fitted._finish(panel, parts)
+        return super()._predict(fitted, panel, h, quantiles, errors)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -534,6 +587,204 @@ class Recursive(Tabular):
     lookback: int | str | None = None
     observed: str | None = None
 
+    _capabilities = Capabilities(requires_h=False, sampling=True)
+    _history_only = True
+    _split_paths = False
+
+    def __post_init__(self) -> None:
+        """Check the treatment of observed inputs."""
+        super().__post_init__()
+        if self.observed not in (None, "hold"):
+            raise ValueError("Recursive observed must be 'hold' or None")
+
+    def _validate_roles(self, panel: Panel) -> None:
+        super()._validate_roles(panel)
+        if self.observed != "hold" and any(
+            col in panel.observed for col, _ in lag_names(self.features).values()
+        ):
+            raise ValueError('Recursive observed lags require observed="hold" or zk.models.Direct')
+
+    def _training_frames(self, fitted: _Fitted) -> Iterator[tuple[int, pl.DataFrame]]:
+        if self.lookback is None:
+            yield from super()._training_frames(fitted)
+            return
+        panel, names, h = fitted.training, fitted.names, fitted.h
+        indexed = panel.replace(frame=_training_grid(panel, h))
+        n = _positive(self.lookback, panel.freq)
+        training, features, fitted.tail = self._checked_history(
+            indexed, names, n, h, complete=panel._starts is not None
+        )
+        yield 1, self._frame(training, names, 1, h, indexed=True, features=features).collect()
+
+    def _checked_history(
+        self, p: Panel, names: tuple[str, ...], n: int, h: int, *, complete: bool
+    ) -> tuple[Panel, pl.LazyFrame, pl.DataFrame]:
+        history = p.frame.filter(pl.col("__step") <= 0).collect()
+        training = p.replace(frame=history)
+        matrix = self._inputs(training, names, 1).collect(engine="in-memory")
+
+        def agrees(full: pl.Series, tail: pl.Series) -> bool:
+            if full.equals(tail):
+                return True
+            if not full.dtype.is_float() or not full.is_null().equals(tail.is_null()):
+                return False
+            # Floating rolling sums can differ by a few rounding units when
+            # an earlier value enters and leaves the full-history window.
+            eps = np.finfo(np.float32 if full.dtype == pl.Float32 else np.float64).eps
+            return full.is_close(tail, rel_tol=float(16 * eps), nans_equal=True).all()
+
+        if complete:
+            # Validated expanding histories have one observation at each
+            # timestamp through step zero, including shorter series.
+            ends = (history["__step"] == 0).arg_true()
+            bounded = p.frame.filter(pl.col("__step") >= -n).collect()
+            retained = bounded.filter(pl.col("__step") <= 0)
+            last = (retained["__step"] == 0).arg_true()
+        else:
+            # For series ending before the cutoff, index the last actual
+            # row in each run, rather than assuming it is at step zero.
+            key = pl.col(p.keys[0]) if len(p.keys) == 1 else pl.struct(p.keys)
+            ends = history.select(
+                key.rle().struct.field("len").cast(pl.Int64).cum_sum() - 1
+            ).to_series()
+            starts = (ends - n).clip(lower_bound=(ends + 1).shift(1, fill_value=0))
+            rows = pl.int_ranges(starts, ends + 1, eager=True).explode()
+            retained = history[rows]
+            last = (ends + 1 - starts).cum_sum() - 1
+            future = p.frame.filter(pl.col("__step").is_between(1, h)).collect()
+            bounded = pl.concat([retained, future]).sort(_id(p))
+
+        full = matrix[ends]
+        tail = (
+            self._inputs(p.replace(frame=retained), names, 1)
+            .gather(last)
+            .collect(engine="in-memory")
+        )
+        if not all(agrees(full[c], tail[c]) for c in full.columns):
+            raise ValueError(
+                "Recursive lookback changes the last feature row, increase lookback or use None"
+            )
+
+        # These rows were already gathered for validation. Retain the
+        # bounded grid so prediction on the same panel avoids collecting
+        # the full history again. Updates always use their new panel.
+        return training, matrix.lazy(), bounded
+
+    def _recursive_numeric(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        lagged: _RecursiveFeatures,
+        h: int,
+        model: _EstimatorSet,
+    ) -> pl.DataFrame:
+        # Keep the recursive state in Polars. The estimator consumes only
+        # its numeric columns, and neither identifiers nor diagnostics are
+        # needed until the entire forecast path has been produced.
+        ids = _id(panel)
+        names = list(model.encoder.names)
+        forecast = np.empty((len(lagged.first), h))
+        for s in range(1, h + 1):
+            frame = lagged.rows(names, s)
+            if all(dtype.is_float() for dtype in frame.dtypes):
+                matrix = frame.to_numpy(order="c", writable=True)
+                if not np.isfinite(matrix).all():
+                    # Preserve permitted nulls and reject explicit NaN / inf.
+                    _clean(frame, names)
+                X = matrix.astype(model.encoder.dtype, copy=False)
+            else:
+                _clean(frame, names)
+                X, _ = model.encoder.encode(frame)
+            values = predict_estimator(model.point, X)
+            predicted = values if values.ndim == 1 else values[:, 0]
+            if predicted.shape != (len(lagged.first),):
+                raise ValueError("Recursive estimator must return one prediction per series")
+            forecast[:, s - 1] = predicted
+            lagged.update(s, h, pl.Series("pred", predicted))
+
+        ids_frame = lagged.frame[ids]
+        fitted.unseen = ids_frame[list(panel.keys)][lagged.first].with_columns(
+            pl.lit(0, pl.UInt32).alias("unseen")
+        )
+        positions = pl.int_ranges(lagged.first, lagged.first + h, eager=True).explode()
+        return ids_frame[positions].with_columns(pl.Series("pred", forecast.ravel()))
+
+    def _predict(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        h: int,
+        quantiles: Sequence[float],
+        errors: pl.DataFrame | None,
+    ) -> pl.DataFrame:
+        ids = _id(panel)
+        names = fitted._columns(panel)
+        parts = []
+        # Only the target changes as each new step feeds the following
+        # lag expressions. A panel update rebuilds the ordered grid.
+        if panel is fitted.training and fitted.tail is not None and h == fitted.h:
+            grid = fitted.tail.clone()
+        else:
+            grid = panel._indexed().filter(pl.col("__step") <= h).drop("cutoff").collect()
+        if grid[panel.target].dtype != pl.Float64:
+            grid = grid.with_columns(pl.col(panel.target).cast(pl.Float64))
+        lookback = None if self.lookback is None else _positive(self.lookback, panel.freq)
+        lagged = _RecursiveFeatures.prepare(panel, grid, self.features, h, lookback)
+        if lagged is not None and not self.by and not quantiles and errors is None:
+            model = fitted.models[1, ()]
+            if not model.encoder.categories and model.encoder.names == fitted.names:
+                return self._recursive_numeric(fitted, panel, lagged, h, model)
+        for s in range(1, h + 1):
+            if lagged is not None:
+                frame = lagged.rows(names, s)
+            else:
+                working = grid
+                if lookback is not None:
+                    keep = lookback
+                    if self.observed == "hold":
+                        keep += s - 1
+                    history = grid.filter(pl.col("__step") < s).group_by(panel.keys).tail(keep)
+                    working = pl.concat([history, grid.filter(pl.col("__step") >= s)]).sort(ids)
+                p = panel.replace(frame=working.drop("__step").lazy())
+                # featurize and _indexed both guarantee key/time ordering.
+                positions = (working["__step"] == s).arg_true()
+                frame = (
+                    featurize(p, self.features, observed_step=s, ordered=True)
+                    .select(names)
+                    .gather(positions)
+                    .collect()
+                )
+            preds = fitted._run(frame, ids, 1, quantiles)
+            if errors is not None:
+                preds = (
+                    preds.join(errors, on=ids, how="left", nulls_equal=True, maintain_order="left")
+                    .with_columns((pl.col("pred") + pl.col("error").fill_null(0)).alias("pred"))
+                    .drop("error")
+                )
+            if self.by:
+                preds = preds.sort(ids)
+            parts.append(preds)
+            if lagged is not None:
+                lagged.update(s, h, preds["pred"])
+            elif s < h:
+                target = grid[panel.target].scatter((grid["__step"] == s).arg_true(), preds["pred"])
+                grid = grid.with_columns(target)
+        return fitted._finish(panel, parts)
+
+    def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+        samples = sampler.innovations(leaf, base)
+        p, h = sampler.panel, sampler.h
+        ids = _id(p)
+        chunks = []
+        for i, e in enumerate(samples.sort("sample").partition_by("sample")):
+            y = leaf.predict(p, h, (), sampler.update, errors=e.drop("sample"))
+            chunks.append(
+                base.drop("pred")
+                .join(y, on=ids, nulls_equal=True)
+                .with_columns(sample=pl.lit(i, pl.UInt32))
+            )
+        return pl.concat(chunks)
+
 
 @dataclass(frozen=True, kw_only=True)
 class MultiOutput(Tabular):
@@ -586,6 +837,63 @@ class MultiOutput(Tabular):
     ...     from sklearn.linear_model import Ridge
     ...     model = zk.models.MultiOutput(Ridge(), features=zk.lags("sales", 1, 7))
     """
+
+    def _importance_steps(self, fitted: _Fitted, clamp: int) -> Sequence[int]:
+        return range(1, fitted.h + 1)
+
+    def _targets(self, p: Panel, h: int) -> list[str]:
+        return [p.target, *(f"_zk_target_{i}" for i in range(1, h))]
+
+    def _labels(self, df: pl.DataFrame, targets: list[str]) -> np.ndarray:
+        # Keep a two-dimensional array even for a horizon of one.
+        return df.select(targets).to_numpy()
+
+    def _predict(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        h: int,
+        quantiles: Sequence[float],
+        errors: pl.DataFrame | None,
+    ) -> pl.DataFrame:
+        ids = _id(panel)
+        names = fitted._columns(panel)
+        parts = []
+        index = panel._indexed()
+        future = index.filter(pl.col("__step").is_between(1, h))
+        bounded = panel.replace(frame=index.filter(pl.col("__step") <= h).drop("cutoff", "__step"))
+        frame = (
+            featurize(bounded, self.features, ordered=True)
+            .select(names)
+            .join(
+                future.filter(pl.col("__step") == 1).select(ids),
+                on=ids,
+                how="semi",
+                nulls_equal=True,
+            )
+            .collect()
+        )
+        _clean(frame, fitted.names)
+        times = future.select(*ids, "__step").collect()
+        for group, df in _groups(frame, self.by or (), fitted.merged).items():
+            if (1, group) not in fitted.models:
+                raise ValueError(f"No fitted estimator for group {group}, refit the model")
+            model = fitted.models[1, group]
+            X, unseen = model.encoder.encode(df)
+            values = np.asarray(model.point.predict(X), dtype=float)
+            if values.size != len(df) * fitted.h:
+                raise ValueError(f"MultiOutput estimator must predict {fitted.h} values per row")
+            values = values.reshape(len(df), fitted.h)[:, :h]
+            wide = df.select(panel.keys).with_columns(
+                unseen,
+                pl.Series("pred", values).arr.to_list(),
+                pl.int_ranges(1, h + 1).alias("__step"),
+            )
+            long = wide.explode("pred", "__step")
+            parts.append(
+                times.join(long, on=[*panel.keys, "__step"], nulls_equal=True).drop("__step")
+            )
+        return fitted._finish(panel, parts)
 
 
 @dataclass
@@ -640,12 +948,7 @@ class _Fitted:
             if value is None:
                 continue
             coeff = np.abs(np.atleast_2d(value))
-            step_ids = (
-                list(range(1, self.h + 1))
-                if isinstance(self.spec, MultiOutput)
-                else self.plan[clamp]
-            )
-            for i, step in enumerate(step_ids):
+            for i, step in enumerate(self.spec._importance_steps(self, clamp)):
                 for name, score in zip(
                     m.encoder.columns, coeff[min(i, len(coeff) - 1)], strict=True
                 ):
@@ -671,39 +974,13 @@ class _Fitted:
             rows.append(df[ids].hstack(model.predict(df, qs, index)))
         return rows[0] if len(rows) == 1 else pl.concat(rows)
 
-    def _recursive_numeric(
-        self, panel: Panel, lagged: _RecursiveFeatures, h: int, model: _EstimatorSet
-    ) -> pl.DataFrame:
-        # Keep the recursive state in Polars. The estimator consumes only
-        # its numeric columns, and neither identifiers nor diagnostics are
-        # needed until the entire forecast path has been produced.
-        ids = _id(panel)
-        names = list(model.encoder.names)
-        forecast = np.empty((len(lagged.first), h))
-        for s in range(1, h + 1):
-            frame = lagged.rows(names, s)
-            if all(dtype.is_float() for dtype in frame.dtypes):
-                matrix = frame.to_numpy(order="c", writable=True)
-                if not np.isfinite(matrix).all():
-                    # Preserve permitted nulls and reject explicit NaN / inf.
-                    _clean(frame, names)
-                X = matrix.astype(model.encoder.dtype, copy=False)
-            else:
-                _clean(frame, names)
-                X, _ = model.encoder.encode(frame)
-            values = predict_estimator(model.point, X)
-            predicted = values if values.ndim == 1 else values[:, 0]
-            if predicted.shape != (len(lagged.first),):
-                raise ValueError("Recursive estimator must return one prediction per series")
-            forecast[:, s - 1] = predicted
-            lagged.update(s, h, pl.Series("pred", predicted))
+    def _columns(self, panel: Panel) -> list[str]:
+        return list(dict.fromkeys([*_id(panel), *self.names, *(self.spec.by or ())]))
 
-        ids_frame = lagged.frame[ids]
-        self.unseen = ids_frame[list(panel.keys)][lagged.first].with_columns(
-            pl.lit(0, pl.UInt32).alias("unseen")
-        )
-        positions = pl.int_ranges(lagged.first, lagged.first + h, eager=True).explode()
-        return ids_frame[positions].with_columns(pl.Series("pred", forecast.ravel()))
+    def _finish(self, panel: Panel, parts: list[pl.DataFrame]) -> pl.DataFrame:
+        result = pl.concat(parts)
+        self.unseen = result.group_by(panel.keys).agg(pl.col("unseen").sum())
+        return result.drop("unseen").sort(_id(panel))
 
     def predict(
         self,
@@ -713,127 +990,6 @@ class _Fitted:
         *,
         errors: pl.DataFrame | None = None,
     ) -> pl.DataFrame:
-        if not isinstance(self.spec, Recursive) and h > self.h:
+        if self.spec.capabilities.requires_h and h > self.h:
             raise ValueError("Requested horizon exceeds fitted horizon, increase h during fit")
-        ids = _id(panel)
-        names = list(dict.fromkeys([*ids, *self.names, *(self.spec.by or ())]))
-        parts = []
-        if isinstance(self.spec, Recursive):
-            # Only the target changes as each new step feeds the following
-            # lag expressions. A panel update rebuilds the ordered grid.
-            if panel is self.training and self.tail is not None and h == self.h:
-                grid = self.tail.clone()
-            else:
-                grid = panel._indexed().filter(pl.col("__step") <= h).drop("cutoff").collect()
-            if grid[panel.target].dtype != pl.Float64:
-                grid = grid.with_columns(pl.col(panel.target).cast(pl.Float64))
-            lookback = (
-                None if self.spec.lookback is None else _positive(self.spec.lookback, panel.freq)
-            )
-            lagged = _RecursiveFeatures.prepare(panel, grid, self.spec.features, h, lookback)
-            if lagged is not None and not self.spec.by and not quantiles and errors is None:
-                model = self.models[1, ()]
-                if not model.encoder.categories and model.encoder.names == self.names:
-                    return self._recursive_numeric(panel, lagged, h, model)
-            for s in range(1, h + 1):
-                if lagged is not None:
-                    frame = lagged.rows(names, s)
-                else:
-                    working = grid
-                    if self.spec.lookback is not None:
-                        keep = _positive(self.spec.lookback, panel.freq)
-                        if self.spec.observed == "hold":
-                            keep += s - 1
-                        history = grid.filter(pl.col("__step") < s).group_by(panel.keys).tail(keep)
-                        working = pl.concat([history, grid.filter(pl.col("__step") >= s)]).sort(ids)
-                    p = panel.replace(frame=working.drop("__step").lazy())
-                    # featurize and _indexed both guarantee key/time ordering.
-                    positions = (working["__step"] == s).arg_true()
-                    frame = (
-                        featurize(p, self.spec.features, observed_step=s, ordered=True)
-                        .select(names)
-                        .gather(positions)
-                        .collect()
-                    )
-                preds = self._run(frame, ids, 1, quantiles or ())
-                if errors is not None:
-                    preds = (
-                        preds.join(
-                            errors, on=ids, how="left", nulls_equal=True, maintain_order="left"
-                        )
-                        .with_columns((pl.col("pred") + pl.col("error").fill_null(0)).alias("pred"))
-                        .drop("error")
-                    )
-                if self.spec.by:
-                    preds = preds.sort(ids)
-                parts.append(preds)
-                if lagged is not None:
-                    lagged.update(s, h, preds["pred"])
-                elif s < h:
-                    target = grid[panel.target].scatter(
-                        (grid["__step"] == s).arg_true(), preds["pred"]
-                    )
-                    grid = grid.with_columns(target)
-        elif isinstance(self.spec, MultiOutput):
-            index = panel._indexed()
-            future = index.filter(pl.col("__step").is_between(1, h))
-            bounded = panel.replace(
-                frame=index.filter(pl.col("__step") <= h).drop("cutoff", "__step")
-            )
-            frame = (
-                featurize(bounded, self.spec.features, ordered=True)
-                .select(names)
-                .join(
-                    future.filter(pl.col("__step") == 1).select(ids),
-                    on=ids,
-                    how="semi",
-                    nulls_equal=True,
-                )
-                .collect()
-            )
-            _clean(frame, self.names)
-            times = future.select(*ids, "__step").collect()
-            for group, df in _groups(frame, self.spec.by or (), self.merged).items():
-                if (1, group) not in self.models:
-                    raise ValueError(f"No fitted estimator for group {group}, refit the model")
-                model = self.models[1, group]
-                X, unseen = model.encoder.encode(df)
-                values = np.asarray(model.point.predict(X), dtype=float)
-                if values.size != len(df) * self.h:
-                    raise ValueError(f"MultiOutput estimator must predict {self.h} values per row")
-                values = values.reshape(len(df), self.h)[:, :h]
-                wide = df.select(panel.keys).with_columns(
-                    unseen,
-                    pl.Series("pred", values).arr.to_list(),
-                    pl.int_ranges(1, h + 1).alias("__step"),
-                )
-                long = wide.explode("pred", "__step")
-                parts.append(
-                    times.join(long, on=[*panel.keys, "__step"], nulls_equal=True).drop("__step")
-                )
-        elif panel is self.training and h == self.h and self.future_rows:
-            for clamp, frame in self.future_rows.items():
-                parts.append(self._run(frame, ids, clamp, quantiles or ()))
-        else:
-            # All horizon models use the same time-ordered input. Materialize
-            # the grid once so each clamp only rebuilds the features.
-            grid = panel._indexed().filter(pl.col("__step") <= h).drop("cutoff").collect()
-            offsets = grid["__step"]
-            p = panel.replace(frame=grid.drop("__step"))
-            for clamp, forecast_steps in self.plan.items():
-                selected = [s for s in forecast_steps if s <= h]
-                if not selected:
-                    continue
-                positions = offsets.is_in(selected).arg_true()
-                frame = (
-                    featurize(p, self.spec.features, step=clamp, ordered=True)
-                    .select(names)
-                    .gather(positions)
-                    .collect()
-                )
-                parts.append(self._run(frame, ids, clamp, quantiles or ()))
-        if not parts:
-            raise ValueError("No requested Direct steps inside this horizon")
-        result = pl.concat(parts)
-        self.unseen = result.group_by(panel.keys).agg(pl.col("unseen").sum())
-        return result.drop("unseen").sort(ids)
+        return self.spec._predict(self, panel, h, quantiles or (), errors)

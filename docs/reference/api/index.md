@@ -41,7 +41,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`LocalModel.predict`](zukunft.md#zukunft.LocalModel.predict) | Return one prediction per future step for this series. |
 | [`Metric`](zukunft.md#zukunft.Metric) | A named aggregate expression and its optimization direction. |
 | [`Metric.direction`](zukunft.md#zukunft.Metric.direction) | Direction used by Optuna and model selection. |
-| [`Metric.replace`](zukunft.md#zukunft.Metric.replace) | Return a copy with the named settings changed. |
+| [`Metric.replace`](zukunft.md#zukunft.Metric.replace) | Return a variant, using a custom metric when replacing the formula. |
 | [`Panel`](zukunft.md#zukunft.Panel) | Declare one regularly spaced target for each combination of keys. |
 | [`Panel.aggregate`](zukunft.md#zukunft.Panel.aggregate) | Add aggregate series at each hierarchy level. |
 | [`Panel.as_of`](zukunft.md#zukunft.Panel.as_of) | Mask each time-dependent role beyond its availability boundary. |
@@ -115,7 +115,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | --- | --- |
 | [`Metric`](metrics.md#zukunft.metrics.Metric) | A named aggregate expression and its optimization direction. |
 | [`Metric.direction`](metrics.md#zukunft.metrics.Metric.direction) | Direction used by Optuna and model selection. |
-| [`Metric.replace`](metrics.md#zukunft.metrics.Metric.replace) | Return a copy with the named settings changed. |
+| [`Metric.replace`](metrics.md#zukunft.metrics.Metric.replace) | Return a variant, using a custom metric when replacing the formula. |
 | [`bias`](metrics.md#zukunft.metrics.bias) | Mean signed overprediction. |
 | [`cost`](metrics.md#zukunft.metrics.cost) | Average linear shortage and surplus cost. |
 | [`coverage`](metrics.md#zukunft.metrics.coverage) | Share of observations inside an inclusive prediction interval. |
@@ -149,8 +149,10 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`AutoTheta`](models.md#zukunft.models.AutoTheta) | Select the theta variant with the smallest one-step error. |
 | [`Autoformer`](models.md#zukunft.models.Autoformer) | Seasonal decomposition with lag autocorrelation mixing. |
 | [`Bag`](models.md#zukunft.models.Bag) | Refit a stochastic model with several independent seeds. |
+| [`Bag.inputs`](models.md#zukunft.models.Bag.inputs) | Resolve the columns used by each replica. |
 | [`BiTCN`](models.md#zukunft.models.BiTCN) | Forward and backward temporal convolution stacks. |
 | [`Chronos`](models.md#zukunft.models.Chronos) | Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint. |
+| [`Chronos.capabilities`](models.md#zukunft.models.Chronos.capabilities) | Resolve covariate support from the checkpoint pipeline or hub ID. |
 | [`Constant`](models.md#zukunft.models.Constant) | Return one fixed value, including null, for every step. |
 | [`Croston`](models.md#zukunft.models.Croston) | Smooth nonzero demand sizes and inter-arrival times separately. |
 | [`DeepAR`](models.md#zukunft.models.DeepAR) | Autoregressive recurrent decoder with a probabilistic head. |
@@ -168,6 +170,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`Holt`](models.md#zukunft.models.Holt) | Estimate a local level and linear trend with optional damping. |
 | [`HoltWinters`](models.md#zukunft.models.HoltWinters) | Estimate a local level, linear trend and seasonal component. |
 | [`Hurdle`](models.md#zukunft.models.Hurdle) | Multiply the probability of nonzero demand by conditional positive demand. |
+| [`Hurdle.inputs`](models.md#zukunft.models.Hurdle.inputs) | Resolve the shared inputs of the probability and size models. |
 | [`IMAPA`](models.md#zukunft.models.IMAPA) | Average intermittent demand forecasts over multiple aggregation levels. |
 | [`Informer`](models.md#zukunft.models.Informer) | Sparse query attention with temporal distillation. |
 | [`KAN`](models.md#zukunft.models.KAN) | Learned univariate spline maps on network edges. |
@@ -189,6 +192,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`RandomWalkWithDrift`](models.md#zukunft.models.RandomWalkWithDrift) | Extrapolate the last observation with the mean historical increment. |
 | [`Recursive`](models.md#zukunft.models.Recursive) | Feed each prediction back into the feature plan for the next step. |
 | [`Residual`](models.md#zukunft.models.Residual) | Model the one-step errors left by the base model. |
+| [`Residual.inputs`](models.md#zukunft.models.Residual.inputs) | Resolve inputs of both the base model and its correction. |
 | [`SOFTS`](models.md#zukunft.models.SOFTS) | Stochastic pooling and redistribution of a shared core. |
 | [`SOFTSSharp`](models.md#zukunft.models.SOFTSSharp) | Core fusion with a sharpened stochastic pooling distribution. |
 | [`SeasonalExponentialSmoothing`](models.md#zukunft.models.SeasonalExponentialSmoothing) | Fit a separate exponential smoother for each seasonal position. |
@@ -205,6 +209,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`TSMixer`](models.md#zukunft.models.TSMixer) | Alternating temporal and cross-series mixing. |
 | [`TSMixerx`](models.md#zukunft.models.TSMixerx) | Time and series mixing with exogenous inputs. |
 | [`TTM`](models.md#zukunft.models.TTM) | Use a Tiny Time Mixer checkpoint for point or multi-quantile forecasts. |
+| [`TTM.capabilities`](models.md#zukunft.models.TTM.capabilities) | Check local quantile settings and defer hub head validation to fit. |
 | [`Theta`](models.md#zukunft.models.Theta) | Combine the trend and smoothed theta lines. |
 | [`TiDE`](models.md#zukunft.models.TiDE) | Residual dense encoder with a temporal decoder. |
 | [`TiRex`](models.md#zukunft.models.TiRex) | Use the TiRex PyTorch inference backend. |
@@ -213,6 +218,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`TimeMixer`](models.md#zukunft.models.TimeMixer) | Mix trend and seasonal signals at multiple temporal resolutions. |
 | [`TimeXer`](models.md#zukunft.models.TimeXer) | Attention between temporal patches and exogenous series tokens. |
 | [`TimesFM`](models.md#zukunft.models.TimesFM) | Load a TimesFM 2.5 PyTorch checkpoint. |
+| [`TimesFM.capabilities`](models.md#zukunft.models.TimesFM.capabilities) | Enable XReg when both optional regression dependencies are available. |
 | [`TimesNet`](models.md#zukunft.models.TimesNet) | Two-dimensional convolutions over dominant temporal periods. |
 | [`Toto`](models.md#zukunft.models.Toto) | Forecast with Datadog Toto and its sampling decoder. |
 | [`VanillaTransformer`](models.md#zukunft.models.VanillaTransformer) | Self-attention over time with positional embeddings. |
@@ -230,8 +236,8 @@ The links below show each shared method on one model in the family. Each class a
 | --- | --- |
 | Combined | [`replace`](models.md#zukunft.models.Bag.replace) |
 | Neural | [`capabilities`](models.md#zukunft.models.Autoformer.capabilities), [`fit`](models.md#zukunft.models.Autoformer.fit), [`inputs`](models.md#zukunft.models.Autoformer.inputs), [`replace`](models.md#zukunft.models.Autoformer.replace) |
-| Pretrained | [`capabilities`](models.md#zukunft.models.Chronos.capabilities), [`fit`](models.md#zukunft.models.Chronos.fit), [`inputs`](models.md#zukunft.models.Chronos.inputs), [`replace`](models.md#zukunft.models.Chronos.replace) |
-| Statistical | [`bind`](models.md#zukunft.models.ADIDA.bind), [`fit_frame`](models.md#zukunft.models.ADIDA.fit_frame), [`insample_frame`](models.md#zukunft.models.ADIDA.insample_frame), [`predict_frame`](models.md#zukunft.models.ADIDA.predict_frame), [`replace`](models.md#zukunft.models.ADIDA.replace), [`update_frame`](models.md#zukunft.models.ADIDA.update_frame) |
+| Pretrained | [`fit`](models.md#zukunft.models.Chronos.fit), [`inputs`](models.md#zukunft.models.Chronos.inputs), [`replace`](models.md#zukunft.models.Chronos.replace), [`capabilities`](models.md#zukunft.models.FlowState.capabilities) |
+| Statistical | [`bind`](models.md#zukunft.models.ADIDA.bind), [`fit_frame`](models.md#zukunft.models.ADIDA.fit_frame), [`inputs`](models.md#zukunft.models.ADIDA.inputs), [`insample_frame`](models.md#zukunft.models.ADIDA.insample_frame), [`predict_frame`](models.md#zukunft.models.ADIDA.predict_frame), [`replace`](models.md#zukunft.models.ADIDA.replace), [`update_frame`](models.md#zukunft.models.ADIDA.update_frame) |
 | Tabular | [`capabilities`](models.md#zukunft.models.Direct.capabilities), [`fit`](models.md#zukunft.models.Direct.fit), [`inputs`](models.md#zukunft.models.Direct.inputs), [`replace`](models.md#zukunft.models.Direct.replace), [`training_frame`](models.md#zukunft.models.Direct.training_frame) |
 
 ## zk.outliers

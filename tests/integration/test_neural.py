@@ -47,6 +47,18 @@ def test_network(name):
     assert state.insample().height == 18
 
 
+@pytest.mark.parametrize("base", [n.DeepNPTS, n.GRU, n.SOFTSSharp, n.iTransformer, n.Autoformer])
+def test_subclass_inherits_network_behavior(base):
+    class Variant(base):
+        pass
+
+    p = panel()
+    options = dict(context=6, hidden_size=8, batch_size=4, max_updates=2, device="cpu")
+    expected = base(**options).fit(p, 2).predict(p, 2)
+    actual = Variant(**options).fit(p, 2).predict(p, 2)
+    assert actual.equals(expected)
+
+
 @pytest.mark.parametrize("loss", sorted(n._QUANTILE | n._DIST | n._POINT))
 def test_objective(loss):
     p = panel()

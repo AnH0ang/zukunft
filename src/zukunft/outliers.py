@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import polars as pl
 
@@ -16,24 +17,100 @@ __all__ = ["hampel", "zscore", "stl", "model", "detect"]
 
 
 @dataclass(frozen=True)
-class Detector(Spec):
+class Detector(Spec, ABC):
     """Threshold or forecast interval for historical observations."""
 
-    kind: str
-    window: Length = 7
-    sigmas: float = 3.0
-    season: Length = 7
-    fc: Any = None
-    quantiles: tuple[float, ...] = ()
+    kind: ClassVar[str]
 
-    def __post_init__(self) -> None:
-        if self.sigmas <= 0 or any(
-            isinstance(v, int) and v < 1 for v in (self.window, self.season)
-        ):
+    @abstractmethod
+    def _bounds(self, panel: Panel) -> pl.LazyFrame:
+        """Estimate the center, spread and upper and lower bounds."""
+
+    def detect(self, panel: Panel) -> pl.LazyFrame:
+        """Build the score and outlier flag from the estimated bounds."""
+        y, pred = pl.col("actual"), pl.col("pred")
+        score = pl.when(y == pred).then(0.0).otherwise((y - pred).abs() / pl.col("_zk_spread"))
+        return (
+            self._bounds(panel)
+            .select(
+                *panel.keys,
+                panel.time,
+                "actual",
+                "pred",
+                "lower",
+                "upper",
+                score.alias("score"),
+                ((y < pl.col("lower")) | (y > pl.col("upper")))
+                .fill_null(False)
+                .alias("is_outlier"),
+            )
+            .sort(*panel.keys, panel.time)
+        )
+
+
+@dataclass(frozen=True)
+class _Local(Detector):
+    sigmas: float
+
+    @abstractmethod
+    def _estimate(self, panel: Panel, frame: pl.LazyFrame) -> pl.LazyFrame:
+        """Estimate a center and dispersion for each observation."""
+
+    def _bounds(self, panel: Panel) -> pl.LazyFrame:
+        frame = (
+            panel._indexed()
+            .filter(pl.col("__step") <= 0)
+            .select(
+                *panel.keys,
+                panel.time,
+                pl.col(panel.target).cast(pl.Float64).alias("actual"),
+                "__step",
+            )
+        )
+        width = self.sigmas * pl.col("_zk_spread")
+        return self._estimate(panel, frame).with_columns(
+            (pl.col("pred") - width).alias("lower"), (pl.col("pred") + width).alias("upper")
+        )
+
+    def _validate(self, length: Length) -> None:
+        if self.sigmas <= 0 or (isinstance(length, int) and length < 1):
             raise ValueError(f"{self.kind} requires a positive length and sigmas.")
 
 
-def hampel(window: Length = 7, sigmas: float = 3) -> Detector:
+@dataclass(frozen=True)
+class _Rolling(_Local):
+    window: Length
+
+    def __post_init__(self) -> None:
+        self._validate(self.window)
+
+    @abstractmethod
+    def _statistics(self, y: pl.Expr) -> tuple[pl.Expr, pl.Expr]:
+        """Return the rolling center and dispersion expressions."""
+
+    def _estimate(self, panel: Panel, frame: pl.LazyFrame) -> pl.LazyFrame:
+        width = steps(self.window, panel.freq)
+        avg, std = self._statistics(pl.col("actual"))
+        bounds = (
+            frame.sort(*panel.keys, "__step")
+            .rolling(
+                "__step", period=f"{width}i", offset=f"-{width // 2 + 1}i", group_by=panel.keys
+            )
+            .agg(avg.alias("pred"), std.alias("_zk_spread"))
+        )
+        return frame.join(bounds, on=[*panel.keys, "__step"], how="left", nulls_equal=True)
+
+
+@dataclass(frozen=True)
+class _Hampel(_Rolling):
+    kind = "hampel"
+
+    def _statistics(self, y: pl.Expr) -> tuple[pl.Expr, pl.Expr]:
+        avg = y.median()
+        return avg, (y - avg).abs().median() * 1.4826
+
+
+def hampel(window: Length = 7, sigmas: float = 3) -> _Hampel:
     """Compare each observation with its local median.
 
     Parameters
@@ -52,10 +129,18 @@ def hampel(window: Length = 7, sigmas: float = 3) -> Detector:
     --------
     >>> detector = hampel(28, 4)
     """
-    return Detector("hampel", window=window, sigmas=sigmas)
+    return _Hampel(sigmas, window)
 
 
-def zscore(window: Length = 7, sigmas: float = 3) -> Detector:
+@dataclass(frozen=True)
+class _ZScore(_Rolling):
+    kind = "zscore"
+
+    def _statistics(self, y: pl.Expr) -> tuple[pl.Expr, pl.Expr]:
+        return y.mean(), y.std(ddof=0)
+
+
+def zscore(window: Length = 7, sigmas: float = 3) -> _ZScore:
     """Compare observations with a centered rolling mean.
 
     Parameters
@@ -74,10 +159,36 @@ def zscore(window: Length = 7, sigmas: float = 3) -> Detector:
     --------
     >>> detector = zscore(28, 3)
     """
-    return Detector("zscore", window=window, sigmas=sigmas)
+    return _ZScore(sigmas, window)
 
 
-def stl(season: Length, sigmas: float = 3) -> Detector:
+@dataclass(frozen=True)
+class _STL(_Local):
+    kind = "stl"
+    season: Length
+
+    def __post_init__(self) -> None:
+        self._validate(self.season)
+
+    def _estimate(self, panel: Panel, frame: pl.LazyFrame) -> pl.LazyFrame:
+        y = pl.col("actual")
+        season = steps(self.season, panel.freq)
+        seasonal = numerical(y, "stl_seasonal", scalar=False, season=season).over(
+            panel.keys, order_by=panel.time
+        )
+        frame = frame.with_columns(seasonal.alias("_zk_part"))
+        part = pl.col("_zk_part")
+        trend = (
+            (y - part)
+            .rolling_median(2 * season + 1, min_samples=1, center=True)
+            .over(panel.keys, order_by=panel.time)
+        )
+        frame = frame.with_columns((trend + part).alias("pred"))
+        mad = (y - pl.col("pred")).abs().median().over(panel.keys)
+        return frame.with_columns((mad * 1.4826).alias("_zk_spread"))
+
+
+def stl(season: Length, sigmas: float = 3) -> _STL:
     """Detect deviations from a seasonally adjusted trend.
 
     Parameters
@@ -96,10 +207,44 @@ def stl(season: Length, sigmas: float = 3) -> Detector:
     --------
     >>> detector = stl(7)
     """
-    return Detector("stl", season=season, sigmas=sigmas)
+    return _STL(sigmas, season)
 
 
-def model(fc: Any, quantiles: Sequence[float] = (0.025, 0.975)) -> Detector:
+@dataclass(frozen=True)
+class _Model(Detector):
+    kind = "model"
+    fc: Any
+    quantiles: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if len(self.quantiles) != 2 or not 0 < self.quantiles[0] < self.quantiles[1] < 1:
+            raise ValueError("model detector requires two increasing quantiles in (0,1).")
+
+    def _bounds(self, panel: Panel) -> pl.LazyFrame:
+        from . import backtest, splits
+
+        n = panel.profile()["length"].min()
+        if not isinstance(n, int) or n < 3:
+            raise ValueError("model detector needs at least three observations per series.")
+        bounds = backtest(
+            self.fc,
+            panel,
+            splits.expanding(h=1, folds=int(n) - 2),
+            quantiles=self.quantiles,
+        )
+        if bounds["model"].n_unique() != 1:
+            raise ValueError(
+                "model detector requires exactly one model. Select a single forecaster."
+            )
+        low, high = map(qname, self.quantiles)
+        return bounds.lazy().with_columns(
+            pl.col(low).alias("lower"),
+            pl.col(high).alias("upper"),
+            ((pl.col(high) - pl.col(low)) / 2).alias("_zk_spread"),
+        )
+
+
+def model(fc: Any, quantiles: Sequence[float] = (0.025, 0.975)) -> _Model:
     """Flag observations outside a forecaster's one-step prediction interval.
 
     Parameters
@@ -119,89 +264,7 @@ def model(fc: Any, quantiles: Sequence[float] = (0.025, 0.975)) -> Detector:
     >>> import zukunft as zk
     >>> detector = model(zk.Forecaster({"last": zk.models.Naive()}))
     """
-    if len(quantiles) != 2 or not 0 < quantiles[0] < quantiles[1] < 1:
-        raise ValueError("model detector requires two increasing quantiles in (0,1).")
-    return Detector("model", fc=fc, quantiles=tuple(quantiles))
-
-
-def _detect(panel: Panel, detector: Detector) -> pl.LazyFrame:
-    keys = panel.keys
-    t = panel.time
-    y = pl.col("actual")
-    pred = pl.col("pred")
-    spread = pl.col("_zk_spread")
-    frame = (
-        panel._indexed()
-        .filter(pl.col("__step") <= 0)
-        .select(*keys, t, pl.col(panel.target).cast(pl.Float64).alias("actual"), "__step")
-    )
-    if detector.kind == "model":
-        from . import backtest, splits
-
-        n = panel.profile()["length"].min()
-        if not isinstance(n, int) or n < 3:
-            raise ValueError("model detector needs at least three observations per series.")
-        bounds = backtest(
-            detector.fc,
-            panel,
-            splits.expanding(h=1, folds=int(n) - 2),
-            quantiles=detector.quantiles,
-        )
-        if bounds["model"].n_unique() != 1:
-            raise ValueError(
-                "model detector requires exactly one model. Select a single forecaster."
-            )
-        low, high = map(qname, detector.quantiles)
-        frame = bounds.lazy().with_columns(
-            pl.col(low).alias("lower"),
-            pl.col(high).alias("upper"),
-            ((pl.col(high) - pl.col(low)) / 2).alias("_zk_spread"),
-        )
-    else:
-        if detector.kind == "stl":
-            season = steps(detector.season, panel.freq)
-            seasonal = numerical(y, "stl_seasonal", scalar=False, season=season).over(
-                keys, order_by=t
-            )
-            frame = frame.with_columns(seasonal.alias("_zk_part"))
-            part = pl.col("_zk_part")
-            trend = (
-                (y - part)
-                .rolling_median(2 * season + 1, min_samples=1, center=True)
-                .over(keys, order_by=t)
-            )
-            frame = frame.with_columns((trend + part).alias("pred"))
-            mad = (y - pred).abs().median().over(keys)
-            frame = frame.with_columns((mad * 1.4826).alias("_zk_spread"))
-        else:
-            width = steps(detector.window, panel.freq)
-            if detector.kind == "hampel":
-                avg = y.median()
-                std = (y - avg).abs().median() * 1.4826
-            else:
-                avg = y.mean()
-                std = y.std(ddof=0)
-            bounds = (
-                frame.sort(*keys, "__step")
-                .rolling("__step", period=f"{width}i", offset=f"-{width // 2 + 1}i", group_by=keys)
-                .agg(avg.alias("pred"), std.alias("_zk_spread"))
-            )
-            frame = frame.join(bounds, on=[*keys, "__step"], how="left", nulls_equal=True)
-        width_expr = detector.sigmas * spread
-        frame = frame.with_columns(
-            (pred - width_expr).alias("lower"), (pred + width_expr).alias("upper")
-        )
-    score = pl.when(y == pred).then(0.0).otherwise((y - pred).abs() / spread)
-    return frame.select(
-        *keys,
-        t,
-        "actual",
-        "pred",
-        "lower",
-        "upper",
-        score.alias("score"),
-        ((y < pl.col("lower")) | (y > pl.col("upper"))).fill_null(False).alias("is_outlier"),
-    ).sort(*keys, t)
+    return _Model(fc, tuple(quantiles))
 
 
 def detect(panel: Panel, detector: Detector) -> pl.DataFrame:
@@ -226,4 +289,4 @@ def detect(panel: Panel, detector: Detector) -> pl.DataFrame:
     >>> detect(panel, hampel(3))["is_outlier"].to_list()
     [False, True, False]
     """
-    return _detect(panel, detector).collect()
+    return detector.detect(panel).collect()

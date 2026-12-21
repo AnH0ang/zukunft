@@ -2,54 +2,33 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import polars as pl
 
-from ._utils import Frame, Names, Spec, collect, names, qcols
+from ._utils import F, Names, Spec, collect, names, qcols
+from .evaluation import _with_static
+from .panel import Panel
+
+if TYPE_CHECKING:
+    from .forecaster import Fitted, Forecaster
 
 __all__ = ["clip", "round", "multiplier", "reconcile"]
 
 
-@dataclass(frozen=True)
-class Adjustment(Spec):
-    """Configure a postprocessing stage.
+class Adjustment(Spec, ABC):
+    """Point and interval adjustment on the original target scale."""
 
-    Parameters
-    ----------
-    kind
-        Name of the adjustment.
-    lower
-        Minimum allowed value. Omit for no lower bound.
-    upper
-        Maximum allowed value. Omit for no upper bound.
-    decimals
-        Number of decimal places for rounding.
-    by
-        Columns defining independent multiplier groups.
-    cv
-        Inner validation schedule or number of expanding folds.
+    kind: ClassVar[str]
+    _constraint: ClassVar[bool] = True
+    _reconciles: ClassVar[bool] = False
 
-    Returns
-    -------
-    Adjustment
-        An immutable adjustment specification.
+    def _adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
+        return self.apply(frame)
 
-    Examples
-    --------
-    >>> Adjustment("round").decimals
-    0
-    """
-
-    kind: str
-    lower: float | None = None
-    upper: float | None = None
-    decimals: int = 0
-    by: tuple[str, ...] = ()
-    cv: Any = None
-
-    def apply(self, pred: Frame, state: pl.DataFrame | None = None) -> Frame:
+    def apply(self, pred: F, state: pl.DataFrame | None = None) -> F:
         """Apply the same adjustment to point forecasts and quantiles.
 
         Parameters
@@ -69,23 +48,79 @@ class Adjustment(Spec):
         >>> clip(lower=0).apply(pl.DataFrame({"pred": [-2.]})).item()
         0.0
         """
-        lf = pred.lazy()
         cols = pl.col("pred", *qcols(pred))
-        if self.kind == "clip":
-            return collect(pred, lf.with_columns(cols.clip(self.lower, self.upper)))
-        if self.kind == "round":
-            return collect(pred, lf.with_columns(cols.round(self.decimals)))
+        return collect(pred, self._apply(pred.lazy(), cols, state))
+
+    @abstractmethod
+    def _apply(
+        self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None
+    ) -> pl.LazyFrame: ...
+
+
+@dataclass(frozen=True)
+class _Clip(Adjustment):
+    kind = "clip"
+    lower: float | None = None
+    upper: float | None = None
+
+    def __post_init__(self) -> None:
+        if self.lower is not None and self.upper is not None and self.upper < self.lower:
+            raise ValueError("clip upper must be at least lower")
+
+    def _apply(self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None) -> pl.LazyFrame:
+        return lf.with_columns(cols.clip(self.lower, self.upper))
+
+
+@dataclass(frozen=True)
+class _Round(Adjustment):
+    kind = "round"
+    decimals: int = 0
+
+    def _apply(self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None) -> pl.LazyFrame:
+        return lf.with_columns(cols.round(self.decimals))
+
+
+@dataclass(frozen=True)
+class _Multiplier(Adjustment):
+    kind = "multiplier"
+    _constraint = False
+    by: tuple[str, ...] = ()
+    cv: Any = 3
+
+    def _calibration(self, fc: Forecaster) -> Forecaster:
+        from .uncertainty import _point
+
+        return fc.replace(adjustments=(), uncertainty=_point())
+
+    def _fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+        bt = _with_static(bt, panel, self.by)
+        return bt.group_by("model", *self.by).agg(
+            (pl.col("actual").sum() / pl.col("pred").sum().replace(0, None))
+            .fill_null(1)
+            .alias("_factor")
+        )
+
+    def _adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
+        grouped = _with_static(frame, panel, self.by)
+        return self.apply(grouped, fitted.state.get(self.kind)).select(frame.columns)
+
+    def _apply(self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None) -> pl.LazyFrame:
         if state is None:
             raise ValueError("multiplier requires fitted state")
-        return collect(
-            pred,
-            lf.join(state.lazy(), on=["model", *self.by], how="left", nulls_equal=True)
+        return (
+            lf.join(
+                state.lazy(),
+                on=["model", *self.by],
+                how="left",
+                nulls_equal=True,
+                maintain_order="left",
+            )
             .with_columns(cols * pl.col("_factor"))
-            .drop("_factor"),
+            .drop("_factor")
         )
 
 
-def clip(lower: float | None = None, upper: float | None = None) -> Adjustment:
+def clip(lower: float | None = None, upper: float | None = None) -> _Clip:
     """Bound points, quantiles and paths.
 
     Parameters
@@ -106,12 +141,10 @@ def clip(lower: float | None = None, upper: float | None = None) -> Adjustment:
     >>> clip(0, 10).apply(data)["pred"].to_list()
     [0.0, 2.0, 10.0]
     """
-    if lower is not None and upper is not None and upper < lower:
-        raise ValueError("clip upper must be at least lower")
-    return Adjustment("clip", lower, upper)
+    return _Clip(lower, upper)
 
 
-def round(decimals: int = 0) -> Adjustment:
+def round(decimals: int = 0) -> _Round:
     """Round forecasts to the given number of decimal places.
 
     Parameters
@@ -129,10 +162,10 @@ def round(decimals: int = 0) -> Adjustment:
     >>> round(1).apply(pl.DataFrame({"pred": [1.23]})).item()
     1.2
     """
-    return Adjustment("round", decimals=decimals)
+    return _Round(decimals)
 
 
-def multiplier(by: Names = None, cv: Any = 3) -> Adjustment:
+def multiplier(by: Names = None, cv: Any = 3) -> _Multiplier:
     """Learn a group-wise ratio of observed to forecast totals.
 
     Parameters
@@ -152,7 +185,7 @@ def multiplier(by: Names = None, cv: Any = 3) -> Adjustment:
     >>> multiplier(by="store", cv=4).by
     ('store',)
     """
-    return Adjustment("multiplier", by=tuple(names(by)), cv=cv)
+    return _Multiplier(by=tuple(names(by)), cv=cv)
 
 
 def reconcile(

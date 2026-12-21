@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import polars as pl
 
-from ._utils import Frame, Spec, collect, qcols
+from ._utils import F, Spec, collect, qcols
 from .panel import Panel
 
 if TYPE_CHECKING:
@@ -134,6 +134,50 @@ class Hierarchy:
             .collect()
         )
 
+    def _aggregate(
+        self, panel: Panel, method: str = "sum", covariates: Mapping[str, Any] | None = None
+    ) -> Panel:
+        """Build grouping sets as a lazy concatenation of reductions."""
+        if self.levels[-1] != panel.keys or not set(self.dimensions) <= set(
+            (*panel.keys, *panel.static)
+        ):
+            raise ValueError(
+                "Hierarchy must end with panel.keys and use only key or static columns"
+            )
+        covariates = covariates or {}
+        dims = self.dimensions
+        cols = [c for c in (*panel.known, *panel.observed, *panel.static) if c not in dims]
+        if panel.weight:
+            cols.append(panel.weight)
+        if set(covariates) - set(cols):
+            raise ValueError("Declare aggregation rules only for non-grouping covariates")
+        schema = panel.frame.collect_schema()
+        frames = []
+        for level in self.levels:
+            if level == self.levels[-1]:
+                frame = panel.frame
+            else:
+                exprs = [_reduce(panel.target, method)]
+                exprs.extend(_reduce(c, covariates[c]) for c in cols if c in covariates)
+                frame = panel.frame.group_by(*level, panel.time).agg(exprs)
+            existing = frame.collect_schema()
+            frames.append(
+                frame.select(
+                    *[
+                        (pl.col(c) if c in existing else pl.lit(None, dtype=schema[c]).alias(c))
+                        for c in (*dims, panel.time, panel.target, *cols)
+                    ],
+                    pl.lit(_label(level), dtype=pl.Categorical).alias("level"),
+                )
+            )
+        return panel.replace(
+            frame=pl.concat(frames, how="vertical_relaxed"),
+            keys=(*dims, "level"),
+            static=tuple(c for c in panel.static if c not in dims),
+            _hierarchy=self,
+            _omitted=tuple(c for c in cols if c not in covariates),
+        )
+
 
 def _reduce(name: str, rule: Any) -> pl.Expr:
     if isinstance(rule, pl.Expr):
@@ -143,49 +187,6 @@ def _reduce(name: str, rule: Any) -> pl.Expr:
     col = pl.col(name)
     expr = getattr(col, rule)()
     return pl.when(col.count() > 0).then(expr).alias(name)
-
-
-def aggregate(
-    panel: Panel, hier: Hierarchy, method: str = "sum", covariates: Mapping[str, Any] | None = None
-) -> Panel:
-    """Build grouping sets as a lazy concatenation of reductions."""
-    if hier.levels[-1] != panel.keys or not set(hier.dimensions) <= set(
-        (*panel.keys, *panel.static)
-    ):
-        raise ValueError("Hierarchy must end with panel.keys and use only key or static columns")
-    covariates = covariates or {}
-    dims = hier.dimensions
-    cols = [c for c in (*panel.known, *panel.observed, *panel.static) if c not in dims]
-    if panel.weight:
-        cols.append(panel.weight)
-    if set(covariates) - set(cols):
-        raise ValueError("Declare aggregation rules only for non-grouping covariates")
-    schema = panel.frame.collect_schema()
-    frames = []
-    for level in hier.levels:
-        if level == hier.levels[-1]:
-            frame = panel.frame
-        else:
-            exprs = [_reduce(panel.target, method)]
-            exprs.extend(_reduce(c, covariates[c]) for c in cols if c in covariates)
-            frame = panel.frame.group_by(*level, panel.time).agg(exprs)
-        existing = frame.collect_schema()
-        frames.append(
-            frame.select(
-                *[
-                    (pl.col(c) if c in existing else pl.lit(None, dtype=schema[c]).alias(c))
-                    for c in (*dims, panel.time, panel.target, *cols)
-                ],
-                pl.lit(_label(level), dtype=pl.Categorical).alias("level"),
-            )
-        )
-    return panel.replace(
-        frame=pl.concat(frames, how="vertical_relaxed"),
-        keys=(*dims, "level"),
-        static=tuple(c for c in panel.static if c not in dims),
-        _hierarchy=hier,
-        _omitted=tuple(c for c in cols if c not in covariates),
-    )
 
 
 def _shrink(errors: np.ndarray) -> np.ndarray:
@@ -254,6 +255,11 @@ class Reconciliation(Spec):
     shares: str
     level: tuple[str, ...]
     kind = "reconcile"
+    _constraint = True
+    _reconciles = True
+
+    def _adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Any) -> pl.DataFrame:
+        return self.apply(frame, fitted=fitted)
 
     def __post_init__(self) -> None:
         if self.method not in {
@@ -277,7 +283,7 @@ class Reconciliation(Spec):
             if self.method == "middle_out" and self.level not in levels[1:-1]:
                 raise ValueError("middle_out requires an intermediate level")
 
-    def apply(self, pred: Frame, *, fitted: Any = None) -> Frame:
+    def apply(self, pred: F, *, fitted: Any = None) -> F:
         """Project each model and cutoff independently onto coherent forecasts."""
         if fitted is None and self.method not in ("bottom_up", "ols", "wls_struct"):
             raise ValueError(f"{self.method} needs fitted history or residuals")

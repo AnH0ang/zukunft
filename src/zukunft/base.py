@@ -12,7 +12,7 @@ import polars as pl
 from ._utils import Spec
 
 if TYPE_CHECKING:
-    from .panel import Roles
+    from .panel import Panel, Roles
 
 __all__ = ["Batch", "Capabilities", "LocalModel", "GlobalModel", "kernel"]
 
@@ -207,6 +207,22 @@ class Kernel(Spec):
     predict: Callable[..., pl.Expr]
     capabilities: Capabilities
     transforms: tuple = ()
+
+    def _fit_groups(self, data: pl.DataFrame, panel: Panel, cols: tuple[str, ...]) -> pl.DataFrame:
+        x = [pl.col(c) for c in cols if c != panel.target]
+        return data.group_by(panel.keys).agg(
+            self.fit(pl.col(panel.target), x or None).alias("state")
+        )
+
+    def _predict_groups(
+        self, state: pl.DataFrame, future: pl.DataFrame, panel: Panel, cols: tuple[str, ...], h: int
+    ) -> pl.DataFrame:
+        x = [c for c in cols if c != panel.target]
+        by_series = future.group_by(panel.keys).agg(pl.col(c).sort_by(panel.time) for c in x)
+        state = state.join(by_series, on=panel.keys, nulls_equal=True)
+        expr = self.predict(pl.col("state"), h, [pl.col(c) for c in x] or None)
+        out = state.sort(panel.keys).select(expr.alias("pred")).explode("pred")
+        return future.select(*panel.keys, panel.time).hstack(out)
 
 
 def kernel(

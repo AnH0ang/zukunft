@@ -210,14 +210,15 @@ def test_sample_batches_preserve_realizations(monkeypatch, tmp_path, dependence,
     ).fit(p, 2)
     expected = f.sample(4, dependence=dependence, seed=12)
     monkeypatch.setenv("ZUKUNFT_BATCH_SIZE", "2")
-    fn = "_cross_paths" if calibrate else "_statistical_paths"
-    original = getattr(_paths, fn)
+    original = _paths.sample
+    sizes = []
 
     def limited(*args):
-        point = args[2 if calibrate else 3]
-        assert point["id"].n_unique() <= 2
-        return original(*args)
+        for batch in original(*args):
+            sizes.append(batch["id"].n_unique())
+            yield batch
 
-    monkeypatch.setattr(_paths, fn, limited)
+    monkeypatch.setattr(_paths, "sample", limited)
     actual = f.sample(4, dependence=dependence, seed=12, sink=tmp_path)
+    assert sizes == [2, 2, 1]
     assert_frame_equal(actual.collect(), expected)

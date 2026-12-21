@@ -472,9 +472,7 @@ class Panel:
         self, hier: Any, method: str = "sum", covariates: Mapping[str, Any] | None = None
     ) -> Panel:
         """Add aggregate series at each hierarchy level."""
-        from .hierarchy import aggregate
-
-        return aggregate(self, hier, method=method, covariates=covariates)
+        return hier._aggregate(self, method=method, covariates=covariates)
 
     def featurize(self, features: Sequence[Any], step: Length = 1) -> pl.LazyFrame:
         """Build the role-safe feature frame with lags clamped at step."""

@@ -37,6 +37,12 @@ the model itself. It rejects missing members and cycles. You can list an
 ensemble before its members in the input mapping. The resulting read-only
 mapping places the members first. Use `replace` to make a variation.
 
+Each model or stage owns its settings and the operations specific to it.
+For example, `Ensemble` defines how to learn weights and combine forecasts.
+The forecaster schedules the backtest, supplies the member forecasts, and
+stores the learned weights on the fit. You can reuse the same model across
+folds because each fit keeps its own state.
+
 The constructor also checks that transform names are unique within each
 model. Differencing requires contiguous steps and either conformal or
 bootstrap uncertainty. Direct quantile regression needs a supported

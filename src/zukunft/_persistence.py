@@ -6,6 +6,7 @@ import json
 import pickle
 import platform
 import sys
+from dataclasses import fields
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -16,11 +17,14 @@ import numpy as np
 import polars as pl
 import scipy
 
+_FORMAT = "2"
+
 
 def _stamp() -> dict[str, str]:
     from . import __version__
 
     versions = {
+        "format": _FORMAT,
         "zukunft": __version__,
         "polars": pl.__version__,
         "numpy": np.__version__,
@@ -161,14 +165,77 @@ def _native(kind: str, file: Path, config: list[Any]) -> Any:
     raise ValueError(f"Unknown saved model format {kind!r}")
 
 
+def _legacy_metric(state: dict[str, Any]) -> Any:
+    from . import metrics
+
+    # Old scores stored the actual expression, even after a user renamed it.
+    # Match that expression so a custom score can still use a built-in name.
+    candidates = []
+    if state["season"] is not None:
+        candidates.extend((metrics.mase(state["season"]), metrics.rmsse(state["season"])))
+    if state["vs"] is not None:
+        candidates.append(metrics.skill(state["vs"]))
+    for metric in candidates:
+        if state["expr"].meta.undo_aliases().meta.eq(metric.expr.meta.undo_aliases()):
+            return metric.replace(name=state["name"], lower_is_better=state["lower_is_better"])
+    return metrics.Metric(**state)
+
+
+def _legacy_spec(base: type) -> type:
+    from .metrics import Metric
+
+    # Format 1 stored one class per family. Read the tags from the new concrete
+    # classes, including variants that inherit through an intermediate class.
+    variants = {
+        cls.kind: cls
+        for cls in vars(sys.modules[base.__module__]).values()
+        if isinstance(cls, type) and issubclass(cls, base) and "kind" in vars(cls)
+    }
+
+    class LegacySpec:
+        def __setstate__(self, state: dict[str, Any]) -> None:
+            if base is Metric:
+                current = _legacy_metric(state)
+            else:
+                cls = variants.get(state["kind"])
+                if cls is None:
+                    raise ValueError(f"Unknown saved {base.__name__} kind {state['kind']!r}")
+                current = cls(**{f.name: state[f.name] for f in fields(cls) if f.init})
+            # The unpickler already holds references to this instance. Replace
+            # its type in place before the enclosing Forecaster validates it.
+            self.__class__ = type(current)
+            vars(self).update(vars(current))
+
+    return LegacySpec
+
+
 def restore(path: Path) -> Any:
     stamp = json.loads((path / "versions.json").read_text())
     for key, installed in _stamp().items():
         if key in ("polars", "zukunft") and stamp.get(key) != installed:
             raise ValueError(f"load needs {key}=={stamp.get(key)}. Installed {installed}")
+    legacy = "format" not in stamp
+    if not legacy and stamp["format"] != _FORMAT:
+        raise ValueError(f"Unknown saved model format {stamp['format']!r}")
     cache: dict[str, Any] = {}
 
     class Reader(pickle.Unpickler):
+        def find_class(self, module: str, name: str) -> Any:
+            if legacy:
+                if module == "zukunft._engine" and name in ("_Positive", "_Probability"):
+                    module = "zukunft.models.combined"
+                if (module, name) in {
+                    ("zukunft.adjustments", "Adjustment"),
+                    ("zukunft.features", "Scope"),
+                    ("zukunft.metrics", "Metric"),
+                    ("zukunft.outliers", "Detector"),
+                    ("zukunft.preprocessing", "Stage"),
+                    ("zukunft.transforms", "Stage"),
+                    ("zukunft.uncertainty", "Uncertainty"),
+                }:
+                    return _legacy_spec(super().find_class(module, name))
+            return super().find_class(module, name)
+
         def persistent_load(self, ref: tuple) -> Any:
             kind, relative, *config = ref
             if relative not in cache:

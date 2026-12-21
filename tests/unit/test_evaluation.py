@@ -70,3 +70,89 @@ def test_actual_range_preserves_nanosecond_and_null_time():
     for indices in [[2, 1, 2], [0, 3], []]:
         pred = actual.select("id", "time")[indices]
         assert ev.with_actual(pred, panel)["actual"].to_list() == [actual["y"][i] for i in indices]
+
+
+@pytest.mark.parametrize("lazy", [False, True])
+def test_metric_names_do_not_select_formulas(lazy):
+    panel = Panel(
+        pl.DataFrame({"id": [1] * 4, "t": range(4), "y": [0.0, 1.0, 4.0, 1000.0]}),
+        keys="id",
+        time="t",
+        target="y",
+        freq="1i",
+    )
+    rows = pl.DataFrame(
+        {
+            "id": [1, 1],
+            "t": [3, 3],
+            "cutoff": [2, 2],
+            "model": ["a", "b"],
+            "actual": [10.0, 10.0],
+            "pred": [8.0, 6.0],
+            "q0.5": [8.0, 6.0],
+        }
+    )
+    scores = [
+        m.rmsse().replace(name="weekly"),
+        m.rmsse().replace(name="two", season=2),
+        m.mase().replace(name="rmsse"),
+        m.pinball().replace(name="loss"),
+        m.crps().replace(name="distribution"),
+        m.skill("a").replace(name="vs_a"),
+        m.skill("b").replace(name="vs_b"),
+    ]
+    result = ev.evaluate(rows.lazy() if lazy else rows, scores, panel=panel)
+    assert isinstance(result, pl.LazyFrame if lazy else pl.DataFrame)
+    row = result.lazy().collect().row(0, named=True)
+    assert row["weekly"] == pytest.approx(2 / 5**0.5)
+    assert row["two"] == 0.5
+    assert row["rmsse"] == 1.0
+    assert row["loss"] == 1.0
+    assert row["distribution"] == 2.0
+    assert row["vs_a"] == 0.0
+    assert row["vs_b"] == 0.5
+    assert isinstance(scores[0], m.Metric)
+    assert rows.with_columns(scale=pl.lit(5.0)).select(scores[0].expr).item() == pytest.approx(
+        2**0.5
+    )
+
+
+def test_inferred_metrics_do_not_modify_the_shared_input_columns():
+    rows = pl.DataFrame(
+        {
+            "id": [1, 1],
+            "model": ["a", "b"],
+            "actual": [10.0, 10.0],
+            "pred": [8.0, 6.0],
+            "q0.5": [8.0, 6.0],
+            "_zk_pinball": [42.0, 42.0],
+            "_benchmark": [30.0, 30.0],
+        }
+    )
+    scores = [m.pinball(), m.crps(), m.skill("a"), pl.col("_zk_pinball").first()]
+    result = ev.evaluate(rows, scores)
+    assert result["_zk_pinball"].to_list() == [42.0, 42.0]
+    assert result["skill"].to_list() == [0.0, -1.0]
+    custom = m.skill("a").replace(expr=pl.col("_benchmark").first())
+    assert ev.evaluate(rows, custom)["skill"].to_list() == [8.0, 8.0]
+    inferred = m.Metric("inferred", pl.col("_zk_pinball").mean(), infer_quantiles=True)
+    assert ev.evaluate(rows, inferred)["inferred"].to_list() == [1.0, 2.0]
+
+
+@pytest.mark.parametrize("by", [None, "model"])
+def test_custom_metrics_can_share_a_column_name_with_different_scales(by):
+    panel = Panel(
+        pl.DataFrame({"id": [1] * 3, "t": range(3), "y": [0.0, 1.0, 4.0]}),
+        keys="id",
+        time="t",
+        target="y",
+        freq="1i",
+    )
+    rows = pl.DataFrame({"id": [1], "cutoff": [2], "model": ["a"], "actual": [10.0], "pred": [8.0]})
+    expr = ((pl.col("actual") - pl.col("pred")).abs() / pl.col("scale")).mean()
+    metrics = [m.Metric("one", expr, season=1), m.mae(), m.Metric("two", expr, season=2)]
+    with pytest.raises(ValueError, match="one requires panel"):
+        ev.evaluate(rows, metrics, by=by)
+    rows = rows.with_columns(scale=pl.lit(99.0))
+    result = ev.evaluate(rows.lazy(), metrics, by=by, panel=panel).collect()
+    assert result.select("one", "mae", "two").row(0) == (1.0, 2.0, 0.5)

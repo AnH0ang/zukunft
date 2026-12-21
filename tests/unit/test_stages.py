@@ -110,6 +110,43 @@ def test_diff():
     assert out["pred"].to_list() == [6, 7, 8, 9, 10, 12, 12, 14]
 
 
+def test_replaced_stages_keep_their_behavior_and_independent_state():
+    from zukunft import transforms as tr
+
+    p = example().as_of(4)
+    original = tr.scale(by=p.keys)
+    scaled = original.replace(name="level", on=["x", "y"], method="minmax")
+    delta = tr.diff().replace(name="change", season=2)
+    stages = [scaled, delta]
+    fitted, state = tr.fit_transforms(stages, p)
+    assert set(state) == {"level", "change"}
+    assert state["level"]["y_scale"].to_list() == [4.0, 8.0]
+    assert state["change"]["period"].to_list() == [2, 2]
+    assert_frame_equal(
+        fitted.frame.collect(), tr.apply_transforms(stages, p, state).frame.collect()
+    )
+
+    # Undo the lag on the scaled history before restoring the original units.
+    pred = p._future(2).select("k", "t", pl.lit(0.5).alias("pred")).collect()
+    assert tr.invert_transforms(stages, pred, state, p)["pred"].to_list() == [6, 7, 12, 14]
+    assert original.fit(p).collect()["center"].to_list() == [3.0, 6.0]
+
+
+def test_replaced_stage_settings_are_validated():
+    from zukunft import transforms as tr
+
+    with pytest.raises(ValueError, match="positive lag"):
+        tr.diff().replace(season=0)
+    with pytest.raises(ValueError, match="constant"):
+        pp.impute().replace(method="constant")
+    with pytest.raises(ValueError, match="start"):
+        pp.mask(1, 2).replace(start=3)
+    with pytest.raises(ValueError, match="positive"):
+        outliers.hampel().replace(window=0)
+    with pytest.raises(ValueError, match="method"):
+        pp.outliers(outliers.zscore()).replace(method="unknown")
+
+
 def test_finite():
     from zukunft import transforms as tr
 
@@ -161,6 +198,19 @@ def test_running_scale_rebases_lags_and_labels_together():
     assert direct.frame.collect()["y"][5] == pytest.approx(6 / 3.5)
     pred = p._future(1).select("k", "t", pl.lit(1.0).alias("pred")).collect()
     assert tr.invert_transforms([stage], pred, state, p)["pred"].to_list() == [5.5, 11.0]
+
+
+def test_running_scale_preserves_existing_columns():
+    from zukunft import transforms as tr
+
+    p = example()
+    stage = tr.scale("mean_abs", window=2)
+    column = "_zk_mean_abs_2"
+    conflict = p.replace(frame=p.frame.rename({"x": column}), known=column)
+    with pytest.raises(pl.exceptions.DuplicateError, match=column):
+        tr.fit_transforms([stage], conflict)
+    with pytest.raises(pl.exceptions.DuplicateError, match=column):
+        tr.fit_transforms([stage, stage.replace(name="second")], p)
 
 
 def test_nontarget_scaling_and_flagged_rows():

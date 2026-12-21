@@ -70,6 +70,38 @@ def test_timegpt_missing_key(monkeypatch):
         p.TimeGPT().fit(panel(), 2)
 
 
+def test_timesfm_compiled_horizon_is_per_fit(monkeypatch):
+    pytest.importorskip("torch")
+    horizons = []
+
+    class Checkpoint:
+        @classmethod
+        def from_pretrained(cls, checkpoint, *, revision, torch_compile):
+            assert (checkpoint, revision, torch_compile) == ("local", "pinned", False)
+            return cls()
+
+        def compile(self, config):
+            horizons.append(config.max_horizon)
+            self.forecast_config = config
+
+        def forecast(self, inputs, horizon):
+            assert horizon <= self.forecast_config.max_horizon
+            np.testing.assert_equal(inputs, [np.array([5, 6, 7])] * 2)
+            return np.ones((2, horizon)), np.zeros((2, horizon, 10))
+
+    backend = SimpleNamespace(TimesFM_2p5_200M_torch=Checkpoint, ForecastConfig=SimpleNamespace)
+    monkeypatch.setattr(p, "import_module", lambda name: backend)
+    spec = p.TimesFM("local", context=3, revision="pinned")
+    data = panel()
+    short = spec.fit(data, 1)
+    long = spec.fit(data, 2)
+    assert horizons == [1, 2]
+    assert long.predict(data, 1).height == 2
+    assert short.predict(data, 2).height == 4
+    assert short.predict(data, 1).height == 2
+    assert horizons == [1, 2, 2]
+
+
 def test_chronos_bolt_local_checkpoint(tmp_path):
     torch = pytest.importorskip("torch")
     hf = pytest.importorskip("transformers")

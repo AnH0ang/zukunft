@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, ClassVar
 
 import polars as pl
 
 from ._utils import Spec
-from .outliers import Detector, _detect
+from .outliers import Detector
 from .panel import Names, Panel, _names
 
 __all__ = ["fill_gaps", "impute", "censor", "mask", "with_columns", "outliers"]
@@ -17,21 +18,30 @@ __all__ = ["fill_gaps", "impute", "censor", "mask", "with_columns", "outliers"]
 
 @dataclass(frozen=True)
 class Stage(Spec):
-    """A preprocessing specification."""
+    """An operation on the training history."""
 
-    kind: str
     name: str
-    on: Names | None = None
-    method: str = ""
-    expressions: tuple[pl.Expr, ...] = ()
-    when: pl.Expr | None = None
-    start: Any = None
-    end: Any = None
-    detector: Detector | None = None
-    value: float | None = None
+    kind: ClassVar[str]
+    excludes_labels: ClassVar[bool] = False
+
+    def prepare(self, panel: Panel) -> Panel:
+        """Restore the grid before splitting off future rows if required."""
+        return panel
+
+    def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
+        """Apply the operation to the available training rows."""
+        return history
 
 
-def fill_gaps(*, name: str = "fill_gaps") -> Stage:
+@dataclass(frozen=True)
+class _FillGaps(Stage):
+    kind = "fill_gaps"
+
+    def prepare(self, panel: Panel) -> Panel:
+        return panel._add_rows(panel._history_grid())
+
+
+def fill_gaps(*, name: str = "fill_gaps") -> _FillGaps:
     """Insert missing history rows on the panel's regular grid.
 
     Parameters
@@ -48,7 +58,55 @@ def fill_gaps(*, name: str = "fill_gaps") -> Stage:
     --------
     >>> stage = fill_gaps()
     """
-    return Stage("fill_gaps", name)
+    return _FillGaps(name)
+
+
+@dataclass(frozen=True)
+class _Impute(Stage):
+    kind = "impute"
+    method: str
+    on: Names | None
+    value: float | None
+
+    def __post_init__(self) -> None:
+        if self.method not in {
+            "linear",
+            "nearest",
+            "forward",
+            "backward",
+            "ffill",
+            "bfill",
+            "zero",
+            "constant",
+            "mean",
+            "median",
+        }:
+            raise ValueError(
+                f"Unknown impute method {self.method!r}. Choose linear, forward, backward, mean, median, zero or constant."
+            )
+        if self.method == "constant" and self.value is None:
+            raise ValueError("impute('constant') requires value=.")
+
+    def _fill(self, col: str) -> pl.Expr:
+        x = pl.col(col)
+        method = self.method
+        if method in {"linear", "nearest"}:
+            return x.interpolate(method=method)
+        if method in {"ffill", "forward"}:
+            return x.forward_fill()
+        if method in {"bfill", "backward"}:
+            return x.backward_fill()
+        if method == "median":
+            return x.fill_null(x.median())
+        if method == "mean":
+            return x.fill_null(x.mean())
+        return x.fill_null(self.value if method == "constant" else 0)
+
+    def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
+        cols = _names(history.collect_schema(), self.on) if self.on is not None else (panel.target,)
+        return history.with_columns(
+            self._fill(c).over(panel.keys, order_by=panel.time) for c in cols
+        )
 
 
 def impute(
@@ -57,7 +115,7 @@ def impute(
     on: Names | None = None,
     value: float | None = None,
     name: str = "impute",
-) -> Stage:
+) -> _Impute:
     """Fill null values within each training series.
 
     Parameters
@@ -80,27 +138,31 @@ def impute(
     --------
     >>> stage = impute("forward", on="price")
     """
-    if method not in {
-        "linear",
-        "nearest",
-        "forward",
-        "backward",
-        "ffill",
-        "bfill",
-        "zero",
-        "constant",
-        "mean",
-        "median",
-    }:
-        raise ValueError(
-            f"Unknown impute method {method!r}. Choose linear, forward, backward, mean, median, zero or constant."
-        )
-    if method == "constant" and value is None:
-        raise ValueError("impute('constant') requires value=.")
-    return Stage("impute", name, on=on, method=method, value=value)
+    return _Impute(name, method, on, value)
 
 
-def censor(*, when: pl.Expr, name: str = "censor") -> Stage:
+class _Exclusion(Stage, ABC):
+    excludes_labels = True
+
+    @abstractmethod
+    def condition(self, panel: Panel) -> pl.Expr:
+        """Identify rows excluded from training and scoring."""
+
+    def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
+        prior = pl.col("_zk_flag") if "_zk_flag" in history.collect_schema() else pl.lit(False)
+        return history.with_columns((prior | self.condition(panel)).alias("_zk_flag"))
+
+
+@dataclass(frozen=True)
+class _Censor(_Exclusion):
+    kind = "censor"
+    when: pl.Expr
+
+    def condition(self, panel: Panel) -> pl.Expr:
+        return self.when.fill_null(False)
+
+
+def censor(*, when: pl.Expr, name: str = "censor") -> _Censor:
     """Exclude matched rows as labels while retaining the records.
 
     Parameters
@@ -119,10 +181,28 @@ def censor(*, when: pl.Expr, name: str = "censor") -> Stage:
     --------
     >>> stage = censor(when=pl.col("stock") == 0)
     """
-    return Stage("censor", name, when=when)
+    return _Censor(name, when)
 
 
-def mask(start: Any, end: Any, *, name: str = "mask") -> Stage:
+@dataclass(frozen=True)
+class _Mask(_Exclusion):
+    kind = "mask"
+    start: Any
+    end: Any
+
+    def __post_init__(self) -> None:
+        if self.end < self.start:
+            raise ValueError("mask requires start <= end.")
+
+    def condition(self, panel: Panel) -> pl.Expr:
+        return (
+            pl.col(panel.time)
+            .is_between(pl.lit(self.start).cast(panel._dtype), pl.lit(self.end).cast(panel._dtype))
+            .fill_null(False)
+        )
+
+
+def mask(start: Any, end: Any, *, name: str = "mask") -> _Mask:
     """Exclude an inclusive time span from training labels and scoring.
 
     Parameters
@@ -143,12 +223,21 @@ def mask(start: Any, end: Any, *, name: str = "mask") -> Stage:
     --------
     >>> stage = mask(10, 12)
     """
-    if end < start:
-        raise ValueError("mask requires start <= end.")
-    return Stage("mask", name, start=start, end=end)
+    return _Mask(name, start, end)
 
 
-def with_columns(*exprs: pl.Expr, name: str = "with_columns") -> Stage:
+@dataclass(frozen=True)
+class _WithColumns(Stage):
+    kind = "with_columns"
+    expressions: tuple[pl.Expr, ...]
+
+    def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
+        return history.with_columns(
+            expr.over(panel.keys, order_by=panel.time) for expr in self.expressions
+        )
+
+
+def with_columns(*exprs: pl.Expr, name: str = "with_columns") -> _WithColumns:
     """Evaluate Polars expressions on time-ordered training rows.
 
     Parameters
@@ -167,10 +256,46 @@ def with_columns(*exprs: pl.Expr, name: str = "with_columns") -> Stage:
     --------
     >>> stage = with_columns(pl.col("price").forward_fill())
     """
-    return Stage("with_columns", name, expressions=exprs)
+    return _WithColumns(name, exprs)
 
 
-def outliers(detector: Detector, method: str = "clip", *, name: str = "outliers") -> Stage:
+@dataclass(frozen=True)
+class _Outliers(Stage):
+    kind = "outliers"
+    detector: Detector
+    method: str
+
+    def __post_init__(self) -> None:
+        if self.method not in {"clip", "null", "replace", "mask"}:
+            raise ValueError("outliers method must be clip, replace, null or mask.")
+
+    def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
+        bounds = self.detector.detect(panel.replace(frame=history))
+        target = pl.col(panel.target)
+        replacement = {
+            "clip": target.clip(pl.col("lower"), pl.col("upper")),
+            "null": None,
+            "mask": None,
+            "replace": pl.col("pred"),
+        }[self.method]
+        return (
+            history.join(
+                bounds.drop("actual", "score"),
+                on=[*panel.keys, panel.time],
+                how="left",
+                nulls_equal=True,
+            )
+            .with_columns(
+                pl.when(pl.col("is_outlier"))
+                .then(replacement)
+                .otherwise(target)
+                .alias(panel.target)
+            )
+            .drop("pred", "lower", "upper", "is_outlier")
+        )
+
+
+def outliers(detector: Detector, method: str = "clip", *, name: str = "outliers") -> _Outliers:
     """Clip, replace or null unusual target values.
 
     Parameters
@@ -192,90 +317,32 @@ def outliers(detector: Detector, method: str = "clip", *, name: str = "outliers"
     >>> from zukunft.outliers import hampel
     >>> stage = outliers(hampel(7), method="clip")
     """
-    if method not in {"clip", "null", "replace", "mask"}:
-        raise ValueError("outliers method must be clip, replace, null or mask.")
-    return Stage("outliers", name, method=method, detector=detector)
-
-
-def _condition(stage: Stage, panel: Panel) -> pl.Expr:
-    if stage.kind == "censor":
-        assert stage.when is not None
-        return stage.when.fill_null(False)
-    return (
-        pl.col(panel.time)
-        .is_between(pl.lit(stage.start).cast(panel._dtype), pl.lit(stage.end).cast(panel._dtype))
-        .fill_null(False)
-    )
+    return _Outliers(name, detector, method)
 
 
 def flags(stages: Sequence[Stage], panel: Panel) -> pl.LazyFrame:
-    conditions = [_condition(s, panel) for s in stages if s.kind in {"mask", "censor"}]
+    conditions = [s.condition(panel) for s in stages if isinstance(s, _Exclusion)]
     return panel.frame.select(
         *panel.keys, panel.time, pl.any_horizontal(conditions or [pl.lit(False)]).alias("_zk_flag")
     )
-
-
-def _fill(col: str, stage: Stage) -> pl.Expr:
-    x = pl.col(col)
-    method = stage.method
-    if method in {"linear", "nearest"}:
-        return x.interpolate(method=method)
-    if method in {"ffill", "forward"}:
-        return x.forward_fill()
-    if method in {"bfill", "backward"}:
-        return x.backward_fill()
-    if method == "median":
-        return x.fill_null(x.median())
-    if method == "mean":
-        return x.fill_null(x.mean())
-    return x.fill_null(stage.value if method == "constant" else 0)
 
 
 def preprocess(stages: Sequence[Stage], panel: Panel) -> Panel:
     """Compile preprocessing operations while leaving the future untouched."""
     if not stages:
         return panel
-    if any(s.kind == "fill_gaps" for s in stages):
-        panel = panel._add_rows(panel._history_grid())
+    # Grid preparation is idempotent and can otherwise duplicate the input plan.
+    for stage in stages:
+        ready = stage.prepare(panel)
+        if ready is not panel:
+            panel = ready
+            break
     indexed = panel._with_cutoff()
     avail = pl.col(panel.time) <= pl.col("cutoff")
     hist = indexed.filter(avail).drop("cutoff")
     future = indexed.filter(~avail).drop("cutoff")
-    index = [*panel.keys, panel.time]
     for stage in stages:
-        if stage.kind == "fill_gaps":
-            continue
-        if stage.kind in {"mask", "censor"}:
-            prior = pl.col("_zk_flag") if "_zk_flag" in hist.collect_schema() else pl.lit(False)
-            hist = hist.with_columns((prior | _condition(stage, panel)).alias("_zk_flag"))
-        elif stage.kind == "outliers":
-            assert stage.detector is not None
-            bounds = _detect(panel.replace(frame=hist), stage.detector)
-            target = pl.col(panel.target)
-            replacement = {
-                "clip": target.clip(pl.col("lower"), pl.col("upper")),
-                "null": None,
-                "mask": None,
-                "replace": pl.col("pred"),
-            }[stage.method]
-            hist = (
-                hist.join(bounds.drop("actual", "score"), on=index, how="left", nulls_equal=True)
-                .with_columns(
-                    pl.when(pl.col("is_outlier"))
-                    .then(replacement)
-                    .otherwise(target)
-                    .alias(panel.target)
-                )
-                .drop("pred", "lower", "upper", "is_outlier")
-            )
-        else:
-            exprs = stage.expressions
-            if stage.kind == "impute":
-                cols = (
-                    _names(hist.collect_schema(), stage.on)
-                    if stage.on is not None
-                    else (panel.target,)
-                )
-                exprs = tuple(_fill(name, stage) for name in cols)
-            hist = hist.with_columns(expr.over(panel.keys, order_by=panel.time) for expr in exprs)
-    return panel.replace(frame=pl.concat([hist, future], how="diagonal_relaxed").sort(index))
+        hist = stage.apply(panel, hist)
+    return panel.replace(
+        frame=pl.concat([hist, future], how="diagonal_relaxed").sort(*panel.keys, panel.time)
+    )

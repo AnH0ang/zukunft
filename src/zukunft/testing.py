@@ -97,7 +97,7 @@ def check_leakage(fc: Forecaster, panel: Panel, cutoff: Any = None, h: int = 1) 
         columns = [
             expr.meta.output_name()
             for expr, scope in _features(features)
-            if scope is None or scope.kind != "history"
+            if scope is None or not scope.full_history
         ]
         for step in range(1, h + 1):
             ids = [*panel.keys, panel.time]
