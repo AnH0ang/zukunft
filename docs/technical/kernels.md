@@ -44,7 +44,7 @@ A   5   5  ─┘
 
 | Stage | Implementation | Responsibility |
 | --- | --- | --- |
-| Bind | `src/zukunft/forecaster/engine.py`, `Leaf.train` | Restrict routed keys, resolve model durations against the frequency, fit transforms and select training rows through each cutoff. |
+| Bind | `src/zukunft/forecaster/engine.py`, `FittedModel.train` | Restrict routed keys, resolve model durations against the frequency, fit transforms and select training rows through each cutoff. |
 | Build expressions | `src/zukunft/models/statistical/base.py`, `Statistical.settings` and `kernel_expr` | Convert periods and options to Polars plugin arguments. The known regressor names determine the order of the input expressions. |
 | Convert data | `crates/zukunft-plugin/src/lib.rs`, `export_model!` | Declare output schemas, unpack Polars series, deserialize the Rust `Spec` and convert numeric results to typed Polars fields. |
 | Fit or forecast | `crates/zukunft-core/src/model.rs`, `Model` implemented by `Spec` | Validate one numeric series and its regressors, dispatch to the [model family](models.md) and construct a `Fit` or `Forecast`. |

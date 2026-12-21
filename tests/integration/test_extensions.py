@@ -223,7 +223,7 @@ def test_unavailable_paths_and_stale_state(tmp_path):
     short = p.replace(frame=p.frame.filter((pl.col("id") == 1) | (pl.col("t") >= 10)))
     skipped = naive.replace(min_history=6).fit(short, 2)
     assert skipped.predict(where=pl.col("id") == 2).is_empty()
-    # Restricting to a single key should skip the other fitted leaf.
+    # Restricting to a single key should skip the other fitted model.
     fallback = naive.replace(min_history=6, fallback=zk.models.Constant(1)).fit(short, 2)
     assert (
         fallback.sample(2, data=short.replace(frame=short.frame.filter(pl.col("id") == 1))).height

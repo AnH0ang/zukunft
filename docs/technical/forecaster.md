@@ -192,7 +192,7 @@ unavailable lag rows. The engine can still reject a short feature matrix.
 
 1. For keys below the threshold, the forecaster trains `fallback` if set.
    Otherwise it records `skipped` and omits those forecasts.
-2. For the other keys, `Leaf.train` binds frequency-dependent settings,
+2. For the other keys, `FittedModel.train` binds frequency-dependent settings,
    fits [model transforms](transforms.md), and calls the model.
 3. If the grouped fit fails and a fallback exists, the forecaster retries
    the primary model one series at a time. Only failed retries use the

@@ -22,7 +22,7 @@ from ..panel import Length, Panel, steps
 from ..preprocessing import preprocess
 from ..splits import Split, cv_split
 from ..transforms import plan_transforms
-from .engine import Leaf, transforms
+from .engine import FittedModel, transforms
 from .fitted import Fitted
 from .local import local
 from .origin import horizon, prepare
@@ -261,26 +261,26 @@ class Forecaster:
                         result._meta[name] = state
                 continue
 
-            result._leaves[name] = []
+            result._fits[name] = []
             if len(short):
                 result._substitute(name, short, "min_history")
             if regular.is_empty():
                 continue
             try:
-                leaf = Leaf.train(model, history, n, model_q, regular if len(short) else None)
+                fit = FittedModel.train(model, history, n, model_q, regular if len(short) else None)
             except Exception:
                 if self.fallback is None:
                     raise
                 # Isolate failures so a bad series cannot replace its neighbors.
                 for keys in regular.iter_slices(1):
                     try:
-                        leaf = Leaf.train(model, history, n, model_q, keys)
+                        fit = FittedModel.train(model, history, n, model_q, keys)
                     except Exception as error:
                         result._substitute(name, keys, str(error))
                     else:
-                        result._record(name, leaf, keys)
+                        result._record(name, fit, keys)
             else:
-                result._record(name, leaf, regular)
+                result._record(name, fit, regular)
 
         for stage, inner, schedule in self.calibrations(n):
             bt = backtest(inner, panel, schedule).drop_nulls(["actual", "pred"])
