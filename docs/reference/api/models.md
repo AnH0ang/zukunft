@@ -8,8 +8,8 @@ The links below show each shared method on one model in the family. Each class a
 | --- | --- |
 | Combined | [`replace`](#zukunft.models.Bag.replace) |
 | Neural | [`capabilities`](#zukunft.models.Autoformer.capabilities), [`fit`](#zukunft.models.Autoformer.fit), [`inputs`](#zukunft.models.Autoformer.inputs), [`replace`](#zukunft.models.Autoformer.replace) |
-| Pretrained | [`capabilities`](#zukunft.models.Chronos.capabilities), [`fit`](#zukunft.models.Chronos.fit), [`inputs`](#zukunft.models.Chronos.inputs), [`replace`](#zukunft.models.Chronos.replace) |
-| Statistical | [`bind`](#zukunft.models.ADIDA.bind), [`fit_frame`](#zukunft.models.ADIDA.fit_frame), [`insample_frame`](#zukunft.models.ADIDA.insample_frame), [`predict_frame`](#zukunft.models.ADIDA.predict_frame), [`replace`](#zukunft.models.ADIDA.replace), [`update_frame`](#zukunft.models.ADIDA.update_frame) |
+| Pretrained | [`fit`](#zukunft.models.Chronos.fit), [`inputs`](#zukunft.models.Chronos.inputs), [`replace`](#zukunft.models.Chronos.replace), [`capabilities`](#zukunft.models.FlowState.capabilities) |
+| Statistical | [`bind`](#zukunft.models.ADIDA.bind), [`fit_frame`](#zukunft.models.ADIDA.fit_frame), [`inputs`](#zukunft.models.ADIDA.inputs), [`insample_frame`](#zukunft.models.ADIDA.insample_frame), [`predict_frame`](#zukunft.models.ADIDA.predict_frame), [`replace`](#zukunft.models.ADIDA.replace), [`update_frame`](#zukunft.models.ADIDA.update_frame) |
 | Tabular | [`capabilities`](#zukunft.models.Direct.capabilities), [`fit`](#zukunft.models.Direct.fit), [`inputs`](#zukunft.models.Direct.inputs), [`replace`](#zukunft.models.Direct.replace), [`training_frame`](#zukunft.models.Direct.training_frame) |
 
 ::: zukunft.models.ADIDA

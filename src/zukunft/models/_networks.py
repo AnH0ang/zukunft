@@ -8,17 +8,14 @@ projected separately so that no target can accidentally enter the decoder.
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import torch
 from torch import Tensor, nn
 from torch.nn import functional as F
 
-from . import neural as n
-from ._fusion import TemporalFusion
-from ._patch import PatchEncoder
-from ._sequence import Autoregression, DenseTemporal, Perceptron
+from .neural import Neural, _Shape
 
 
 def _mlp(size: int, width: int, out: int, depth: int, dropout: float) -> nn.Sequential:
@@ -88,16 +85,24 @@ class _Expansion(nn.Module):
 class _Basis(nn.Module):
     """Decompose residuals in reverse time, with a last-observation level."""
 
-    def __init__(self, m: Any, c: int, h: int, d: int):
+    def __init__(
+        self,
+        m: Neural,
+        shape: _Shape,
+        *,
+        blocks: int = 0,
+        pool_sizes: tuple[int, ...] = (),
+        downsample: tuple[int, ...] | None = None,
+    ):
         super().__init__()
+        c, h, d, _, _ = shape
         self.blocks = nn.ModuleList()
-        if isinstance(m, n.NHITS):
-            sizes = m.pool_sizes
-            factors = m.downsample or tuple(2**i for i in reversed(range(len(sizes))))
-            for pool, factor in zip(sizes, factors, strict=True):
+        if pool_sizes:
+            factors = downsample or tuple(2**i for i in reversed(range(len(pool_sizes))))
+            for pool, factor in zip(pool_sizes, factors, strict=True):
                 self.blocks.append(_Expansion(m, c, h, d, "interpolate", pool, factor))
         else:
-            for i in range(m.n_blocks):
+            for i in range(blocks):
                 self.blocks.append(
                     _Expansion(m, c, h, d, ("identity", "trend", "seasonality")[i % 3])
                 )
@@ -115,31 +120,38 @@ class _Basis(nn.Module):
 
 
 class _Dense(nn.Module):
-    def __init__(self, m: Any, c: int, h: int, d: int, s: int):
+    def __init__(
+        self,
+        m: Neural,
+        shape: _Shape,
+        *,
+        mode: Literal["joint", "weighted", "centered", "decomposed"],
+    ):
         super().__init__()
+        c, h, d, s, _ = shape
         self.h, self.d = h, d
-        self.kind = type(m).__name__
+        self.mode = mode
         w = m.hidden_size
         self.readout: nn.Module
-        if isinstance(m, n.MLPMultivariate):
+        if mode == "joint":
             self.readout = _mlp(s * c, w, s * h * d, m.n_layers, m.dropout)
-        elif isinstance(m, n.DeepNPTS):
+        elif mode == "weighted":
             self.readout = _mlp(c, w, c * h * d, m.n_layers, m.dropout)
-        elif isinstance(m, n.NLinear):
+        elif mode == "centered":
             self.readout = nn.Linear(c, h * d)
-        elif isinstance(m, n.XLinear):
+        elif mode == "decomposed":
             self.readout = nn.Linear(c * s, h * s * d)
             self.trend = nn.Linear(c * s, h * s * d)
 
     def forward(self, x: Tensor) -> Tensor:
         b, s, c = x.shape
         shape = (b, s, self.h, self.d)
-        if self.kind == "MLPMultivariate":
+        if self.mode == "joint":
             return self.readout(x.flatten(1)).reshape(shape)
-        if self.kind == "DeepNPTS":
+        if self.mode == "weighted":
             weights = self.readout(x).view(*shape, c).softmax(-1)
             return (weights * x[:, :, None, None, :]).sum(-1)
-        if self.kind == "XLinear":
+        if self.mode == "decomposed":
             smooth = _smooth(x, 5)
             return (self.readout((x - smooth).flatten(1)) + self.trend(smooth.flatten(1))).reshape(
                 shape
@@ -149,22 +161,33 @@ class _Dense(nn.Module):
 
 
 class _Mixer(nn.Module):
-    def __init__(self, m: Any, c: int, h: int, d: int, s: int):
+    def __init__(
+        self,
+        m: Neural,
+        shape: _Shape,
+        *,
+        core_size: int | None = None,
+        sharp: bool = False,
+        scales: int | None = None,
+    ):
         super().__init__()
+        c, h, d, s, _ = shape
         self.h, self.d = h, d
-        self.kind = type(m).__name__
+        self.core_size = core_size
+        self.sharp = sharp
+        self.scales = scales
         w = m.hidden_size
         self.head = nn.Linear(c, h * d)
-        if isinstance(m, (n.SOFTS, n.SOFTSSharp)):
+        if core_size is not None:
             self.local = nn.Linear(c, w)
-            self.to_core = _mlp(w, w, m.core_size, 1, m.dropout)
-            self.fuse = _mlp(w + m.core_size, w, h * d, m.n_layers, m.dropout)
-        elif isinstance(m, n.TimeMixer):
+            self.to_core = _mlp(w, w, core_size, 1, m.dropout)
+            self.fuse = _mlp(w + core_size, w, h * d, m.n_layers, m.dropout)
+        elif scales is not None:
             self.scale_heads = nn.ModuleList(
-                nn.Linear(math.ceil(c / (2**j)), h * d) for j in range(m.scales)
+                nn.Linear(math.ceil(c / (2**j)), h * d) for j in range(scales)
             )
             self.seasonal = nn.ModuleList(
-                _mlp(math.ceil(c / (2**j)), w, h * d, 1, m.dropout) for j in range(m.scales)
+                _mlp(math.ceil(c / (2**j)), w, h * d, 1, m.dropout) for j in range(scales)
             )
         else:
             self.temporal = nn.ModuleList(_mlp(c, w, c, 1, m.dropout) for _ in range(m.n_layers))
@@ -172,17 +195,17 @@ class _Mixer(nn.Module):
 
     def forward(self, x: Tensor) -> Tensor:
         shape = (*x.shape[:-1], self.h, self.d)
-        if self.kind.startswith("SOFTS"):
+        if self.core_size is not None:
             state = self.local(x)
             core = self.to_core(state)
-            p = (core * (2 if self.kind == "SOFTSSharp" else 1)).softmax(1)
+            p = (core * (2 if self.sharp else 1)).softmax(1)
             if self.training:
                 ix = torch.multinomial(p.transpose(1, 2).reshape(-1, p.shape[1]), 1)
                 pooled = core.gather(1, ix.reshape(x.shape[0], 1, -1))
             else:
                 pooled = (core * p).sum(1, keepdim=True)
             return self.fuse(torch.cat([state, pooled.expand_as(core)], -1)).reshape(shape)
-        if self.kind == "TimeMixer":
+        if self.scales is not None:
             result = x.new_zeros(*x.shape[:-1], self.h * self.d)
             for j, (trend, residual) in enumerate(
                 zip(self.scale_heads, self.seasonal, strict=True)
@@ -198,21 +221,29 @@ class _Mixer(nn.Module):
 
 
 class _Recurrent(nn.Module):
-    def __init__(self, m: Any, c: int, h: int, d: int):
+    def __init__(
+        self,
+        m: Neural,
+        shape: _Shape,
+        *,
+        cell: Literal["rnn", "lstm", "gru", "xlstm", "dilated"],
+        dilation: int = 1,
+    ):
         super().__init__()
+        h, d = shape.horizon, shape.outputs
         self.h, self.d = h, d
-        self.kind = type(m).__name__
+        self.cell = cell
         w = m.hidden_size
         self.out = nn.Linear(w, h * d)
-        if isinstance(m, n.xLSTM):
+        if cell == "xlstm":
             self.gates = nn.Linear(w + 1, 4 * w)
-        elif isinstance(m, n.DilatedRNN):
-            self.dilation = m.dilation
+        elif cell == "dilated":
+            self.dilation = dilation
             self.cells = nn.ModuleList(
                 nn.GRU(1 if i == 0 else w, w, batch_first=True) for i in range(m.n_layers)
             )
         else:
-            rnn = {"RNN": nn.RNN, "GRU": nn.GRU}.get(self.kind, nn.LSTM)
+            rnn = {"rnn": nn.RNN, "gru": nn.GRU, "lstm": nn.LSTM}[cell]
             self.rnn = rnn(
                 1, w, m.n_layers, batch_first=True, dropout=m.dropout if m.n_layers > 1 else 0.0
             )
@@ -220,7 +251,7 @@ class _Recurrent(nn.Module):
     def forward(self, x: Tensor) -> Tensor:
         b, s, c = x.shape
         seq = x.reshape(-1, c, 1)
-        if self.kind == "xLSTM":
+        if self.cell == "xlstm":
             last = seq.new_zeros(b * s, self.out.in_features)
             cell = normalizer = scale = last
             for value in seq.unbind(1):
@@ -232,7 +263,7 @@ class _Recurrent(nn.Module):
                 normalizer = forget * normalizer + write
                 last = o.sigmoid() * cell / normalizer.clamp_min(1e-6)
                 scale = new_scale
-        elif self.kind == "DilatedRNN":
+        elif self.cell == "dilated":
             for j, rnn in enumerate(self.cells):
                 k = self.dilation**j
                 padded = F.pad(seq, (0, 0, 0, (-c) % k))
@@ -254,15 +285,24 @@ class _Recurrent(nn.Module):
 
 
 class _Convolution(nn.Module):
-    def __init__(self, m: Any, c: int, h: int, d: int):
+    def __init__(
+        self,
+        m: Neural,
+        shape: _Shape,
+        *,
+        kernel_size: int = 3,
+        bidirectional: bool = False,
+        top_k: int | None = None,
+    ):
         super().__init__()
+        h, d = shape.horizon, shape.outputs
         self.h, self.d = h, d
         w = m.hidden_size
         self.embed = nn.Conv1d(1, w, 1)
-        self.bidirectional = isinstance(m, n.BiTCN)
+        self.bidirectional = bidirectional
         self.out = nn.Linear(w * (1 + int(self.bidirectional)), h * d)
-        if isinstance(m, n.TimesNet):
-            self.top_k = m.top_k
+        if top_k is not None:
+            self.top_k = top_k
             self.periodic = nn.Sequential(
                 nn.Conv2d(w, w, 3, padding=1), nn.GELU(), nn.Conv2d(w, w, 3, padding=1)
             )
@@ -270,7 +310,7 @@ class _Convolution(nn.Module):
 
             def stack() -> nn.ModuleList:
                 return nn.ModuleList(
-                    nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
+                    nn.Conv1d(w, w, kernel_size, dilation=2**i) for i in range(m.n_layers)
                 )
 
             self.stack = stack()
@@ -312,39 +352,42 @@ class _Convolution(nn.Module):
 
 
 class _Attention(nn.Module):
-    def __init__(self, m: Any, c: int, h: int, d: int):
+    def __init__(
+        self, m: Any, shape: _Shape, *, mode: Literal["standard", "cross", "inverted", "sparse"]
+    ):
         super().__init__()
-        self.kind = type(m).__name__
+        c, h, d, _, _ = shape
+        self.mode = mode
         self.h, self.d = h, d
         w = m.hidden_size
         self.patch = min(c, getattr(m, "patch_len", 1))
         self.stride = getattr(m, "stride", self.patch)
-        self.embed = nn.Linear(c if isinstance(m, n.iTransformer) else self.patch, w)
+        self.embed = nn.Linear(c if mode == "inverted" else self.patch, w)
         self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
         layer = nn.TransformerEncoderLayer(
             w, m.n_heads, 4 * w, m.dropout, batch_first=True, activation="gelu"
         )
         self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
         self.out = nn.Linear(w, h * d)
-        if isinstance(m, n.TimeXer):
+        if mode == "cross":
             self.global_token = nn.Parameter(torch.randn(1, 1, w) * 0.02)
             self.exogenous = nn.Linear(c, w)
             self.cross = nn.MultiheadAttention(w, m.n_heads, batch_first=True)
 
     def forward(self, x: Tensor) -> Tensor:
         b, s, c = x.shape
-        if self.kind == "iTransformer":
+        if self.mode == "inverted":
             return self.out(self.encoder(self.embed(x))).reshape(b, s, self.h, self.d)
         pad = (-(c - self.patch)) % self.stride
         patches = F.pad(x, (0, pad), mode="replicate").unfold(-1, self.patch, self.stride)
         tokens = self.embed(patches.flatten(0, 1))
         tokens = tokens + self.pos[:, : tokens.size(1)]
-        if self.kind == "TimeXer":
+        if self.mode == "cross":
             encoded = self.encoder(torch.cat([tokens, self.global_token.expand(b * s, 1, -1)], 1))
             query = encoded[:, -1].reshape(b, s, -1)
             other = self.exogenous(x)
             out = query + self.cross(query, other, other, need_weights=False)[0]
-        elif self.kind == "Informer":
+        elif self.mode == "sparse":
             count = min(c, max(2, math.ceil(math.log(c + 1)) * 2))
             sample = tokens[:, :: max(1, c // count)]
             scores = tokens @ sample.transpose(-1, -2)
@@ -358,18 +401,29 @@ class _Attention(nn.Module):
 
 
 class _Spectral(nn.Module):
-    def __init__(self, m: Any, c: int, h: int, d: int, s: int):
+    def __init__(
+        self,
+        m: Neural,
+        shape: _Shape,
+        *,
+        graph: bool = False,
+        autocorrelation: bool = False,
+        kernel_size: int = 5,
+        modes: int | None = None,
+    ):
         super().__init__()
+        c, h, d, s, _ = shape
         self.h, self.d = h, d
-        self.kind = type(m).__name__
+        self.graph = graph
+        self.autocorrelation = autocorrelation
         self.trend = nn.Linear(c, h * d)
         self.season = nn.Linear(c, h * d)
-        self.k = getattr(m, "kernel_size", 5)
-        self.modes = min(getattr(m, "modes", c), c // 2 + 1)
-        if isinstance(m, n.StemGNN):
+        self.k = kernel_size
+        self.modes = min(modes if modes is not None else c, c // 2 + 1)
+        if graph:
             self.nodes = nn.Parameter(torch.randn(s, m.hidden_size) / math.sqrt(m.hidden_size))
             self.graph_filter = nn.Linear(s, s)
-        if not isinstance(m, n.Autoformer):
+        if not autocorrelation:
             self.weight = nn.Parameter(torch.randn(self.modes, 2) * 0.1)
 
     def forward(self, x: Tensor) -> Tensor:
@@ -377,14 +431,14 @@ class _Spectral(nn.Module):
         smooth = _smooth(x, self.k)
         residual = x - smooth
         vectors = None
-        if self.kind == "StemGNN":
+        if self.graph:
             adjacency = (self.nodes @ self.nodes.T).softmax(1)
             adjacency = (adjacency + adjacency.T) / 2
             laplacian = torch.diag(adjacency.sum(1)) - adjacency
             vectors = torch.linalg.eigh(laplacian).eigenvectors
             residual = self.graph_filter((vectors.T @ residual).transpose(1, 2)).transpose(1, 2)
         spectrum = torch.fft.rfft(residual, dim=-1)
-        if self.kind == "Autoformer":
+        if self.autocorrelation:
             corr = torch.fft.irfft(spectrum.conj() * spectrum, n=c, dim=-1)
             values, indices = corr.topk(max(1, math.ceil(math.log(c + 1))), dim=-1)
             delays = (torch.arange(c, device=x.device) - indices[..., None]) % c
@@ -401,13 +455,12 @@ class _Spectral(nn.Module):
 class _KAN(nn.Module):
     grid: Tensor
 
-    def __init__(self, m: Any, c: int, h: int, d: int):
+    def __init__(self, m: Any, shape: _Shape, *, experts: int):
         super().__init__()
+        c, h, d, _, _ = shape
         self.h, self.d = h, d
         self.register_buffer("grid", torch.linspace(-2, 2, m.grid_size))
-        self.maps = nn.ModuleList(
-            nn.Linear(c * m.grid_size, h * d) for _ in range(3 if isinstance(m, n.RMoK) else 1)
-        )
+        self.maps = nn.ModuleList(nn.Linear(c * m.grid_size, h * d) for _ in range(experts))
         self.route = nn.Linear(c, len(self.maps))
         self.base = nn.Linear(c, h * d)
 
@@ -450,34 +503,6 @@ class _Language(nn.Module):
 
 
 def architecture(
-    m: n.Neural, c: int, h: int, d: int, s: int, roles: tuple[int, int, int] = (0, 0, 0)
+    m: Neural, c: int, h: int, d: int, s: int, roles: tuple[int, int, int] = (0, 0, 0)
 ) -> nn.Module:
-    if isinstance(m, n.HINT):
-        m = m.model or n.MLP(context=c, hidden_size=m.hidden_size, n_layers=m.n_layers)
-    if isinstance(m, n.MLP):
-        return Perceptron(m, c, h, d, roles)
-    if isinstance(m, n.TiDE):
-        return DenseTemporal(m, c, h, d, roles)
-    if isinstance(m, n.DeepAR):
-        return Autoregression(m, h, d, roles)
-    if isinstance(m, (n.NBEATS, n.NBEATSx, n.NHITS)):
-        return _Basis(m, c, h, d)
-    if isinstance(m, (n.SOFTS, n.SOFTSSharp, n.TSMixer, n.TSMixerx, n.TimeMixer)):
-        return _Mixer(m, c, h, d, s)
-    if isinstance(m, (n.RNN, n.GRU, n.LSTM, n.xLSTM, n.DilatedRNN)):
-        return _Recurrent(m, c, h, d)
-    if isinstance(m, (n.TCN, n.BiTCN, n.TimesNet)):
-        return _Convolution(m, c, h, d)
-    if isinstance(m, n.PatchTST):
-        return PatchEncoder(m, c, h, d)
-    if isinstance(m, n.TFT):
-        return TemporalFusion(m, c, h, d, roles)
-    if isinstance(m, (n.VanillaTransformer, n.Informer, n.iTransformer, n.TimeXer)):
-        return _Attention(m, c, h, d)
-    if isinstance(m, (n.FEDformer, n.Autoformer, n.StemGNN)):
-        return _Spectral(m, c, h, d, s)
-    if isinstance(m, (n.KAN, n.RMoK)):
-        return _KAN(m, c, h, d)
-    if isinstance(m, n.TimeLLM):
-        return _Language(m, c, h, d)
-    return _Dense(m, c, h, d, s)
+    return m._build(_Shape(c, h, d, s, roles))

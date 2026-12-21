@@ -59,6 +59,30 @@ def test_strategies(kind, kwargs, expected):
     assert not hasattr(estimator, "X")
 
 
+@pytest.mark.parametrize("kind", [Direct, Recursive, MultiOutput])
+def test_fitting_another_horizon_preserves_the_original_fit(kind):
+    p = panel()
+    spec = kind(Previous(), features=[zk.lag("y", 1)])
+    original = spec.fit(p, 3)
+    forecast = original.predict(p.extend(3), 3)
+    short = spec.fit(p, 1)
+    assert short.models[1, ()].point is not original.models[1, ()].point
+    assert original.predict(p.extend(3), 3).equals(forecast)
+    assert short.predict(p.extend(1), 1)["pred"].to_list() == [10, 10]
+
+
+@pytest.mark.parametrize("h", [1, 3])
+def test_multioutput_reports_coefficients_for_each_horizon(h):
+    class Coefficients(Previous):
+        def fit(self, X, y, **kwargs):
+            super().fit(X, y, **kwargs)
+            assert y.ndim == 2
+            self.coef_ = np.arange(1, y.shape[1] + 1)[:, None]
+
+    fitted = MultiOutput(Coefficients(), features=[zk.lag("y", 1)]).fit(panel(), h)
+    assert fitted.importance().rows() == [(s, "y_lag1", float(s)) for s in range(1, h + 1)]
+
+
 def test_recursive_checks_and_feedback():
     p = panel()
     m = Recursive(Previous(), features=[zk.lag("obs", 1)])

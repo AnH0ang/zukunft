@@ -102,6 +102,12 @@ or a sequence. Passing a lazy result keeps the calculation lazy.
 | Relative skill | Baseline predictions joined on the remaining forecast identity after removing `model` |
 | Metric with inferred quantiles | Numeric levels parsed from the forecast's quantile columns |
 
+Each metric supplies its formula. Its name controls the output column.
+For example, you can score two seasonal lags together using
+`[zk.metrics.rmsse(7).replace(name="weekly"), zk.metrics.rmsse(28).replace(name="four_weeks")]`.
+The evaluator joins the required history and groups all built-in scores
+in one aggregation.
+
 For MASE, the denominator is the mean absolute seasonal difference.
 For RMSSE it is the mean squared seasonal difference. The engine
 normalizes squared errors before averaging and taking the square root.

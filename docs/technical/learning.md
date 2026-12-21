@@ -153,9 +153,9 @@ See the [tabular tutorial](../tutorials/tabular.ipynb) for fitting examples.
 
 ## Neural windows
 
-`neural.py` defines immutable settings. Importing the specifications does
-not initialize PyTorch. Fitting imports `_training.py` and uses PyTorch
-Lightning on one device. The [neural tutorial](../tutorials/neural.ipynb)
+Each class in `neural.py` defines its settings and builds a fresh network
+for each fit. You can construct a model without importing PyTorch.
+Fitting imports `_training.py` and uses PyTorch Lightning on one device. The [neural tutorial](../tutorials/neural.ipynb)
 covers construction and training with the `torch` extra.
 
 Let `B` denote a batch of windows, `S` the number of jointly modeled
@@ -253,8 +253,9 @@ on the CPU.
 
 ### What each architecture computes
 
-`_networks.py` dispatches to the following implementations. Several share
-an encoder and differ in how they process the window or accept covariates.
+Each model's `_build` method selects the layers for its input and output
+shapes. Several models share an encoder in `_networks.py` and differ in
+how they process the window or accept covariates.
 `MLP`, `TiDE`, `TFT` and `DeepAR` have dedicated paths for column roles.
 Other covariate-capable networks use separate projections for historical
 inputs and future outputs. `NBEATS`, `NLinear`, `TSMixer` and `PatchTST`
@@ -315,9 +316,11 @@ extreme levels can be noisy.
 
 ## Pretrained checkpoint adapters
 
-`pretrained.py` resolves capabilities from the model type, installed
-packages and, when available, the local checkpoint configuration. You can
-check the inputs before loading weights or sending a request.
+Each adapter in `pretrained.py` declares its capabilities, loads its
+checkpoint and converts a batch into forecasts. Capabilities can depend
+on installed packages and the local checkpoint configuration. You can
+check the inputs before loading weights or sending a request. Each fit
+keeps its own runtime client or loaded weights.
 
 ```python
 import zukunft as zk

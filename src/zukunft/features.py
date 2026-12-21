@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import math
 import re
+from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, ClassVar
 
 import polars as pl
 
@@ -75,21 +76,49 @@ def lags(column: str, *ks: int) -> list[pl.Expr]:
 
 
 @dataclass(frozen=True)
-class Scope(Spec):
+class Scope(Spec, ABC):
     """Reduction and the rows it can read."""
 
-    kind: str
     expressions: tuple[pl.Expr, ...]
-    n: Length | None = None
-    by: tuple[str, ...] = ()
     fdr: float | None = None
+    kind: ClassVar[str]
+    full_history: ClassVar[bool] = False
+    cross_series: ClassVar[bool] = False
+
+    @abstractmethod
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Add the scoped features to the visible columns in one operation."""
 
 
 def _exprs(expr: pl.Expr | Sequence[pl.Expr]) -> tuple[pl.Expr, ...]:
     return (expr,) if isinstance(expr, pl.Expr) else tuple(expr)
 
 
-def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> Scope:
+@dataclass(frozen=True)
+class _Window(Scope):
+    kind = "window"
+    n: Length | None = None
+
+    def __post_init__(self) -> None:
+        if isinstance(self.n, int) and self.n < 1:
+            raise ValueError("window length must be positive or None.")
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        n = steps(self.n, panel.freq) if self.n is not None else 2**32
+        index = "_zk_window_index"
+        keys = panel.keys
+        indexed = frame.with_columns(
+            pl.int_range(pl.len()).over(keys, order_by=panel.time).alias(index)
+        )
+        agg = (
+            indexed.sort(*keys, index)
+            .rolling(index, period=f"{n}i", group_by=keys)
+            .agg(self.expressions)
+        )
+        return indexed.join(agg, on=[*keys, index], how="left", nulls_equal=True).drop(index)
+
+
+def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> _Window:
     """Reduce over trailing rows within a series.
 
     Parameters
@@ -108,12 +137,26 @@ def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> Scope:
     --------
     >>> feature = window(lag("y", 1).sum().alias("total"), 7)
     """
-    if isinstance(n, int) and n < 1:
-        raise ValueError("window length must be positive or None.")
-    return Scope("window", _exprs(expr), n=n)
+    return _Window(_exprs(expr), n=n)
 
 
-def history(expr: pl.Expr | Sequence[pl.Expr]) -> Scope:
+@dataclass(frozen=True)
+class _History(Scope):
+    kind = "history"
+    full_history = True
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        keys = panel.keys
+        hist = (
+            frame.join(panel._cutoffs(), on=keys, how="left", nulls_equal=True)
+            .filter(pl.col(panel.time) <= pl.col("cutoff"))
+            .drop("cutoff")
+        )
+        agg = hist.sort(*keys, panel.time).group_by(keys).agg(self.expressions)
+        return frame.join(agg, on=keys, how="left", nulls_equal=True)
+
+
+def history(expr: pl.Expr | Sequence[pl.Expr]) -> _History:
     """Summarize training history once per series.
 
     Parameters
@@ -130,10 +173,22 @@ def history(expr: pl.Expr | Sequence[pl.Expr]) -> Scope:
     --------
     >>> feature = history(lag("y", 1).std().alias("volatility"))
     """
-    return Scope("history", _exprs(expr))
+    return _History(_exprs(expr))
 
 
-def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = None) -> Scope:
+@dataclass(frozen=True)
+class _Across(Scope):
+    kind = "across"
+    cross_series = True
+    by: tuple[str, ...] = ()
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        if not set(self.by) <= set((*panel.keys, *panel.static, *panel.known)):
+            raise ValueError("across by= must be series keys, static or known columns.")
+        return frame.with_columns(e.over(panel.time, *self.by) for e in self.expressions)
+
+
+def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = None) -> _Across:
     """Reduce over series observed at a common time.
 
     Parameters
@@ -152,7 +207,7 @@ def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = N
     --------
     >>> feature = across(lag("y", 1).mean().alias("regional"), by="region")
     """
-    return Scope("across", _exprs(expr), by=tuple(names(by)))
+    return _Across(_exprs(expr), by=tuple(names(by)))
 
 
 def fourier(time: str, season: float, order: int) -> list[pl.Expr]:
@@ -267,32 +322,8 @@ def lag_names(features: Sequence[Any]) -> dict[str, tuple[str, int]]:
     return references
 
 
-def has_scope(features: Sequence[Any], kind: str) -> bool:
-    return any(s is not None and s.kind == kind for _, s in _features(features))
-
-
-def _reduce(
-    frame: pl.LazyFrame, panel: Panel, scope: Scope, expr: Sequence[pl.Expr]
-) -> pl.LazyFrame:
-    keys = panel.keys
-    t = panel.time
-    if scope.kind == "across":
-        if not set(scope.by) <= set((*keys, *panel.static, *panel.known)):
-            raise ValueError("across by= must be series keys, static or known columns.")
-        return frame.with_columns(e.over(t, *scope.by) for e in expr)
-    if scope.kind == "window":
-        n = steps(scope.n, panel.freq) if scope.n is not None else 2**32
-        index = "_zk_window_index"
-        indexed = frame.with_columns(pl.int_range(pl.len()).over(keys, order_by=t).alias(index))
-        agg = indexed.sort(*keys, index).rolling(index, period=f"{n}i", group_by=keys).agg(expr)
-        return indexed.join(agg, on=[*keys, index], how="left", nulls_equal=True).drop(index)
-    hist = (
-        frame.join(panel._cutoffs(), on=keys, how="left", nulls_equal=True)
-        .filter(pl.col(t) <= pl.col("cutoff"))
-        .drop("cutoff")
-    )
-    agg = hist.sort(*keys, t).group_by(keys).agg(expr)
-    return frame.join(agg, on=keys, how="left", nulls_equal=True)
+def has_across(features: Sequence[Any]) -> bool:
+    return any(s is not None and s.cross_series for _, s in _features(features))
 
 
 def _ordered_lag(keys: tuple[str, ...], column: str, distance: int) -> pl.Expr:
@@ -525,7 +556,7 @@ def featurize(
             )
         if scope is not None:
             if scope is not previous:
-                frame = _reduce(frame, panel, scope, scope.expressions)
+                frame = scope.reduce(frame, panel)
                 ordered = False
         elif not raw_lag:
             # Sorted contiguous groups need no scatter back to row positions.

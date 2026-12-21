@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Literal, Sequence
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field, fields, replace
+from typing import TYPE_CHECKING, Any, Literal, Sequence
 
 import polars as pl
 
-from ._utils import Spec, qname, quantiles
+from ._utils import qcols, qname, quantiles
+
+if TYPE_CHECKING:
+    from .evaluation import _MetricInputs
 
 __all__ = [
     "Metric",
@@ -33,7 +37,7 @@ _e = _y - _p
 
 
 @dataclass(frozen=True)
-class Metric(Spec):
+class Metric:
     """A named aggregate expression and its optimization direction.
 
     Parameters
@@ -85,6 +89,40 @@ class Metric(Spec):
         'maximize'
         """
         return "minimize" if self.lower_is_better else "maximize"
+
+    def replace(self, **changes: Any) -> Metric:
+        """Return a variant, using a custom metric when replacing the formula."""
+        if "expr" in changes:
+            values = {f.name: getattr(self, f.name) for f in fields(Metric)}
+            return Metric(**{**values, **changes})
+        return replace(self, **changes)
+
+    def _levels(self, inputs: _MetricInputs) -> tuple[float, ...]:
+        levels = quantiles([float(c[1:]) for c in qcols(inputs.source)])
+        if not levels:
+            raise ValueError(f"{self.name} needs quantile columns")
+        return levels
+
+    def _bind(self, inputs: _MetricInputs) -> tuple[_MetricInputs, pl.Expr]:
+        """Resolve fixed column names in a user-supplied expression."""
+        if self.season is None and self.vs is None and not self.infer_quantiles:
+            return inputs, self.expr
+        # Custom expressions can refer to literal names such as "scale".
+        # Bind these locally so two expressions can use different lags.
+        inputs = inputs.fork()
+        columns = []
+        if self.season is not None:
+            if inputs.panel is None:
+                raise ValueError(f"{self.name} requires panel= to compute historical scale")
+            columns.append(inputs.scale(self.season, pl.Expr.abs).alias("scale"))
+        if self.vs is not None:
+            columns.append(inputs.benchmark(self.vs).alias("_benchmark"))
+        if self.infer_quantiles:
+            levels = self._levels(inputs)
+            if "_zk_pinball" in self.expr.meta.root_names():
+                columns.append(_pinball_loss(levels).alias("_zk_pinball"))
+        inputs.frame = inputs.frame.with_columns(columns)
+        return inputs, self.expr
 
 
 def custom(expr: pl.Expr, lower_is_better: bool = True) -> Metric:
@@ -261,6 +299,37 @@ def wape() -> Metric:
     return custom((_e.abs().sum() / _y.abs().sum().replace(0, None)).alias("wape"))
 
 
+@dataclass(frozen=True)
+class _ScaledMetric(Metric, ABC):
+    expr: pl.Expr = field(init=False)
+    season: int | str = 1
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "expr", self._score(pl.col("scale")).alias(self.name))
+
+    def _bind(self, inputs: _MetricInputs) -> tuple[_MetricInputs, pl.Expr]:
+        if inputs.panel is None:
+            raise ValueError(f"{self.name} requires panel= to compute historical scale")
+        return inputs, self._score(inputs.scale(self.season, self._scale_error))
+
+    @abstractmethod
+    def _scale_error(self, diff: pl.Expr) -> pl.Expr: ...
+
+    @abstractmethod
+    def _score(self, scale: pl.Expr) -> pl.Expr: ...
+
+
+@dataclass(frozen=True)
+class _MASE(_ScaledMetric):
+    name: str = "mase"
+
+    def _scale_error(self, diff: pl.Expr) -> pl.Expr:
+        return diff.abs()
+
+    def _score(self, scale: pl.Expr) -> pl.Expr:
+        return (_e.abs() / scale.replace(0, None)).mean()
+
+
 def mase(season: int | str = 1) -> Metric:
     """Mean absolute error scaled by historical seasonal differences.
 
@@ -280,9 +349,18 @@ def mase(season: int | str = 1) -> Metric:
     >>> data.select(mase(season=7).expr).item()
     0.5
     """
-    return Metric(
-        "mase", (_e.abs() / pl.col("scale").replace(0, None)).mean().alias("mase"), season=season
-    )
+    return _MASE(season=season)
+
+
+@dataclass(frozen=True)
+class _RMSSE(_ScaledMetric):
+    name: str = "rmsse"
+
+    def _scale_error(self, diff: pl.Expr) -> pl.Expr:
+        return diff.pow(2)
+
+    def _score(self, scale: pl.Expr) -> pl.Expr:
+        return (_e.pow(2) / scale.replace(0, None)).mean().sqrt()
 
 
 def rmsse(season: int | str = 1) -> Metric:
@@ -304,16 +382,36 @@ def rmsse(season: int | str = 1) -> Metric:
     >>> data.select(rmsse(season=7).expr).item()
     0.5
     """
-    return Metric(
-        "rmsse",
-        (_e.pow(2) / pl.col("scale").replace(0, None)).mean().sqrt().alias("rmsse"),
-        season=season,
-    )
+    return _RMSSE(season=season)
 
 
-def _loss(q: float) -> pl.Expr:
-    e = _y - pl.col(qname(q))
-    return pl.when(e >= 0).then(q * e).otherwise((q - 1) * e)
+def _pinball_loss(levels: tuple[float, ...]) -> pl.Expr:
+    losses = []
+    for q in levels:
+        e = _y - pl.col(qname(q))
+        losses.append(pl.when(e >= 0).then(q * e).otherwise((q - 1) * e))
+    return pl.mean_horizontal(losses)
+
+
+@dataclass(frozen=True)
+class _Pinball(Metric):
+    name: str = "pinball"
+    expr: pl.Expr = field(init=False)
+    infer_quantiles: bool = field(init=False)
+    q: float | Sequence[float] | None = None
+
+    def __post_init__(self) -> None:
+        levels = quantiles([self.q] if isinstance(self.q, (int, float)) else self.q)
+        object.__setattr__(self, "q", levels)
+        object.__setattr__(self, "infer_quantiles", not levels)
+        object.__setattr__(self, "expr", self._score(levels).alias(self.name))
+
+    def _score(self, levels: tuple[float, ...]) -> pl.Expr:
+        loss = _pinball_loss(levels) if levels else pl.col("_zk_pinball")
+        return loss.mean()
+
+    def _bind(self, inputs: _MetricInputs) -> tuple[_MetricInputs, pl.Expr]:
+        return inputs, self._score(self._levels(inputs)) if self.infer_quantiles else self.expr
 
 
 def pinball(q: float | Sequence[float] | None = None) -> Metric:
@@ -335,11 +433,15 @@ def pinball(q: float | Sequence[float] | None = None) -> Metric:
     >>> data.select(pinball(0.5).expr).item()
     0.5
     """
-    levels = quantiles([q] if isinstance(q, (int, float)) else q)
-    losses = [_loss(v) for v in levels] if levels else [pl.col("_zk_pinball")]
-    return Metric(
-        "pinball", pl.mean_horizontal(losses).mean().alias("pinball"), infer_quantiles=not levels
-    )
+    return _Pinball(q=q)
+
+
+@dataclass(frozen=True)
+class _CRPS(_Pinball):
+    name: str = "crps"
+
+    def _score(self, levels: tuple[float, ...]) -> pl.Expr:
+        return 2 * super()._score(levels)
 
 
 def crps(q: Sequence[float] | None = None) -> Metric:
@@ -361,8 +463,7 @@ def crps(q: Sequence[float] | None = None) -> Metric:
     >>> data.select(crps([0.5]).expr).item()
     1.0
     """
-    m = pinball(q)
-    return Metric("crps", (2 * m.expr).alias("crps"), infer_quantiles=m.infer_quantiles)
+    return _CRPS(q=q)
 
 
 def _bounds(lo: float, hi: float) -> tuple[pl.Expr, pl.Expr]:
@@ -448,6 +549,23 @@ def cost(under: float, over: float) -> Metric:
     return custom((_e.clip(0) * under + (-_e).clip(0) * over).mean().alias("cost"))
 
 
+@dataclass(frozen=True)
+class _Skill(Metric):
+    name: str = "skill"
+    expr: pl.Expr = field(init=False)
+    lower_is_better: bool = False
+    vs: str = field(kw_only=True)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "expr", self._score(pl.col("_benchmark")).alias(self.name))
+
+    def _score(self, benchmark: pl.Expr) -> pl.Expr:
+        return 1 - _e.abs().mean() / (_y - benchmark).abs().mean().replace(0, None)
+
+    def _bind(self, inputs: _MetricInputs) -> tuple[_MetricInputs, pl.Expr]:
+        return inputs, self._score(inputs.benchmark(self.vs))
+
+
 def skill(vs: str) -> Metric:
     """Proportional improvement in MAE relative to a named model.
 
@@ -469,11 +587,4 @@ def skill(vs: str) -> Metric:
     >>> zk.evaluate(data, skill(vs="last")).sort("model")["skill"].to_list()
     [0.0, 0.5]
     """
-    return Metric(
-        "skill",
-        (1 - _e.abs().mean() / (_y - pl.col("_benchmark")).abs().mean().replace(0, None)).alias(
-            "skill"
-        ),
-        False,
-        vs=vs,
-    )
+    return _Skill(vs=vs)
