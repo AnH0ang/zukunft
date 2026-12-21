@@ -25,7 +25,7 @@ each upstream package's requirements.
 | `plots` | Altair | [Interactive charts](api/plots.md) |
 | `holidays` | holidays | [Calendar features](../how-to/features.ipynb) |
 
-## Checkpoint and hosted models
+## Pretrained models
 
 The [model catalogue](models.md#pretrained-models) describes supported
 inputs and intervals. The [checkpoint tutorial](../tutorials/pretrained.ipynb)
@@ -35,7 +35,6 @@ resolves those inputs without loading weights.
 | --- | --- | --- |
 | `chronos` | chronos-forecasting | Local Chronos pipelines |
 | `timesfm` | timesfm with its torch extra, JAX, scikit-learn | Local TimesFM with regression for static and known inputs |
-| `timegpt` | nixtla | Hosted TimeGPT. Forecast requests transmit the selected observations to Nixtla |
 
 A local model can obtain its weights from a hub or an existing checkpoint
 directory. Hub access depends on the checkpoint's license and availability.
