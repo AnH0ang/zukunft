@@ -4,9 +4,9 @@ Forecast panels of regular time series with Polars. The package pairs a lazy
 frame and explicit column roles with named models and a common forecast schema.
 
 The [benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
-compares runtime, memory and forecast accuracy by dataset. You can also
-[download the JSON records](https://github.com/AnH0ang/zukunft/tree/main/benchmarks/results)
-or [reproduce the comparisons](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md).
+compares zukunft with StatsForecast, MLForecast, NeuralForecast and tsfresh.
+It tracks runtime and peak memory across commits. You can also
+[run the benchmarks locally](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md).
 
 ## First forecast
 
@@ -41,10 +41,6 @@ For [pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies
 use `chronos` or `timesfm` for local inference and `timegpt` for hosted forecasts.
 
 The `torch` extra supplies 36 networks trained locally with PyTorch and Lightning.
-On samples of 128 M4 hourly series and 128 M4 monthly series, NHITS, NBEATS,
-PatchTST and TFT all matched NeuralForecast within the 5% MASE target.
-See the [neural benchmarks](https://anh0ang.github.io/zukunft/benchmarks/results/#neural-forecasts-on-m4-hourly-and-monthly-series) for the
-training settings and seasonal naive comparisons.
 
 [Contributing](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md) covers builds, tests, and docs. See also
 [the changelog](https://github.com/AnH0ang/zukunft/blob/main/CHANGELOG.md) and [the documentation](https://anh0ang.github.io/zukunft/).

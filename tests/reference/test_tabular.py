@@ -104,10 +104,6 @@ def test_mlforecast_conformal(method: str) -> None:
 
 @pytest.mark.parametrize("mode", ["Recursive", "Direct"])
 def test_m4_daily_benchmark_inputs_all_horizons(mode: str) -> None:
-    from benchmarks.runners.common import Data
-    from benchmarks.runners.zukunft import tabular_model
-    from benchmarks.suites import Cell
-
     class Capture:
         def fit(self, X, y):
             self.X = X
@@ -129,9 +125,16 @@ def test_m4_daily_benchmark_inputs_all_horizons(mode: str) -> None:
     grid = pl.concat([source, future], how="diagonal").with_columns(
         calendar=(pl.col("ds") % 7).cast(pl.Float64)
     )
-    data = Data(grid, h, 1)
-    panel = data.panel(calendar=True).as_of(99)
-    spec = tabular_model(Cell("tabular", mode, "zukunft", "m4.daily"), data, Capture())
+    panel = zk.Panel(
+        grid, keys="unique_id", time="ds", target="y", freq="1i", known=["calendar"]
+    ).as_of(99)
+    first = zk.lag("y", 1)
+    rolling = first.rolling_mean(7).alias("rolling_mean_7")
+    if mode == "Direct":
+        # MLForecast fixes both lags at the forecast origin for every horizon.
+        spec = zk.models.Direct(Capture(), features=[first, first.shift(1).alias("lag2"), rolling])
+    else:
+        spec = zk.models.Recursive(Capture(), features=[zk.lags("y", 1, 2), rolling], lookback=7)
     fitted = spec.fit(panel, h)
     forecast = fitted.predict(panel, h)
     expected = pl.read_parquet(DATA / "mlforecast_inputs.parquet").filter(pl.col("mode") == mode)

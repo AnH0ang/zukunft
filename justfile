@@ -42,12 +42,10 @@ docs:
     python tools/check_api.py
     python -m pytest -q --doctest-modules src/zukunft
     zensical build --clean
+    asv publish
 
-bench suite="smoke" *args:
-    python -m benchmarks {{suite}} {{args}}
-
-benchmark-check path="":
-    result="{{path}}"; python -m benchmarks.verify "${result:-benchmarks/results/$(cat benchmarks/results/latest.txt)}"
+bench:
+    asv run --quick --dry-run
 
 rust-coverage:
     bash tools/rust_coverage.sh
@@ -58,6 +56,5 @@ release-check *reports:
     if [[ -n "{{reports}}" ]]; then coverage combine --append --keep {{reports}}; fi
     coverage report --show-missing --fail-under=100
     just rust-coverage
-    just benchmark-check
     just docs
     just wheel
