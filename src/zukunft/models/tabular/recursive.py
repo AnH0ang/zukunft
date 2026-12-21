@@ -1,0 +1,284 @@
+"""Feed each prediction back into the feature plan for the next step."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+import polars as pl
+
+from ...base import Capabilities
+from ...features import (
+    _RecursiveFeatures,
+    featurize,
+    lag_names,
+)
+from ...panel import Panel
+from ._base import Tabular
+from ._estimators import predict_estimator
+from ._fitted import _EstimatorSet, _Fitted
+from ._frames import _clean, _id, _positive, _training_grid
+
+if TYPE_CHECKING:
+    from ..._engine import Leaf
+    from ..._paths import _PathSampler
+
+
+@dataclass(frozen=True, kw_only=True)
+class Recursive(Tabular):
+    """Feed each prediction back into the feature plan for the next step.
+
+    Parameters
+    ----------
+    estimator
+        A regressor with fit and predict methods.
+    lookback
+        Number of rows to retain per series.
+    observed
+        Set to "hold" to freeze observed inputs at their availability limit.
+    features
+        Derived inputs evaluated in order on the available history.
+    transforms
+        Ordered transformations applied before fitting and reversed after
+        prediction.
+    by
+        Key or static columns defining estimator groups.
+    min_series
+        Minimum series per group. Smaller groups share a pooled estimator.
+    history
+        Limit training rows per series after building features.
+    exclude
+        Omit the named columns from the estimator input.
+    dropna
+        Drop training rows with null inputs. Rows with missing targets are always
+        removed.
+    weight
+        Weight expression multiplied by any sample weights on the panel.
+    early_stopping
+        Optional holdout split for selecting the number of boosting rounds.
+    refit_full
+        Refit on all eligible rows after choosing an iteration count.
+    monotone
+        Feature names mapped to decreasing (-1), unrestricted (0) or increasing (1)
+        effects.
+    fit_kwargs
+        Extra keyword arguments passed to the estimator's fit method.
+    dtype
+        Numeric type of the estimator matrix.
+
+    Returns
+    -------
+    Recursive
+        Estimator strategy for a Forecaster.
+
+    Examples
+    --------
+    >>> import zukunft as zk
+    >>> from importlib.util import find_spec
+    >>> if find_spec("sklearn"):
+    ...     from sklearn.linear_model import Ridge
+    ...     model = zk.models.Recursive(Ridge(), features=zk.lags("sales", 1, 7))
+    """
+
+    lookback: int | str | None = None
+    observed: str | None = None
+
+    _capabilities = Capabilities(requires_h=False, sampling=True)
+    _history_only = True
+    _split_paths = False
+
+    def __post_init__(self) -> None:
+        """Check the treatment of observed inputs."""
+        super().__post_init__()
+        if self.observed not in (None, "hold"):
+            raise ValueError("Recursive observed must be 'hold' or None")
+
+    def _validate_roles(self, panel: Panel) -> None:
+        super()._validate_roles(panel)
+        if self.observed != "hold" and any(
+            col in panel.observed for col, _ in lag_names(self.features).values()
+        ):
+            raise ValueError('Recursive observed lags require observed="hold" or zk.models.Direct')
+
+    def _training_frames(self, fitted: _Fitted) -> Iterator[tuple[int, pl.DataFrame]]:
+        if self.lookback is None:
+            yield from super()._training_frames(fitted)
+            return
+        panel, names, h = fitted.training, fitted.names, fitted.h
+        indexed = panel.replace(frame=_training_grid(panel, h))
+        n = _positive(self.lookback, panel.freq)
+        training, features, fitted.tail = self._checked_history(
+            indexed, names, n, h, complete=panel._starts is not None
+        )
+        yield 1, self._frame(training, names, 1, h, indexed=True, features=features).collect()
+
+    def _checked_history(
+        self, p: Panel, names: tuple[str, ...], n: int, h: int, *, complete: bool
+    ) -> tuple[Panel, pl.LazyFrame, pl.DataFrame]:
+        history = p.frame.filter(pl.col("__step") <= 0).collect()
+        training = p.replace(frame=history)
+        matrix = self._inputs(training, names, 1).collect(engine="in-memory")
+
+        def agrees(full: pl.Series, tail: pl.Series) -> bool:
+            if full.equals(tail):
+                return True
+            if not full.dtype.is_float() or not full.is_null().equals(tail.is_null()):
+                return False
+            # Floating rolling sums can differ by a few rounding units when
+            # an earlier value enters and leaves the full-history window.
+            eps = np.finfo(np.float32 if full.dtype == pl.Float32 else np.float64).eps
+            return full.is_close(tail, rel_tol=float(16 * eps), nans_equal=True).all()
+
+        if complete:
+            # Validated expanding histories have one observation at each
+            # timestamp through step zero, including shorter series.
+            ends = (history["__step"] == 0).arg_true()
+            bounded = p.frame.filter(pl.col("__step") >= -n).collect()
+            retained = bounded.filter(pl.col("__step") <= 0)
+            last = (retained["__step"] == 0).arg_true()
+        else:
+            # For series ending before the cutoff, index the last actual
+            # row in each run, rather than assuming it is at step zero.
+            key = pl.col(p.keys[0]) if len(p.keys) == 1 else pl.struct(p.keys)
+            ends = history.select(
+                key.rle().struct.field("len").cast(pl.Int64).cum_sum() - 1
+            ).to_series()
+            starts = (ends - n).clip(lower_bound=(ends + 1).shift(1, fill_value=0))
+            rows = pl.int_ranges(starts, ends + 1, eager=True).explode()
+            retained = history[rows]
+            last = (ends + 1 - starts).cum_sum() - 1
+            future = p.frame.filter(pl.col("__step").is_between(1, h)).collect()
+            bounded = pl.concat([retained, future]).sort(_id(p))
+
+        full = matrix[ends]
+        tail = (
+            self._inputs(p.replace(frame=retained), names, 1)
+            .gather(last)
+            .collect(engine="in-memory")
+        )
+        if not all(agrees(full[c], tail[c]) for c in full.columns):
+            raise ValueError(
+                "Recursive lookback changes the last feature row, increase lookback or use None"
+            )
+
+        # These rows were already gathered for validation. Retain the
+        # bounded grid so prediction on the same panel avoids collecting
+        # the full history again. Updates always use their new panel.
+        return training, matrix.lazy(), bounded
+
+    def _recursive_numeric(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        lagged: _RecursiveFeatures,
+        h: int,
+        model: _EstimatorSet,
+    ) -> pl.DataFrame:
+        # Keep the recursive state in Polars. The estimator consumes only
+        # its numeric columns, and neither identifiers nor diagnostics are
+        # needed until the entire forecast path has been produced.
+        ids = _id(panel)
+        names = list(model.encoder.names)
+        forecast = np.empty((len(lagged.first), h))
+        for s in range(1, h + 1):
+            frame = lagged.rows(names, s)
+            if all(dtype.is_float() for dtype in frame.dtypes):
+                matrix = frame.to_numpy(order="c", writable=True)
+                if not np.isfinite(matrix).all():
+                    # Preserve permitted nulls and reject explicit NaN / inf.
+                    _clean(frame, names)
+                X = matrix.astype(model.encoder.dtype, copy=False)
+            else:
+                _clean(frame, names)
+                X, _ = model.encoder.encode(frame)
+            values = predict_estimator(model.point, X)
+            predicted = values if values.ndim == 1 else values[:, 0]
+            if predicted.shape != (len(lagged.first),):
+                raise ValueError("Recursive estimator must return one prediction per series")
+            forecast[:, s - 1] = predicted
+            lagged.update(s, h, pl.Series("pred", predicted))
+
+        ids_frame = lagged.frame[ids]
+        fitted.unseen = ids_frame[list(panel.keys)][lagged.first].with_columns(
+            pl.lit(0, pl.UInt32).alias("unseen")
+        )
+        positions = pl.int_ranges(lagged.first, lagged.first + h, eager=True).explode()
+        return ids_frame[positions].with_columns(pl.Series("pred", forecast.ravel()))
+
+    def _predict(
+        self,
+        fitted: _Fitted,
+        panel: Panel,
+        h: int,
+        quantiles: Sequence[float],
+        errors: pl.DataFrame | None,
+    ) -> pl.DataFrame:
+        ids = _id(panel)
+        names = fitted._columns(panel)
+        parts = []
+        # Only the target changes as each new step feeds the following
+        # lag expressions. A panel update rebuilds the ordered grid.
+        if panel is fitted.training and fitted.tail is not None and h == fitted.h:
+            grid = fitted.tail.clone()
+        else:
+            grid = panel._indexed().filter(pl.col("__step") <= h).drop("cutoff").collect()
+        if grid[panel.target].dtype != pl.Float64:
+            grid = grid.with_columns(pl.col(panel.target).cast(pl.Float64))
+        lookback = None if self.lookback is None else _positive(self.lookback, panel.freq)
+        lagged = _RecursiveFeatures.prepare(panel, grid, self.features, h, lookback)
+        if lagged is not None and not self.by and not quantiles and errors is None:
+            model = fitted.models[1, ()]
+            if not model.encoder.categories and model.encoder.names == fitted.names:
+                return self._recursive_numeric(fitted, panel, lagged, h, model)
+        for s in range(1, h + 1):
+            if lagged is not None:
+                frame = lagged.rows(names, s)
+            else:
+                working = grid
+                if lookback is not None:
+                    keep = lookback
+                    if self.observed == "hold":
+                        keep += s - 1
+                    history = grid.filter(pl.col("__step") < s).group_by(panel.keys).tail(keep)
+                    working = pl.concat([history, grid.filter(pl.col("__step") >= s)]).sort(ids)
+                p = panel.replace(frame=working.drop("__step").lazy())
+                # featurize and _indexed both guarantee key/time ordering.
+                positions = (working["__step"] == s).arg_true()
+                frame = (
+                    featurize(p, self.features, observed_step=s, ordered=True)
+                    .select(names)
+                    .gather(positions)
+                    .collect()
+                )
+            preds = fitted._run(frame, ids, 1, quantiles)
+            if errors is not None:
+                preds = (
+                    preds.join(errors, on=ids, how="left", nulls_equal=True, maintain_order="left")
+                    .with_columns((pl.col("pred") + pl.col("error").fill_null(0)).alias("pred"))
+                    .drop("error")
+                )
+            if self.by:
+                preds = preds.sort(ids)
+            parts.append(preds)
+            if lagged is not None:
+                lagged.update(s, h, preds["pred"])
+            elif s < h:
+                target = grid[panel.target].scatter((grid["__step"] == s).arg_true(), preds["pred"])
+                grid = grid.with_columns(target)
+        return fitted._finish(panel, parts)
+
+    def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+        samples = sampler.innovations(leaf, base)
+        p, h = sampler.panel, sampler.h
+        ids = _id(p)
+        chunks = []
+        for i, e in enumerate(samples.sort("sample").partition_by("sample")):
+            y = leaf.predict(p, h, (), sampler.update, errors=e.drop("sample"))
+            chunks.append(
+                base.drop("pred")
+                .join(y, on=ids, nulls_equal=True)
+                .with_columns(sample=pl.lit(i, pl.UInt32))
+            )
+        return pl.concat(chunks)

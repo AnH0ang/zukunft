@@ -7,7 +7,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from zukunft.models._losses import _location_scale, _normalize, _objective  # noqa: E402
+from zukunft.models.neural._losses import _location_scale, _normalize, _objective  # noqa: E402
 
 DATA = Path(__file__).with_name("data")
 

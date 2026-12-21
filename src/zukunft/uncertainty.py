@@ -105,8 +105,8 @@ class _QuantileRegression(Uncertainty):
     _model_intervals = True
 
     def _check_model(self, name: str, model: Any) -> None:
-        from .models._estimators import quantile_params
         from .models.tabular import Direct
+        from .models.tabular._estimators import quantile_params
 
         if not isinstance(model, Direct):
             raise ValueError(f"{name} quantile_regression requires Direct")

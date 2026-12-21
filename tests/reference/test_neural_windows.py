@@ -43,7 +43,7 @@ def pair(request):
 
 
 def test_fixed_forward(pair):
-    from zukunft.models._networks import architecture
+    from zukunft.models.neural._networks import architecture
 
     spec, expected = pair
     with torch.random.fork_rng(devices=[]), torch.no_grad():
@@ -77,7 +77,8 @@ def test_sampled_training(pair):
 
 
 def test_sampled_windows(pair):
-    from zukunft.models._training import _frames, _Module, _series
+    from zukunft.models.neural._training import _Module
+    from zukunft.models.neural._windows import _frames, _series
 
     spec, expected = pair
     p = zk.Panel(
