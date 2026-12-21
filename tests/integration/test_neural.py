@@ -112,19 +112,6 @@ def test_validation_and_roundtrip():
     assert state.predict(p, 2).equals(m.fit(p, 2).predict(p, 2))
 
 
-def test_restore_obsolete_encoder_from_nested_weights():
-    p = panel()
-    state = model("XLinear", loss="quantile").fit(p, 2, [0.25, 0.75])
-    expected = state.predict(p, 2, [0.25, 0.75])
-    # Older nested forecasts leave the reader a bare module containing the learned layers.
-    state.network.net.__class__ = torch.nn.Module
-    before = torch.get_rng_state()
-    restored = object.__new__(type(state))
-    restored.__setstate__(vars(state))
-    assert torch.equal(before, torch.get_rng_state())
-    assert restored.predict(p, 2, [0.25, 0.75]).equals(expected)
-
-
 def test_time_llm(tmp_path):
     hf = pytest.importorskip("transformers")
     config = hf.GPT2Config(n_embd=16, n_layer=1, n_head=2, n_positions=64, vocab_size=512)

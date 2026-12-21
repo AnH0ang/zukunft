@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
-from ...panel import Length, steps
-from .base import BaseRegression
+from attrs import Attribute, field, frozen
+
+from ...panel import steps
+from .base import BaseRegression, Lengths, normalize_lengths
 
 
-@dataclass(frozen=True)
+@frozen
 class AutoRegressive(BaseRegression):
     """Fit an autoregression using all lags up to an order or explicit lag indices.
 
@@ -36,25 +36,21 @@ class AutoRegressive(BaseRegression):
     >>> model = models.AutoRegressive(lags=[1, 7, 14])
     """
 
-    lags: Length | Sequence[Length] = 1
+    lags: Lengths = field(default=1, converter=normalize_lengths)
 
-    def __post_init__(self) -> None:
-        """Validate the model settings and normalize sequences."""
-        super().__post_init__()
-        if isinstance(self.lags, str):
-            steps(self.lags, self.lags)
-        elif isinstance(self.lags, int):
-            if self.lags < 1:
+    @lags.validator
+    def _validate_lags(self, _: Attribute, lags: Lengths) -> None:
+        if isinstance(lags, str):
+            steps(lags, lags)
+        elif isinstance(lags, int):
+            if lags < 1:
                 raise ValueError("lags must be positive")
-        else:
-            values = tuple(self.lags)
-            if (
-                not values
-                or any(steps(x, x if isinstance(x, str) else "1i") < 1 for x in values)
-                or len(values) != len(set(values))
-            ):
-                raise ValueError("lags requires distinct positive integers")
-            object.__setattr__(self, "lags", values)
+        elif (
+            not lags
+            or any(steps(x, x if isinstance(x, str) else "1i") < 1 for x in lags)
+            or len(lags) != len(set(lags))
+        ):
+            raise ValueError("lags requires distinct positive integers")
 
     def durations(self, freq: str) -> dict[str, Any]:
         """Resolve target lag durations at the panel frequency."""

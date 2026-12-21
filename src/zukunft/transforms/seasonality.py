@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import polars as pl
+from attrs import frozen
 
 from ..panel import Length, Panel, step_distance, steps
 from .base import BasePointTransform, training_history
 
 
-@dataclass(frozen=True)
+@frozen
 class Deseasonalize(BasePointTransform):
     """Remove a recurring additive or multiplicative effect from each series."""
 
@@ -19,7 +18,7 @@ class Deseasonalize(BasePointTransform):
     season: Length
     method: str
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         """Check the seasonal period and adjustment method."""
         if self.method not in ("additive", "multiplicative"):
             raise ValueError("deseasonalize method must be additive or multiplicative.")

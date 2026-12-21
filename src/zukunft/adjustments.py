@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import polars as pl
+from attrs import evolve, field, frozen
 
-from .base import Spec
-from .base.frames import F, Names, collect, names, qcols
+from .base.frames import F, Names, collect, name_tuple, qcols
 from .evaluation import with_static
 from .panel import Panel
 
@@ -19,12 +18,16 @@ if TYPE_CHECKING:
 __all__ = ["clip", "round", "multiplier", "reconcile"]
 
 
-class Adjustment(Spec, ABC):
+class Adjustment(ABC):
     """Point and interval adjustment on the original target scale."""
 
     kind: ClassVar[str]
     _constraint: ClassVar[bool] = True
     reconciles: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return an adjustment with the selected settings changed."""
+        return evolve(self, **changes)
 
     def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
         return self.apply(frame)
@@ -58,13 +61,13 @@ class Adjustment(Spec, ABC):
     ) -> pl.LazyFrame: ...
 
 
-@dataclass(frozen=True)
+@frozen
 class Clip(Adjustment):
     kind = "clip"
     lower: float | None = None
     upper: float | None = None
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         if self.lower is not None and self.upper is not None and self.upper < self.lower:
             raise ValueError("clip upper must be at least lower")
 
@@ -74,7 +77,7 @@ class Clip(Adjustment):
         return lf.with_columns(cols.clip(self.lower, self.upper))
 
 
-@dataclass(frozen=True)
+@frozen
 class Round(Adjustment):
     kind = "round"
     decimals: int = 0
@@ -85,11 +88,11 @@ class Round(Adjustment):
         return lf.with_columns(cols.round(self.decimals))
 
 
-@dataclass(frozen=True)
+@frozen
 class Multiplier(Adjustment):
     kind = "multiplier"
     _constraint = False
-    by: tuple[str, ...] = ()
+    by: tuple[str, ...] = field(default=(), converter=name_tuple)
     cv: Any = 3
 
     def calibration(self, fc: Forecaster) -> Forecaster:
@@ -192,7 +195,7 @@ def multiplier(by: Names = None, cv: Any = 3) -> Multiplier:
     >>> multiplier(by="store", cv=4).by
     ('store',)
     """
-    return Multiplier(by=tuple(names(by)), cv=cv)
+    return Multiplier(by=by, cv=cv)
 
 
 def reconcile(
@@ -231,4 +234,4 @@ def reconcile(
     """
     from .hierarchy import Reconciliation
 
-    return Reconciliation(hier, method, nonnegative, shares, tuple(names(level)))
+    return Reconciliation(hier, method, nonnegative, shares, level)

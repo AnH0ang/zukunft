@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
+from attrs import frozen
 
 from .adapter import Adapter, HoldoutAdapter
 from .catboost import CatBoost
@@ -34,7 +34,7 @@ def adapter(estimator: Any) -> Adapter:
     return Adapter(estimator)
 
 
-@dataclass(frozen=True)
+@frozen
 class Encoder:
     """Keep category codes tied to training data across calls and processes."""
 

@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from .. import metrics as mt
-from ..base.frames import F, Names, collect, names
+from ..base.frames import F, Names, collect, name_tuple
 from ..metrics.inputs import MetricInputs
 
 if TYPE_CHECKING:
@@ -63,7 +63,7 @@ def evaluate(
     >>> evaluate(pl.DataFrame({"actual":[1,2],"pred":[0,3]}), mt.mae(), by=None).item()
     1.0
     """
-    group = names(by)
+    group = name_tuple(by)
     if isinstance(metrics, (mt.Metric, pl.Expr)):
         metrics = [metrics]
     lf = bt.lazy().filter(pl.col("actual").is_not_null() & pl.col("pred").is_not_null())
@@ -124,7 +124,7 @@ def select(scores: F, metric: mt.Metric, by: Names = None) -> F:
     >>> zk.select(zk.evaluate(bt, m), m)['model'].item()
     'last'
     """
-    group = names(by)
+    group = name_tuple(by)
     lf = (
         scores.lazy()
         .filter(pl.col(metric.name).is_finite())
@@ -171,7 +171,7 @@ def weights(
     >>> zk.weights(bt, zk.metrics.mae())['weight'].item()
     1.0
     """
-    group = names(by)
+    group = name_tuple(by)
     scores = evaluate(bt.lazy(), [metric], by=[*group, "model"], panel=panel)
     if method == "best":
         winners = select(scores, metric, by).select(*group, "model", pl.lit(1.0).alias("weight"))

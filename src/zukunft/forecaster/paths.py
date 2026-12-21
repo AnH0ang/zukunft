@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 import polars as pl
+from attrs import define, field
 
 from ..base.batches import series_batches
 from ..base.frames import identity, qname
@@ -78,7 +78,7 @@ def fitted_residuals(leaf: engine.Leaf, joint: bool) -> pl.DataFrame:
     return errors
 
 
-@dataclass
+@define(eq=False)
 class PathSampler:
     """One model's random stream and residual pools, reused across series batches."""
 
@@ -90,7 +90,7 @@ class PathSampler:
     joint: bool
     common: np.ndarray
     rng: np.random.Generator
-    residuals: dict[int, dict] = field(default_factory=dict)
+    residuals: dict[int, dict] = field(factory=dict)
 
     @property
     def n(self) -> int:

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import copy
-from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any
 
 import numpy as np
 import polars as pl
+from attrs import frozen
 
 from ...base.frames import identity, qcols
 from ...evaluation import with_actual
@@ -15,7 +15,7 @@ from ...panel import Panel
 from .base import BaseNamedModel
 
 
-@dataclass(frozen=True, init=False)
+@frozen(init=False)
 class Stack(BaseNamedModel):
     """Fit a meta-regressor on out-of-fold predictions.
 
@@ -42,19 +42,9 @@ class Stack(BaseNamedModel):
     """
 
     meta: Any
-    transforms: tuple = ()
 
-    def __init__(self, *members: str, meta: Any, cv: Any = 5):
-        if not members or len(set(members)) != len(members):
-            raise ValueError("Stack requires distinct members")
-        object.__setattr__(self, "members", members)
-        object.__setattr__(self, "meta", meta)
-        object.__setattr__(self, "cv", cv)
-
-    def replace(self, **changes: Any) -> Self:
-        """Return a variant of the stack."""
-        options = {**vars(self), **changes}
-        return type(self)(*options.pop("members"), **options)
+    def __init__(self, *members: str, meta: Any, cv: Any = 5) -> None:
+        self.__attrs_init__(members=members, meta=meta, cv=cv)
 
     def matrix(self, frame: pl.DataFrame, value: str) -> pl.DataFrame:
         """Align member forecasts as columns of the stacking estimator’s input."""

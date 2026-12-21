@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self
 
-from ...base import Capabilities, Spec
+from attrs import Attribute, evolve, field, frozen
+
+from ...base import Capabilities
 from ...panel import Panel, steps
 
 if TYPE_CHECKING:
@@ -40,8 +41,8 @@ class NetworkShape(NamedTuple):
     roles: tuple[int, int, int]
 
 
-@dataclass(frozen=True, kw_only=True)
-class Neural(Spec, ABC):
+@frozen(kw_only=True)
+class Neural(ABC):
     """Options shared by all neural architectures."""
 
     context: int | str = 24
@@ -56,13 +57,17 @@ class Neural(Spec, ABC):
     refit_full: bool = True
     seed: int = 0
     device: str = "auto"
-    transforms: Sequence[Any] = ()
+    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
     hidden_size: int = 64
     n_layers: int = 2
     dropout: float = 0.0
     multivariate: ClassVar[bool] = False
     covariates: ClassVar[bool] = True
     _sample_windows: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a network specification with updated architecture or training settings."""
+        return evolve(self, **changes)
 
     @abstractmethod
     def build_network(self, shape: NetworkShape) -> Network:
@@ -84,8 +89,8 @@ class Neural(Spec, ABC):
         """
         ...
 
-    def __post_init__(self) -> None:
-        """Validate training options and freeze the transform sequence."""
+    def __attrs_post_init__(self) -> None:
+        """Validate training options."""
         if self.loss not in _POINT | _QUANTILE | _DIST:
             raise ValueError(
                 f"Unknown loss {self.loss!r}, choose a point, quantile or distribution loss"
@@ -112,7 +117,6 @@ class Neural(Spec, ABC):
             raise ValueError("num_lr_decays must be non-negative")
         if not 0 <= self.dropout < 1:
             raise ValueError("dropout must be in [0, 1)")
-        object.__setattr__(self, "transforms", tuple(self.transforms))
 
     @property
     def capabilities(self) -> Capabilities:
@@ -148,3 +152,9 @@ class Neural(Spec, ABC):
         except ImportError as e:
             raise ImportError("Install zukunft[torch] to train neural forecasts") from e
         return fit_network(self, panel, h, tuple(quantiles or ()))
+
+
+def validate_heads(model: Neural, _: Attribute[int], value: int) -> None:
+    """Check that the hidden units split evenly across attention heads."""
+    if value < 1 or model.hidden_size % value:
+        raise ValueError("hidden_size must be a multiple of n_heads")

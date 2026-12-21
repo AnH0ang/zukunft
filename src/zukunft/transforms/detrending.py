@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import polars as pl
+from attrs import frozen
 
 from ..panel import Panel, step_distance
 from .base import BasePointTransform
 
 
-@dataclass(frozen=True)
+@frozen
 class Detrend(BasePointTransform):
     """Fit and remove a linear trend from each series."""
 

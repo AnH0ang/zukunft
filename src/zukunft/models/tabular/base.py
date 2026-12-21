@@ -5,13 +5,14 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import numpy as np
 import polars as pl
+from attrs import evolve, field, frozen, validators
 
 from ...base import Capabilities
+from ...base.frames import expr_eq, name_tuple
 from ...features import feature_names, featurize, rebase, select_relevant
 from ...panel import Panel, steps
 from .estimators import Encoder, adapter, fit_estimator
@@ -23,49 +24,46 @@ if TYPE_CHECKING:
     from ...forecaster.paths import PathSampler
 
 
-@dataclass(frozen=True)
+def _features(features: Sequence[Any]) -> tuple[Any, ...]:
+    return tuple(tuple(f) if isinstance(f, list) else f for f in features)
+
+
+# The schema cache can be absent on saved models that have never been bound.
+# Keep the strategies dictionary-backed so saving them does not require the cache.
+@frozen(kw_only=True, slots=False)
 class Tabular:
     """Common options for a global regressor."""
 
-    estimator: Any
-    features: Sequence[Any] = field(default=(), kw_only=True)
-    transforms: Sequence[Any] = field(default=(), kw_only=True)
-    by: Sequence[str] | None = field(default=None, kw_only=True)
-    min_series: int = field(default=1, kw_only=True)
-    history: int | str | None = field(default=None, kw_only=True)
-    exclude: Sequence[str] = field(default=(), kw_only=True)
-    dropna: bool = field(default=True, kw_only=True)
-    weight: pl.Expr | None = field(default=None, kw_only=True)
-    early_stopping: Any = field(default=None, kw_only=True)
-    refit_full: bool = field(default=True, kw_only=True)
-    monotone: Mapping[str, int] | None = field(default=None, kw_only=True)
-    fit_kwargs: Mapping[str, Any] | None = field(default=None, kw_only=True)
-    dtype: Any = field(default=np.float32, kw_only=True)
-    _input_schema: tuple[Any, ...] | None = field(
-        default=None, init=False, repr=False, compare=False
-    )
+    estimator: Any = field(kw_only=False)
+    features: tuple[Any, ...] = field(default=(), converter=_features)
+    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    by: tuple[str, ...] = field(default=None, converter=name_tuple)
+    min_series: int = field(default=1, validator=validators.ge(1))
+    history: int | str | None = None
+    exclude: tuple[str, ...] = field(default=(), converter=name_tuple)
+    dropna: bool = True
+    weight: pl.Expr | None = field(default=None, eq=expr_eq, hash=False)
+    early_stopping: Any = None
+    refit_full: bool = True
+    monotone: Mapping[str, int] | None = None
+    fit_kwargs: Mapping[str, Any] | None = None
+    dtype: Any = np.float32
+    _input_schema: tuple[Any, ...] | None = field(default=None, init=False, repr=False, eq=False)
 
     _capabilities: ClassVar[Capabilities] = Capabilities()
     _column_major: ClassVar[bool] = False
     _history_only: ClassVar[bool] = False
     _split_paths: ClassVar[bool] = True
 
-    def __post_init__(self) -> None:
-        """Validate estimator options and normalize feature settings."""
+    def replace(self, **changes: Any) -> Self:
+        """Return a model with updated settings and a fresh input schema check."""
+        return evolve(self, **changes)
+
+    def __attrs_post_init__(self) -> None:
+        """Check estimator capabilities and constraints."""
         if not all(callable(getattr(self.estimator, name, None)) for name in ("fit", "predict")):
             raise TypeError("Tabular estimator must have fit and predict methods")
         adapter(self.estimator).validate(self)
-        if self.min_series < 1:
-            raise ValueError("min_series must be at least one")
-        for name in ("exclude", "by"):
-            values = getattr(self, name)
-            object.__setattr__(
-                self, name, (values,) if isinstance(values, str) else tuple(values or ())
-            )
-        object.__setattr__(
-            self, "features", tuple(tuple(f) if isinstance(f, list) else f for f in self.features)
-        )
-        object.__setattr__(self, "transforms", tuple(self.transforms))
         if self.monotone and not set(self.monotone.values()) <= {-1, 0, 1}:
             raise ValueError("monotone values must be -1, 0, or 1")
 
@@ -73,10 +71,6 @@ class Tabular:
     def capabilities(self) -> Capabilities:
         """Return the input and uncertainty capabilities."""
         return self._capabilities
-
-    def replace(self, **changes: Any) -> Self:
-        """Create a new model with selected options changed."""
-        return replace(self, **changes)
 
     def with_seed(self, seed: int) -> Self:
         """Return a copy with the estimator's random state set to the given seed."""
@@ -88,7 +82,7 @@ class Tabular:
 
     def validate_roles(self, panel: Panel) -> None:
         """Require estimator groups to use only keys or static columns."""
-        if set(self.by or ()) - set((*panel.keys, *panel.static)):
+        if set(self.by) - set((*panel.keys, *panel.static)):
             raise ValueError("by must use only key or static columns")
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
@@ -102,10 +96,9 @@ class Tabular:
         names = tuple(col for col in columns if col not in self.exclude)
         if set(self.monotone or {}) - set(names):
             raise ValueError("monotone must reference columns received by the estimator")
-        # A model is immutable. A repeat bind on the same roles and schema
-        # can skip validation, but feature values always come from this panel.
+        # A repeat bind can skip validation, but feature values come from this panel.
         schema = (panel.roles, panel.freq, panel.lead, panel.delay, panel.frame.collect_schema())
-        if self._input_schema != schema:
+        if getattr(self, "_input_schema", None) != schema:
             featurize(panel, self.features, ordered=True).select(names).collect_schema()
             object.__setattr__(self, "_input_schema", schema)
         if not names:
@@ -148,7 +141,7 @@ class Tabular:
     def feature_inputs(self, p: Panel, names: tuple[str, ...], clamp: int) -> pl.LazyFrame:
         """Compute features and retain the columns needed to identify each group."""
         return featurize(p, self.features, step=clamp, ordered=True).select(
-            *dict.fromkeys([*p.keys, p.time, *names, *(self.by or ())])
+            *dict.fromkeys([*p.keys, p.time, *names, *self.by])
         )
 
     def training_rows(
@@ -214,7 +207,7 @@ class Tabular:
             self.check_quantile(quantiles[0])
         plan = self.plan(panel, h)
         merged: set[tuple[Any, ...]] = set()
-        by = self.by or ()
+        by = self.by
         if self.min_series > 1 and by:
             counts = panel.frame.group_by(by).agg(pl.struct(panel.keys).n_unique().alias("_n"))
             merged = set(

@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
+from attrs import define
 
 from ..panel import Panel
 from .lagging import lag_names, ordered_lag
@@ -16,7 +16,7 @@ from .scopes import feature_names, iter_features
 _TAIL_OPTIONS = pl.QueryOptFlags.none()
 
 
-@dataclass
+@define(eq=False)
 class RecursiveFeatures:
     """Keep the full, ordered lag columns and refresh only newly known rows."""
 

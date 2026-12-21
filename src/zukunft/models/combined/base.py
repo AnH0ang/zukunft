@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import polars as pl
+from attrs import asdict, evolve, frozen
 
 from ... import uncertainty
-from ...base import Spec
 from ...base.frames import qcols
 from ...panel import Panel
 from ...splits import Split, cv_split
@@ -18,12 +17,23 @@ if TYPE_CHECKING:
     from ...forecaster import Forecaster
 
 
-@dataclass(frozen=True, init=False)
-class BaseNamedModel(Spec, ABC):
+@frozen(init=False)
+class BaseNamedModel(ABC):
     """Combine the outputs of other named models in the same forecast."""
 
     members: tuple[str, ...]
     cv: Any
+    transforms: ClassVar[tuple] = ()
+
+    def __attrs_post_init__(self) -> None:
+        """Require at least one member and reject duplicate names."""
+        if not self.members or len(set(self.members)) != len(self.members):
+            raise ValueError(f"{type(self).__name__} requires distinct members")
+
+    def replace(self, **changes: Any) -> Self:
+        """Pass the member names positionally when rebuilding a combination."""
+        options = asdict(self, recurse=False) | changes
+        return type(self)(*options.pop("members"), **options)
 
     @property
     def learned(self) -> bool:
@@ -48,8 +58,12 @@ class BaseNamedModel(Spec, ABC):
         """Combine aligned forecasts using the fitted parameters."""
 
 
-class BaseNestedModel(Spec, ABC):
+class BaseNestedModel(ABC):
     """Fit independent child forecasters and combine their values on the same grid."""
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a combination with the selected members or settings changed."""
+        return evolve(self, **changes)
 
     @abstractmethod
     def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import polars as pl
+from attrs import Attribute, evolve, field, frozen
 
-from .base import Spec
 from .base.expressions import numerical
 from .base.frames import qname
 from .panel import Length, Panel, steps
@@ -17,11 +16,15 @@ from .panel import Length, Panel, steps
 __all__ = ["hampel", "zscore", "stl", "model", "detect"]
 
 
-@dataclass(frozen=True)
-class Detector(Spec, ABC):
+@frozen
+class Detector(ABC):
     """Threshold or forecast interval for historical observations."""
 
     kind: ClassVar[str]
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a detector with the selected settings changed."""
+        return evolve(self, **changes)
 
     @abstractmethod
     def bounds(self, panel: Panel) -> pl.LazyFrame:
@@ -49,7 +52,7 @@ class Detector(Spec, ABC):
         )
 
 
-@dataclass(frozen=True)
+@frozen
 class BaseLocalDetector(Detector):
     sigmas: float
 
@@ -73,17 +76,14 @@ class BaseLocalDetector(Detector):
             (pl.col("pred") - width).alias("lower"), (pl.col("pred") + width).alias("upper")
         )
 
-    def validate(self, length: Length) -> None:
+    def validate(self, _: Attribute, length: Length) -> None:
         if self.sigmas <= 0 or (isinstance(length, int) and length < 1):
             raise ValueError(f"{self.kind} requires a positive length and sigmas.")
 
 
-@dataclass(frozen=True)
+@frozen
 class BaseRollingDetector(BaseLocalDetector):
-    window: Length
-
-    def __post_init__(self) -> None:
-        self.validate(self.window)
+    window: Length = field(validator=BaseLocalDetector.validate)
 
     @abstractmethod
     def statistics(self, y: pl.Expr) -> tuple[pl.Expr, pl.Expr]:
@@ -102,7 +102,7 @@ class BaseRollingDetector(BaseLocalDetector):
         return frame.join(bounds, on=[*panel.keys, "__step"], how="left", nulls_equal=True)
 
 
-@dataclass(frozen=True)
+@frozen
 class Hampel(BaseRollingDetector):
     kind = "hampel"
 
@@ -133,7 +133,7 @@ def hampel(window: Length = 7, sigmas: float = 3) -> Hampel:
     return Hampel(sigmas, window)
 
 
-@dataclass(frozen=True)
+@frozen
 class ZScore(BaseRollingDetector):
     kind = "zscore"
 
@@ -163,13 +163,10 @@ def zscore(window: Length = 7, sigmas: float = 3) -> ZScore:
     return ZScore(sigmas, window)
 
 
-@dataclass(frozen=True)
+@frozen
 class STL(BaseLocalDetector):
     kind = "stl"
-    season: Length
-
-    def __post_init__(self) -> None:
-        self.validate(self.season)
+    season: Length = field(validator=BaseLocalDetector.validate)
 
     def estimate(self, panel: Panel, frame: pl.LazyFrame) -> pl.LazyFrame:
         y = pl.col("actual")
@@ -211,13 +208,13 @@ def stl(season: Length, sigmas: float = 3) -> STL:
     return STL(sigmas, season)
 
 
-@dataclass(frozen=True)
+@frozen
 class ModelDetector(Detector):
     kind = "model"
     fc: Any
-    quantiles: tuple[float, ...]
+    quantiles: tuple[float, ...] = field(converter=tuple)
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         if len(self.quantiles) != 2 or not 0 < self.quantiles[0] < self.quantiles[1] < 1:
             raise ValueError("model detector requires two increasing quantiles in (0,1).")
 
@@ -265,7 +262,7 @@ def model(fc: Any, quantiles: Sequence[float] = (0.025, 0.975)) -> ModelDetector
     >>> import zukunft as zk
     >>> detector = model(zk.Forecaster({"last": zk.models.Naive()}))
     """
-    return ModelDetector(fc, tuple(quantiles))
+    return ModelDetector(fc, quantiles)
 
 
 def detect(panel: Panel, detector: Detector) -> pl.DataFrame:

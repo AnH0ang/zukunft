@@ -154,7 +154,10 @@ def test_kernel_respects_selection():
         predict=lambda state, h, x: pl.concat_list([state] * h),
         capabilities=zk.Capabilities(local=True),
     )
-    f = zk.Forecaster({"kernel": model}).fit(p, 2)
+    scaled = model.replace(transforms=[zk.transforms.scale()])
+    assert model.transforms == ()
+    assert scaled.transforms == (zk.transforms.scale(),)
+    f = zk.Forecaster({"kernel": scaled}).fit(p, 2)
     full = f.predict()
     where = pl.col("id") == full["id"][1]
     assert_frame_equal(f.predict(where=where), full.filter(where))

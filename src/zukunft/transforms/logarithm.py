@@ -3,26 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
+from attrs import field, frozen, validators
 
 from ..panel import Names, Panel
 from .base import Stage
 
 
-@dataclass(frozen=True)
+@frozen
 class Log1p(Stage):
     """Transform selected values to log scale with an optional bias correction."""
 
     kind = "log1p"
-    bias: str | None
-
-    def __post_init__(self) -> None:
-        """Check the requested bias correction."""
-        if self.bias not in (None, "smearing"):
-            raise ValueError("log1p bias must be None or 'smearing'.")
+    bias: str | None = field(validator=validators.in_((None, "smearing")))
 
     def fit(self, panel: Panel) -> pl.LazyFrame:
         """Validate the inputs and initialize the smearing factor to one."""

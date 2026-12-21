@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from math import isfinite
 from typing import TYPE_CHECKING
 
 import polars as pl
+from attrs import Attribute, field, frozen
 
 from .base import Statistical
 
@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from ...forecaster.paths import PathSampler
 
 
-@dataclass(frozen=True)
+@frozen
 class Constant(Statistical):
     """Return one fixed value, including null, for every step.
 
@@ -39,14 +39,13 @@ class Constant(Statistical):
     >>> model = models.Constant(0.0)
     """
 
-    value: float | None = 0.0
+    value: float | None = field(default=0.0)
 
     _supports_batch = True
 
-    def __post_init__(self) -> None:
-        """Check the forecast value."""
-        super().__post_init__()
-        if self.value is not None and not isfinite(self.value):
+    @value.validator
+    def _validate_value(self, _: Attribute, value: float | None) -> None:
+        if value is not None and not isfinite(value):
             raise ValueError("Constant requires a finite value or None")
 
     def sample_paths(self, sampler: PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:

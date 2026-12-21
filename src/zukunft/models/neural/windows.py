@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import polars as pl
 import torch
+from attrs import define
 from torch import Tensor
 from torch.utils.data import DataLoader, TensorDataset
 
@@ -15,7 +15,7 @@ from ...panel import Panel, Roles
 from . import Neural
 
 
-@dataclass
+@define(eq=False)
 class Windows:
     """Aligned context, covariates, targets and row identifiers for each window."""
 

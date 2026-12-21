@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
+from attrs import define
 
 from ..base import Batch
 from ..base.batches import history, inputs, partitions, restrict
@@ -21,7 +21,7 @@ def transforms(model: Any) -> tuple:
     return tuple(getattr(model, "transforms", ()))
 
 
-@dataclass
+@define(eq=False)
 class Leaf:
     """One fitted model and its transform states for a set of series."""
 

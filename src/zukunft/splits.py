@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Self
 
 import polars as pl
-
-from .base import Spec
+from attrs import evolve, frozen
 
 if TYPE_CHECKING:
     from .panel import Panel
@@ -16,8 +14,8 @@ __all__ = ["Split", "expanding", "sliding", "holdout"]
 Length = int | str
 
 
-@dataclass(frozen=True)
-class Split(Spec):
+@frozen
+class Split:
     """Schedule forecasts from the oldest to the most recent validation period.
 
     Parameters
@@ -50,7 +48,11 @@ class Split(Spec):
     gap: Length = 0
     history: Length | None = None
 
-    def __post_init__(self) -> None:
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return evolve(self, **changes)
+
+    def __attrs_post_init__(self) -> None:
         """Validate lengths and the number of folds."""
         if (
             self.folds < 1
