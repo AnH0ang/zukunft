@@ -1,4 +1,4 @@
-"""Check the competition matrix and thresholds from the implementation guide."""
+"""Check release benchmark coverage, timing and accuracy thresholds."""
 
 from __future__ import annotations
 
@@ -31,7 +31,7 @@ def paired(data: pl.DataFrame) -> pl.DataFrame:
 
 
 def timing_gate(suite: str, dataset: str, model: str, library: str) -> bool:
-    """Return whether the guide specifies a warm timing comparison."""
+    """Return whether the release check compares warm runtimes for this case."""
     if suite == "statistical" and dataset == "m4.monthly":
         return library == "statsforecast"
     return (

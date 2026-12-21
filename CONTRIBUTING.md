@@ -31,9 +31,6 @@ Python lines.
 - Run the relevant benchmark suite with `just bench`. Record the host,
   dataset, model, sample size, lock file and thread count with published results.
 
-See the [implementation guide](IMPLEMENATION_GUIDE.md) for the numerical
-tolerances, benchmark protocol, and release coverage targets.
-
 ## Release verification
 
 Run `just rust-coverage` on macOS or Linux with cargo-llvm-cov 0.9.4 and

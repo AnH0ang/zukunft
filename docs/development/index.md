@@ -20,10 +20,9 @@ build. The source checkout includes the full contributor instructions in
 `CONTRIBUTING.md` and the commands in `justfile`.
 
 Changes to a public object need a NumPy-style docstring, an executable
-example, a reference entry and a tutorial or how-to section. The docs
-coverage map connects each implementation topic to a notebook. Example
-notebooks are stored with outputs cleared. Zensical executes them during
-the build.
+example, a reference entry and a tutorial or how-to section. Link each
+notebook from the [feature guide](../reference/index.md) and clear its
+outputs before committing. Zensical executes the notebooks during the build.
 
 ## Verification
 
@@ -35,9 +34,8 @@ the build.
 | Numerical kernel | Rust tests and coverage from both direct calls and the instrumented Polars plugin |
 | Forecast performance | Repeated runs with the release extension and a fixed benchmark machine |
 
-The [verification report](verification.md) describes the checks that ran
-and the scope of the published comparisons. The [benchmark notebook](../benchmarks/results.ipynb)
-reads stored measurements.
+The [benchmark notebook](../benchmarks/results.ipynb) compares stored
+measurements and explains the sample sizes, timeouts and accuracy checks.
 
 The nightly **Reference parity** workflow regenerates the statistical
 fixtures on Apple Silicon using the latest reference packages. This keeps

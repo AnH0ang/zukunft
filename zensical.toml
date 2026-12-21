@@ -48,7 +48,7 @@ nav = [
     ] },
   ] },
   { "Benchmarks" = "benchmarks/results.ipynb" },
-  { "Development" = ["development/index.md", "development/verification.md"] },
+  { "Development" = "development/index.md" },
 ]
 
 [project.plugins.search]

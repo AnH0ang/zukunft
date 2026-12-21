@@ -362,6 +362,5 @@ or `NIXTLA_API_KEY`. The saved specification omits the key, and saved
 pretrained state omits live model objects. After loading, ensure the
 checkpoint revision or service credentials are still available.
 
-See the [pretrained tutorial](../tutorials/pretrained.ipynb) for planning
-and the [verification report](../development/verification.md) for the
-checkpoint and hosted-response tests performed during development.
+The [pretrained tutorial](../tutorials/pretrained.ipynb) shows how to inspect
+model inputs before loading a checkpoint or calling a hosted service.
