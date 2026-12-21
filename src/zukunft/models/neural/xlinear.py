@@ -46,27 +46,30 @@ class XLinear(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build joint linear projections of the trend and residual across series."""
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        from flax import linen as nn
+        from jax import Array
 
+        from .mixing import moving_average
         from .network import Network
 
-        c, h, d, s, _ = shape
-
         class XLinearNetwork(Network):
-            def __init__(self, m: XLinear):
-                super().__init__(shape)
-                self.readout = nn.Linear(c * s, h * s * d)
-                self.trend = nn.Linear(c * s, h * s * d)
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                batch, series, _ = x.shape
+                size = series * self.h * self.d
+                smooth = moving_average(x)
+                residual = nn.Dense(size, name="residual")((x - smooth).reshape(batch, -1))
+                trend = nn.Dense(size, name="trend")(smooth.reshape(batch, -1))
+                return (residual + trend).reshape(batch, series, self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
-                residual = self.readout((x - smooth).flatten(1))
-                return (residual + self.trend(smooth.flatten(1))).reshape(*x.shape[:2], h, d)
-
-        return XLinearNetwork(self)
+        return XLinearNetwork(shape)
 
 
 def xlinear(trial: Any) -> XLinear:

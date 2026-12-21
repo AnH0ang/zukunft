@@ -71,10 +71,10 @@ class Neural(ABC):
 
     @abstractmethod
     def build_network(self, shape: NetworkShape) -> Network:
-        """Construct a fresh PyTorch network for a single fit.
+        """Construct a fresh Flax network for a single fit.
 
         Import the required layers inside this method so users can configure
-        models before installing PyTorch.
+        models before installing JAX.
 
         Parameters
         ----------
@@ -150,7 +150,7 @@ class Neural(ABC):
         try:
             from .training import fit_network
         except ImportError as e:
-            raise ImportError("Install zukunft[torch] to train neural forecasts") from e
+            raise ImportError("Install zukunft[jax] to train neural forecasts") from e
         return fit_network(self, panel, h, tuple(quantiles or ()))
 
 

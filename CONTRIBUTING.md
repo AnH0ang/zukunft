@@ -2,7 +2,7 @@
 
 Use Python 3.13 or later, Rust from `rust-toolchain.toml`, uv and just.
 Run `just setup` from the repository root. For local work on the optional
-families use `uv sync --python 3.13 --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays --group docs`.
+families use `uv sync --python 3.13 --locked --extra gbm --extra jax --extra tune --extra plots --extra holidays --group docs`.
 Run `just build` after editing Rust. The extension and the installed Polars
 runtime must use compatible plugin interfaces.
 
@@ -15,7 +15,8 @@ and build the site. Run `just coverage` to see uncovered Python lines.
 
 For pull requests to `main`, **Tests** runs `just test` and an isolated
 package smoke test on Linux with Python 3.13 and the locked core and
-development dependencies. Tests for missing extras skip automatically.
+development dependencies. It then installs the `jax` extra and runs the
+neural tests on CPU. Tests for missing extras skip automatically.
 When changing an optional integration, add its extra locally with
 `uv sync --locked --extra <name>` and run `just test` again.
 
@@ -42,14 +43,25 @@ and add an example to the family's notebook.
 | --- | --- | --- |
 | `statistical/` | Parameters, validation and kernel settings | `base.py` binds periods and builds Polars expressions. In `crates/zukunft-core/src/`, `model.rs` selects the family for fitting, prediction and simulation. Keep the corresponding numerical routines together in the family module. |
 | `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `base.py` trains groups and `fitted.py` stores fitted state. Register each estimator adapter in `estimators.py` and keep its options, early stopping and refit rules together, as in `lightgbm.py`. |
-| `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `windows.py` prepares inputs. `module.py` implements Lightning training steps and `distributions.py` converts distribution outputs. |
+| `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `windows.py` prepares inputs. `module.py` defines the Flax forecasting module, `training.py` runs the Optax updates and `distributions.py` converts distribution outputs. |
 | `pretrained/` | Checkpoint loading, input capabilities and inference | `base.py` manages context and fitted state. `outputs.py` converts predictions and interpolates quantiles. |
 | `combined/` | Member selection, model-specific fitting and aggregation | `base.py` defines how named and nested models work with `forecaster/engine.py` and `forecaster/procedure.py`. |
 
 Keep each neural architecture in its model file. For example, `neural/nbeats.py`
 defines the `NBEATS` specification, its residual blocks and the `nbeats` search
-space. Import PyTorch and define the network inside `build_network` so users can
-configure the model without installing PyTorch.
+space. Import JAX and Flax and define the network inside `build_network` so
+users can configure the model without installing the `jax` extra. Implement
+`Network.__call__(x, mask=None, cov=None, *, training=False)`. Use the
+`training` flag to disable dropout and other stochastic layers at inference.
+
+The neural reference tests use fixed weights and sampled windows because
+JAX and PyTorch draw different random sequences. The file
+`tests/reference/data/neural_weights.msgpack` contains the seed 23 CPU
+parameters from the original networks at `e9d2483` in Flax layout. Dense
+kernels are transposed, attention maps have separate head axes, and LSTM
+biases are summed per gate. The tests compare the forward passes with
+NeuralForecast and replay five training updates for the models without
+dropout. The reference generators still use NeuralForecast's own runtime.
 
 Use `@attrs.frozen` for specifications and `@attrs.define` for mutable fitted
 state. Put normalization and validation on fields so `.replace()` applies the

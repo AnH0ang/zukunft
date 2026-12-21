@@ -46,42 +46,47 @@ class StemGNN(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a spectral filter over a learned graph of the series."""
-        import math
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
-
+        from .mixing import moving_average
         from .network import Network
 
-        c, h, d, s, _ = shape
+        spec = self
 
         class StemGNNNetwork(Network):
-            def __init__(self, m: StemGNN):
-                super().__init__(shape)
-                self.trend = nn.Linear(c, h * d)
-                self.season = nn.Linear(c, h * d)
-                self.nodes = nn.Parameter(torch.randn(s, m.hidden_size) / math.sqrt(m.hidden_size))
-                self.graph_filter = nn.Linear(s, s)
-                self.weight = nn.Parameter(torch.randn(c // 2 + 1, 2) * 0.1)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
-                smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
-                residual = x - smooth
-                adjacency = (self.nodes @ self.nodes.T).softmax(1)
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                batch, series, context = x.shape
+                smooth = moving_average(x)
+                nodes = self.param(
+                    "nodes",
+                    nn.initializers.normal(spec.hidden_size**-0.5),
+                    (series, spec.hidden_size),
+                )
+                adjacency = nn.softmax(nodes @ nodes.T, axis=1)
                 adjacency = (adjacency + adjacency.T) / 2
-                laplacian = torch.diag(adjacency.sum(1)) - adjacency
-                vectors = torch.linalg.eigh(laplacian).eigenvectors
-                residual = self.graph_filter((vectors.T @ residual).transpose(1, 2)).transpose(1, 2)
-                spectrum = torch.fft.rfft(residual, dim=-1)
-                filtered = spectrum * torch.view_as_complex(self.weight)
-                mixed = vectors @ torch.fft.irfft(filtered, n=c, dim=-1)
-                return (self.trend(smooth) + self.season(mixed)).reshape(b, s, h, d)
+                laplacian = jnp.diag(adjacency.sum(axis=1)) - adjacency
+                _, vectors = jnp.linalg.eigh(laplacian)
+                graph = (vectors.T @ (x - smooth)).swapaxes(1, 2)
+                residual = nn.Dense(series)(graph).swapaxes(1, 2)
+                spectrum = jnp.fft.rfft(residual)
+                weight = self.param("weight", nn.initializers.normal(0.1), (context // 2 + 1, 2))
+                filtered = spectrum * (weight[:, 0] + 1j * weight[:, 1])
+                mixed = vectors @ jnp.fft.irfft(filtered, n=context)
+                trend = nn.Dense(self.h * self.d, name="trend")(smooth)
+                season = nn.Dense(self.h * self.d, name="season")(mixed)
+                return (trend + season).reshape(batch, series, self.h, self.d)
 
-        return StemGNNNetwork(self)
+        return StemGNNNetwork(shape)
 
 
 def stemgnn(trial: Any) -> StemGNN:

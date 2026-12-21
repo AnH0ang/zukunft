@@ -71,61 +71,46 @@ class NHITS(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build interpolation blocks at the configured pooling resolutions."""
-        import math
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array, image
 
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
-
+        from .nbeats import _coefficients
         from .network import Network
 
-        c, h, d, _, _ = shape
-
-        class Block(nn.Module):
-            def __init__(self, m: NHITS, pool: int, factor: int):
-                super().__init__()
-                self.pool = pool
-                n_out = c + max(h // factor, 1) * d
-                width = m.hidden_size
-                layers: list[nn.Module] = [nn.Linear(math.ceil(c / pool), width)]
-                for _ in range(m.n_layers):
-                    layers.extend((nn.Linear(width, width), nn.ReLU(), nn.Dropout(m.dropout)))
-                self.layers = nn.Sequential(*layers, nn.Linear(width, n_out))
-
-            def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
-                pooled = F.max_pool1d(x[:, None], self.pool, ceil_mode=True).squeeze(1)
-                theta = self.layers(pooled)
-                knots = theta[:, c:].reshape(len(x), d, -1)
-                forecast = F.interpolate(
-                    knots, size=h, mode="linear", align_corners=False
-                ).transpose(1, 2)
-                return theta[:, :c], forecast
+        m = self
+        factors = m.downsample or tuple(2**i for i in reversed(range(len(m.pool_sizes))))
 
         class NHITSNetwork(Network):
-            def __init__(self, m: NHITS):
-                super().__init__(shape)
-                factors = m.downsample or tuple(2**i for i in reversed(range(len(m.pool_sizes))))
-                self.blocks = nn.ModuleList(
-                    Block(m, pool, factor)
-                    for pool, factor in zip(m.pool_sizes, factors, strict=True)
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                b, s, c = x.shape
+                residual = x[..., ::-1]
+                total = residual[..., :1, None]
+                for pool, factor in zip(m.pool_sizes, factors, strict=True):
+                    # Right padding includes a final partial pooling window.
+                    padded = jnp.pad(
+                        residual, ((0, 0), (0, 0), (0, -c % pool)), constant_values=-jnp.inf
+                    )
+                    pooled = padded.reshape(b, s, -1, pool).max(axis=-1)
+                    count = max(self.h // factor, 1)
+                    theta = _coefficients(m, pooled, c + count * self.d, training)
+                    knots = theta[..., c:].reshape(b, s, self.d, count)
+                    forecast = image.resize(knots, (b, s, self.d, self.h), method="linear")
+                    residual = residual - theta[..., :c]
+                    if mask is not None:
+                        residual = residual * mask[..., ::-1]
+                    total = total + forecast.swapaxes(-1, -2)
+                return total
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, _ = x.shape
-                residual = x.flatten(0, 1).flip(-1)
-                available = (
-                    mask.flatten(0, 1).flip(-1) if mask is not None else torch.ones_like(residual)
-                )
-                total = residual[:, :1, None]
-                for block in self.blocks:
-                    back, forecast = block(residual)
-                    residual = (residual - back) * available
-                    total = total + forecast
-                return total.unflatten(0, (b, s))
-
-        return NHITSNetwork(self)
+        return NHITSNetwork(shape)
 
 
 def nhits(trial: Any) -> NHITS:

@@ -10,13 +10,10 @@ class Neural:
     timeout = 180
 
     def setup(self, library):
-        import torch
-
-        torch.set_num_threads(1)
         data = zk.datasets.synthetic(n_series=10, length=365, h=14, seed=82)
         self.h = data.h
         if library == "zukunft":
-            import lightning.pytorch  # noqa: F401 - exclude the lazy import from the first fit
+            from zukunft.models.neural import training  # noqa: F401 - exclude lazy imports
 
             model = zk.models.NHITS(
                 context=28, max_updates=20, batch_size=32, seed=82, device="cpu"
@@ -24,9 +21,11 @@ class Neural:
             self.fc = zk.Forecaster({"NHITS": model})
             self.train = data.train
         else:
+            import torch
             from neuralforecast import NeuralForecast
             from neuralforecast.models import NHITS
 
+            torch.set_num_threads(1)
             model = NHITS(
                 h=self.h,
                 input_size=28,

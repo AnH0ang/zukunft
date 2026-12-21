@@ -9,6 +9,9 @@ from attrs import frozen
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from jax import Array
+
+    from .nbeatsx import NBEATSx
     from .network import Network
 
 
@@ -58,74 +61,77 @@ class NBEATS(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build residual blocks that cycle through identity, trend and seasonal bases."""
-        import numpy as np
-        import torch
-        from torch import Tensor, nn
+        from flax import linen as nn
 
         from .network import Network
 
-        c, h, d, _, _ = shape
-
-        class Block(nn.Module):
-            def __init__(self, m: NBEATS, kind: str):
-                super().__init__()
-                self.kind = kind
-                if kind == "identity":
-                    n_out = c + h * d
-                else:
-                    grids = []
-                    for length, sign in ((c, -1), (h, 1)):
-                        t = np.arange(length, dtype=np.float64)
-                        if kind == "trend":
-                            grid = (t[None] / length) ** np.arange(3)[:, None]
-                        else:
-                            frequencies = np.r_[0, np.arange(2, h) / 2]
-                            phase = sign * 2 * np.pi * (t[None] / h) * frequencies[:, None]
-                            grid = np.concatenate((np.cos(phase), np.sin(phase)))
-                        grids.append(torch.as_tensor(grid, dtype=torch.float32))
-                    self.backward_grid = nn.Parameter(grids[0], requires_grad=False)
-                    self.forward_grid = nn.Parameter(grids[1], requires_grad=False)
-                    n_out = len(self.backward_grid) * (1 + d)
-
-                width = m.hidden_size
-                layers: list[nn.Module] = [nn.Linear(c, width)]
-                for _ in range(m.n_layers):
-                    layers.extend((nn.Linear(width, width), nn.ReLU(), nn.Dropout(m.dropout)))
-                self.layers = nn.Sequential(*layers, nn.Linear(width, n_out))
-
-            def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
-                theta = self.layers(x)
-                if self.kind == "identity":
-                    return theta[:, :c], theta[:, c:].reshape(-1, h, d)
-                p = len(self.backward_grid)
-                back = torch.einsum("bp,pt->bt", theta[:, :p], self.backward_grid)
-                forecast = torch.einsum(
-                    "bpd,pt->btd", theta[:, p:].reshape(-1, p, d), self.forward_grid
-                )
-                return back, forecast
+        m = self
 
         class NBEATSNetwork(Network):
-            def __init__(self, m: NBEATS):
-                super().__init__(shape)
-                bases = ("identity", "trend", "seasonality")
-                self.blocks = nn.ModuleList(Block(m, bases[i % 3]) for i in range(m.n_blocks))
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                return _basis_expansion(m, self.shape, x, mask, training)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, _ = x.shape
-                residual = x.flatten(0, 1).flip(-1)
-                available = (
-                    mask.flatten(0, 1).flip(-1) if mask is not None else torch.ones_like(residual)
-                )
-                total = residual[:, :1, None]
-                for block in self.blocks:
-                    back, forecast = block(residual)
-                    residual = (residual - back) * available
-                    total = total + forecast
-                return total.unflatten(0, (b, s))
+        return NBEATSNetwork(shape)
 
-        return NBEATSNetwork(self)
+
+def _coefficients(m: Neural, inputs: Array, outputs: int, training: bool) -> Array:
+    """Predict backcast and forecast coefficients from one residual block."""
+    from flax import linen as nn
+
+    values = nn.Dense(m.hidden_size)(inputs)
+    for _ in range(m.n_layers):
+        values = nn.relu(nn.Dense(m.hidden_size)(values))
+        values = nn.Dropout(m.dropout)(values, deterministic=not training)
+    return nn.Dense(outputs)(values)
+
+
+def _basis_expansion(
+    m: NBEATS | NBEATSx, shape: NetworkShape, x: Array, mask: Array | None, training: bool
+) -> Array:
+    """Accumulate the NBEATS or NBEATSx forecasts and subtract each backcast."""
+    import jax.numpy as jnp
+    import numpy as np
+
+    c, h, d, _, _ = shape
+
+    def basis(kind: str, length: int, sign: int) -> Array:
+        t = np.arange(length, dtype=np.float64)
+        if kind == "trend":
+            grid = (t[None] / length) ** np.arange(3)[:, None]
+        else:
+            frequencies = np.r_[0, np.arange(2, h) / 2]
+            phase = sign * 2 * np.pi * (t[None] / h) * frequencies[:, None]
+            grid = np.concatenate((np.cos(phase), np.sin(phase)))
+        return jnp.asarray(grid, dtype=x.dtype)
+
+    residual = x[..., ::-1]
+    total = residual[..., :1, None]
+    for i in range(m.n_blocks):
+        kind = ("identity", "trend", "seasonality")[i % 3]
+        if kind == "identity":
+            theta = _coefficients(m, residual, c + h * d, training)
+            back = theta[..., :c]
+            forecast = theta[..., c:].reshape(*x.shape[:2], h, d)
+        else:
+            backward, forward = basis(kind, c, -1), basis(kind, h, 1)
+            p = backward.shape[0]
+            theta = _coefficients(m, residual, p * (1 + d), training)
+            back = theta[..., :p] @ backward
+            coefficients = theta[..., p:].reshape(*x.shape[:2], p, d)
+            forecast = jnp.einsum("...pd,pt->...td", coefficients, forward)
+        residual = residual - back
+        if mask is not None:
+            residual = residual * mask[..., ::-1]
+        total = total + forecast
+    return total
 
 
 def nbeats(trial: Any) -> NBEATS:

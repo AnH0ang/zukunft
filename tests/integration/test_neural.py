@@ -9,8 +9,10 @@ import pytest
 import zukunft as zk
 from zukunft.models import neural as n
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("lightning")
+jax = pytest.importorskip("jax")
+jnp = pytest.importorskip("jax.numpy")
+pytest.importorskip("flax")
+pytest.importorskip("optax")
 
 
 def panel():
@@ -64,29 +66,31 @@ def test_subclass_inherits_network_behavior(base):
 
 
 def test_custom_network_controls_its_inputs_and_training_horizon():
-    from zukunft.models.neural.module import ForecastModule
+    from zukunft.models.neural.module import build_module
     from zukunft.models.neural.network import Network
 
     class CopyPlan(Network):
         handles_covariates = True
 
-        @property
-        def horizon(self):
-            return 1 if self.training else self.h
+        def horizon(self, training):
+            return 1 if training else self.h
 
-        def forward(self, x, mask=None, cov=None):
-            return cov[..., x.size(-1) : x.size(-1) + self.horizon, :]
+        def __call__(self, x, mask=None, cov=None, *, training=False):
+            return cov[..., x.shape[-1] : x.shape[-1] + self.horizon(training), :]
 
     class Custom(n.Neural):
         def build_network(self, shape):
             return CopyPlan(shape)
 
     spec = Custom(context=3, scaler=None)
-    module = ForecastModule(spec, 3, 2, 1, 1, (), roles=(0, 1, 0))
-    past = torch.zeros(1, 1, 3)
-    plan = torch.arange(5.0).reshape(1, 1, 5, 1)
-    torch.testing.assert_close(module(past, plan), plan[..., 3:4, :])
-    torch.testing.assert_close(module.eval()(past, plan), plan[..., 3:, :])
+    module = build_module(spec, 3, 2, 1, (0, 1, 0), ())
+    past = jnp.zeros((1, 1, 3))
+    plan = jnp.arange(5.0).reshape(1, 1, 5, 1)
+    variables = module.init(jax.random.key(42), past, plan)
+    np.testing.assert_array_equal(
+        module.apply(variables, past, plan, training=True), plan[..., 3:4, :]
+    )
+    np.testing.assert_array_equal(module.apply(variables, past, plan), plan[..., 3:, :])
 
 
 @pytest.mark.parametrize("loss", sorted(n._QUANTILE | n._DIST | n._POINT))
@@ -112,40 +116,126 @@ def test_validation_and_roundtrip():
     assert state.predict(p, 2).equals(m.fit(p, 2).predict(p, 2))
 
 
-def test_time_llm(tmp_path):
-    hf = pytest.importorskip("transformers")
-    config = hf.GPT2Config(n_embd=16, n_layer=1, n_head=2, n_positions=64, vocab_size=512)
-    hf.GPT2Model(config).save_pretrained(tmp_path)
+def test_pickle_preserves_quantile_levels_and_weights():
     p = panel()
-    fitted = model("TimeLLM", checkpoint=str(tmp_path)).fit(p, 2)
+    state = model("XLinear", loss="quantile").fit(p, 2, [0.25, 0.75])
+    expected = state.predict(p, 2, [0.25, 0.75])
+    restored = pickle.loads(pickle.dumps(state))
+    assert restored.predict(p, 2, [0.25, 0.75]).equals(expected)
+    assert all(isinstance(v, jax.Array) for v in jax.tree.leaves(restored.variables))
+
+
+def test_time_llm(gpt2_checkpoint):
+    p = panel()
+    fitted = model("TimeLLM", checkpoint=str(gpt2_checkpoint)).fit(p, 2)
     assert type(fitted.network.net).__module__ == n.TimeLLM.__module__
-    assert fitted.predict(p, 2)["pred"].is_finite().all()
+    assert "frozen" in fitted.variables
+    expected = fitted.predict(p, 2)
+    assert expected["pred"].is_finite().all()
+    # Restoring a fitted model must work offline without the original files.
+    (gpt2_checkpoint / "model.safetensors").unlink()
+    assert pickle.loads(pickle.dumps(fitted)).predict(p, 2).equals(expected)
 
 
 @pytest.mark.parametrize("refit", [True, False])
 def test_training_reserves_validation_and_gap(monkeypatch, refit):
-    import lightning.pytorch as lightning
+    from zukunft.models.neural import training
 
-    original_fit = lightning.Trainer.fit
-    seen = []
+    batches = training.training_batches
+    prepared = training.Windows.batches
+    seen, validation = [], []
 
-    def record(trainer, network, train, valid):
-        original_fit(trainer, network, train, valid)
-        # The sampler now batches series and draws windows inside training_step.
-        # Count eligible complete windows and check the raw split boundaries too.
-        series = train.dataset.tensors[0]
-        available = series[:, :, 1].bool()
-        full = available.unfold(1, network.c + network.h, 1).all(-1).sum().item()
-        assert series[:, :, 0][available].max().item() == (10 if valid else 15)
-        if valid:
-            assert valid.dataset.tensors[2].min().item() == 13
-        seen.append((full, len(valid.dataset) if valid else 0, trainer.global_step))
+    def record(module, windows, indices, series, limits, rng):
+        available = series[:, :, 1].astype(bool)
+        seen.append((len(indices), series[:, :, 0][available].max()))
+        yield from batches(module, windows, indices, series, limits, rng)
 
-    monkeypatch.setattr(lightning.Trainer, "fit", record)
+    def validate(windows, indices, size):
+        validation.append((len(indices), windows.target[indices].min()))
+        yield from prepared(windows, indices, size)
+
+    monkeypatch.setattr(training, "training_batches", record)
+    monkeypatch.setattr(training.Windows, "batches", validate)
     spec = model(early_stopping=zk.splits.holdout(h=3, gap=2), refit_full=refit)
     state = spec.fit(panel(), 2)
-    assert seen == ([(8, 4, 2), (18, 0, 2)] if refit else [(8, 4, 2)])
+    assert validation == [(4, 13)] * 2
+    assert seen[:2] == [(8, 10)] * 2
+    assert seen[2:] == ([(18, 15)] * 2 if refit else [])
     assert state.predict(panel(), 1).height == 2
+
+
+def test_early_stopping_restores_best_weights_after_five_worse_checks(monkeypatch):
+    from zukunft.models.neural import training
+
+    # With one input timestep NLinear learns a single change from the last
+    # value. Each update raises it, while the three validation targets fall.
+    p = panel()
+    p = p.replace(
+        frame=p.frame.with_columns(
+            pl.when(pl.col("t") > 12).then(24 - pl.col("t")).otherwise(pl.col("t")).alias("y")
+        )
+    )
+    spec = n.NLinear(
+        context=1,
+        scaler=None,
+        max_updates=20,
+        batch_size=64,
+        learning_rate=0.1,
+        device="cpu",
+        early_stopping=zk.splits.holdout(h=3),
+        refit_full=False,
+    )
+    batches = training.training_batches
+    epochs = 0
+
+    def record(*args):
+        nonlocal epochs
+        epochs += 1
+        yield from batches(*args)
+
+    monkeypatch.setattr(training, "training_batches", record)
+    fitted = spec.fit(p, 1)
+    assert epochs == 6
+    np.testing.assert_allclose(fitted.predict(p, 1)["pred"], 9.1, atol=1e-5)
+
+
+def test_timesnet_single_observation_has_no_nonzero_frequency():
+    p = panel()
+    fitted = model("TimesNet").replace(context=1).fit(p, 2)
+    assert fitted.predict(p, 2)["pred"].is_finite().all()
+
+
+def test_empty_series_batch_cannot_produce_masked_targets():
+    from zukunft.models.neural.windows import draw_windows
+
+    series = np.zeros((2, 8, 2), dtype=np.float32)
+    series[:, :1, 1] = 1
+    with pytest.raises(ValueError, match="No available neural windows"):
+        draw_windows(series, 6, 2, 1, (), np.random.default_rng(42))
+
+
+def test_time_llm_hub_revision_and_checkpoint_validation(gpt2_checkpoint, monkeypatch):
+    from zukunft.models.neural.time_llm import _encode_gpt2, _load_gpt2
+
+    hub = pytest.importorskip("huggingface_hub")
+    calls = []
+
+    def download(repo, filename, revision):
+        calls.append((repo, filename, revision))
+        return str(gpt2_checkpoint / filename)
+
+    monkeypatch.setattr(hub, "hf_hub_download", download)
+    weights = _load_gpt2("owner/model", "pinned")
+    assert calls == [
+        ("owner/model", "config.json", "pinned"),
+        ("owner/model", "model.safetensors", "pinned"),
+    ]
+    assert weights["wte.weight"].shape == (4, 16)
+    with pytest.raises(ValueError, match="maximum sequence length"):
+        _encode_gpt2(jnp.ones((1, 65, 16)), weights)
+    (gpt2_checkpoint / "config.json").write_text('{"model_type": "unsupported"}')
+    with pytest.raises(ValueError, match="GPT-2 checkpoint"):
+        _load_gpt2(str(gpt2_checkpoint), None)
 
 
 @pytest.mark.parametrize(
@@ -276,16 +366,16 @@ def test_neural_invalid_training_data_and_intervals():
 def test_missing_training_dependencies(monkeypatch):
     import sys
 
-    # Load the actual training module from a cold import with Lightning absent.
+    # Load the actual training module from a cold import with Optax absent.
     with monkeypatch.context() as env:
         env.delitem(sys.modules, "zukunft.models.neural.training", raising=False)
-        env.setitem(sys.modules, "lightning.pytorch", None)
-        with pytest.raises(ImportError, match=r"zukunft\[torch\]"):
+        env.setitem(sys.modules, "optax", None)
+        with pytest.raises(ImportError, match=r"zukunft\[jax\]"):
             model().fit(panel(), 2)
 
     with monkeypatch.context() as env:
-        env.setitem(sys.modules, "transformers", None)
-        with pytest.raises(ImportError, match="transformers"):
+        env.setitem(sys.modules, "safetensors", None)
+        with pytest.raises(ImportError, match="safetensors"):
             model("TimeLLM").fit(panel(), 2)
 
 
@@ -345,7 +435,7 @@ def test_neural_save_load_preserves_roles_and_fitted_values(kind, tmp_path):
     )
     result = zk.Forecaster({"model": model(kind)}).fit(p, h=2)
     result.save(tmp_path)
-    assert list((tmp_path / "models").rglob("*.pt"))
+    assert list((tmp_path / "models").rglob("*.msgpack"))
     restored = zk.load(tmp_path)
     assert result.predict().equals(restored.predict())
     assert result.insample().equals(restored.insample())

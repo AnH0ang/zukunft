@@ -49,42 +49,43 @@ class TimeMixer(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build trend and residual projections at several time scales."""
-        import math
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
-        from torch import Tensor, nn
-        from torch.nn import functional as F
-
+        from .mixing import dense_block, moving_average
         from .network import Network
 
-        c, h, d, _, _ = shape
+        spec = self
 
         class TimeMixerNetwork(Network):
-            def __init__(self, m: TimeMixer):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.head = nn.Linear(c, h * d)
-                sizes = [math.ceil(c / 2**j) for j in range(m.scales)]
-                self.scale_heads = nn.ModuleList(nn.Linear(size, h * d) for size in sizes)
-                self.seasonal = nn.ModuleList(
-                    nn.Sequential(
-                        nn.Linear(size, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, h * d)
-                    )
-                    for size in sizes
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                outputs = self.h * self.d
+                result = jnp.zeros((*x.shape[:2], outputs), dtype=x.dtype)
+                for j in range(spec.scales):
+                    width = 2**j
+                    values = nn.avg_pool(
+                        x.swapaxes(1, 2),
+                        (width,),
+                        strides=(width,),
+                        padding=((0, -x.shape[-1] % width),),
+                        count_include_pad=False,
+                    ).swapaxes(1, 2)
+                    smooth = moving_average(values, 3)
+                    trend = nn.Dense(outputs)(smooth)
+                    residual = dense_block(values - smooth, spec, outputs, training)
+                    result = result + trend + residual
+                return result.reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                result = x.new_zeros(*x.shape[:-1], h * d)
-                for j, (trend, residual) in enumerate(
-                    zip(self.scale_heads, self.seasonal, strict=True)
-                ):
-                    values = F.avg_pool1d(x, 2**j, ceil_mode=True)
-                    smooth = F.avg_pool1d(F.pad(values, (1, 1), mode="replicate"), 3, stride=1)
-                    result = result + trend(smooth) + residual(values - smooth)
-                return result.reshape(*x.shape[:2], h, d)
-
-        return TimeMixerNetwork(self)
+        return TimeMixerNetwork(shape)
 
 
 def timemixer(trial: Any) -> TimeMixer:

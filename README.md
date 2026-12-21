@@ -37,11 +37,13 @@ The core requires Python 3.13+, Polars 2.2+, NumPy 2.1+, SciPy 1.14.1+,
 attrs 25.4+ and cattrs 25.3+. A source build compiles the Rust expression
 plugin with maturin. Enable individual extras
 with `uv sync --extra gbm --extra tune` or install a built wheel with pip.
-Available extras include `gbm`, `torch`, `tune`, `plots` and `holidays`.
+Available extras include `gbm`, `jax`, `tune`, `plots` and `holidays`.
 For [pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies/#pretrained-models),
 install the `chronos` or `timesfm` extra.
 
-The `torch` extra supplies 36 networks trained locally with PyTorch and Lightning.
+Install `zukunft[jax]` to train the 36 local neural models with JAX, Flax
+and Optax. If you have a neural fit saved with PyTorch, refit it before
+using the JAX backend.
 
 [Contributing](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md) covers builds, tests, and docs. See also
 [the changelog](https://github.com/AnH0ang/zukunft/blob/main/CHANGELOG.md) and [the documentation](https://anh0ang.github.io/zukunft/).

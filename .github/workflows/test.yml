@@ -43,3 +43,11 @@ jobs:
 
       - name: Smoke test the installed package
         run: uv run --no-sync python -I tools/smoke.py
+
+      - name: Test neural models on CPU
+        run: >-
+          uv run --locked --extra jax python -m pytest -q
+          tests/integration/test_neural*.py tests/reference/test_neural*.py
+          tests/integration/test_extensions.py::test_neural_draws_and_bag
+          tests/integration/test_storage.py::test_native_model_files
+          tests/unit/test_model_exports.py

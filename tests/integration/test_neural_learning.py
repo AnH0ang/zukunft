@@ -7,8 +7,8 @@ import pytest
 import zukunft as zk
 from zukunft.models import neural
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("lightning")
+pytest.importorskip("flax")
+pytest.importorskip("optax")
 
 
 @pytest.fixture(scope="module")
@@ -37,16 +37,11 @@ def forecast_error(panel, model):
 
 
 @pytest.mark.parametrize("name", sorted(neural.__all__))
-def test_learns_trend_and_seasonality(name, toy, tmp_path):
+def test_learns_trend_and_seasonality(name, toy, request):
     panel, baseline = toy
     options = {}
     if name == "TimeLLM":
-        hf = pytest.importorskip("transformers")
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(42)
-            config = hf.GPT2Config(n_embd=16, n_layer=1, n_head=2, n_positions=64, vocab_size=512)
-            hf.GPT2Model(config).save_pretrained(tmp_path)
-        options["checkpoint"] = str(tmp_path)
+        options["checkpoint"] = str(request.getfixturevalue("gpt2_checkpoint"))
     spec = getattr(neural, name)(
         context=14,
         hidden_size=16,

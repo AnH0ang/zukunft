@@ -47,39 +47,28 @@ class TSMixer(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build alternating dense layers over time and series."""
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
+        from .mixing import mix_axes
         from .network import Network
 
-        c, h, d, s, _ = shape
+        spec = self
 
         class TSMixerNetwork(Network):
-            def __init__(self, m: TSMixer):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.head = nn.Linear(c, h * d)
-                self.temporal = nn.ModuleList(
-                    nn.Sequential(
-                        nn.Linear(c, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, c)
-                    )
-                    for _ in range(m.n_layers)
-                )
-                self.channels = nn.ModuleList(
-                    nn.Sequential(
-                        nn.Linear(s, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, s)
-                    )
-                    for _ in range(m.n_layers)
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                state = mix_axes(x, spec, training)
+                return nn.Dense(self.h * self.d)(state).reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                for time, chan in zip(self.temporal, self.channels, strict=True):
-                    x = x + time(x)
-                    x = x + chan(x.transpose(1, 2)).transpose(1, 2)
-                return self.head(x).reshape(*x.shape[:2], h, d)
-
-        return TSMixerNetwork(self)
+        return TSMixerNetwork(shape)
 
 
 def tsmixer(trial: Any) -> TSMixer:

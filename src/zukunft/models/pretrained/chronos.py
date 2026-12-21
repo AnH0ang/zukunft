@@ -64,8 +64,6 @@ class Chronos(Pretrained):
         self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
     ) -> pl.DataFrame:
         """Convert the panel batch to Chronos inputs and return aligned forecasts."""
-        import torch
-
         if self.capabilities.known and (panel.known or panel.observed):
             inputs = []
             for group in groups:
@@ -80,6 +78,7 @@ class Chronos(Pretrained):
                     }
                 )
         else:
+            torch = import_module("torch")
             inputs = [torch.tensor(target_values(group, panel, h)) for group in groups]
         levels = list(getattr(model, "quantiles", None) or qs or [0.5])
         preds, point = model.predict_quantiles(inputs, prediction_length=h, quantile_levels=levels)

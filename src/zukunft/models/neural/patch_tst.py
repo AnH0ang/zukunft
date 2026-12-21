@@ -76,76 +76,77 @@ class PatchTST(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a transformer over overlapping patches of each series."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        from functools import partial
+
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array, lax, random
 
         from .network import Network
 
         c, h, d, _, _ = shape
+        stride = self.stride
+        patch = min(c + stride, self.patch_len)
+        count = (c - patch) // stride + 2
+        width, heads, layers = self.hidden_size, self.n_heads, self.n_layers
+        linear_width, rate = self.linear_hidden_size, self.dropout
 
         class PatchLayer(nn.Module):
-            def __init__(self, m: PatchTST):
-                super().__init__()
-                w = m.hidden_size
-                self.heads = m.n_heads
-                self.maps = nn.ModuleList(nn.Linear(w, w) for _ in range(3))
-                self.factor = nn.Parameter(
-                    torch.tensor((w // self.heads) ** -0.5), requires_grad=False
-                )
-                self.project = nn.Sequential(nn.Linear(w, w), nn.Dropout(m.dropout))
-                self.dropout = nn.Dropout(m.dropout)
-                self.after_attention = nn.BatchNorm1d(w)
-                self.feed_forward = nn.Sequential(
-                    nn.Linear(w, m.linear_hidden_size),
-                    nn.GELU(),
-                    nn.Dropout(m.dropout),
-                    nn.Linear(m.linear_hidden_size, w),
-                )
-                self.after_ff = nn.BatchNorm1d(w)
+            """Add the preceding layer's attention logits before normalizing the scores."""
 
-            def forward(self, x: Tensor, previous: Tensor | None) -> tuple[Tensor, Tensor]:
-                q, k, v = (f(x).unflatten(-1, (self.heads, -1)).transpose(1, 2) for f in self.maps)
-                logits = (q @ k.transpose(-1, -2)) * self.factor
+            @nn.compact
+            def __call__(
+                self, x: Array, previous: Array | None, *, training: bool
+            ) -> tuple[Array, Array]:
+                dim = width // heads
+                q, k, v = (
+                    nn.DenseGeneral((heads, dim), name=name)(x).swapaxes(1, 2)
+                    for name in ("query", "key", "value")
+                )
+                logits = (q @ k.swapaxes(-1, -2)) * (dim**-0.5)
                 if previous is not None:
                     logits = logits + previous
-                attended = (logits.softmax(-1) @ v).transpose(1, 2).reshape_as(x)
-                x = x + self.dropout(self.project(attended))
-                x = self.after_attention(x.transpose(1, 2)).transpose(1, 2)
-                x = x + self.dropout(self.feed_forward(x))
-                return self.after_ff(x.transpose(1, 2)).transpose(1, 2), logits
+                attended = (nn.softmax(logits) @ v).swapaxes(1, 2).reshape(x.shape)
+                drop = nn.Dropout(rate, deterministic=not training)
+                projected = drop(nn.Dense(width)(attended))
+                x = nn.BatchNorm(use_running_average=not training, momentum=0.9)(
+                    x + drop(projected)
+                )
+                hidden = drop(nn.gelu(nn.Dense(linear_width)(x), approximate=False))
+                x = x + drop(nn.Dense(width)(hidden))
+                return nn.BatchNorm(use_running_average=not training, momentum=0.9)(x), logits
 
         class PatchEncoder(Network):
             """Normalize each series, encode overlapping patches and restore the original scale."""
 
-            def __init__(self, m: PatchTST):
-                super().__init__(shape)
-                self.patch = min(c + m.stride, m.patch_len)
-                self.step = m.stride
-                count = (c - self.patch) // self.step + 2
-                w = m.hidden_size
-                self.project = nn.Linear(self.patch, w)
-                self.position = nn.Parameter(torch.empty(count, w).uniform_(-0.02, 0.02))
-                self.dropout = nn.Dropout(m.dropout)
-                self.layers = nn.ModuleList(PatchLayer(m) for _ in range(m.n_layers))
-                self.readout = nn.Linear(w * count, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                b, s, _ = x.shape
                 level = x[..., -1:]
-                scale = (x.var(dim=-1, correction=0, keepdim=True) + 1e-5).sqrt().detach()
-                z = F.pad((x - level) / scale, (0, self.step), mode="replicate")
-                patches = z.unfold(-1, self.patch, self.step)
-                tokens = self.dropout(self.project(patches).flatten(0, 1) + self.position)
+                scale = lax.stop_gradient(jnp.sqrt(x.var(axis=-1, keepdims=True) + 1e-5))
+                z = jnp.pad((x - level) / scale, ((0, 0), (0, 0), (0, stride)), mode="edge")
+                indices = jnp.arange(count)[:, None] * stride + jnp.arange(patch)
+                patches = z.reshape(b * s, -1)[:, indices]
+                initialize = partial(random.uniform, minval=-0.02, maxval=0.02)
+                position = self.param("position", initialize, (count, width))
+                tokens = nn.Dropout(rate)(
+                    nn.Dense(width)(patches) + position, deterministic=not training
+                )
                 scores = None
-                for layer in self.layers:
-                    tokens, scores = layer(tokens, scores)
-                encoded = tokens.transpose(1, 2).flatten(1).unflatten(0, x.shape[:2])
-                y = self.readout(encoded) * scale + level
-                return y.unflatten(-1, (self.h, self.d))
+                for _ in range(layers):
+                    tokens, scores = PatchLayer()(tokens, scores, training=training)
+                encoded = tokens.swapaxes(1, 2).reshape(b, s, -1)
+                y = nn.Dense(h * d)(encoded) * scale + level
+                return y.reshape(b, s, h, d)
 
-        return PatchEncoder(self)
+        return PatchEncoder(shape)
 
 
 def patchtst(trial: Any) -> PatchTST:

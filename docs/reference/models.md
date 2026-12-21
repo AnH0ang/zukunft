@@ -50,7 +50,7 @@ A cloned estimator trains across series or within the groups selected by the mod
 
 ## Neural networks
 
-Install the torch extra. Multivariate networks need aligned series and the same set of keys at prediction time. Point losses require conformal calibration for intervals.
+Install `zukunft[jax]` to train these networks. Multivariate networks need aligned series and the same set of keys at prediction time. Point losses require conformal calibration for intervals.
 
 | Class | Family | Inputs | Intervals |
 | --- | --- | --- | --- |

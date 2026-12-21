@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 
 from attrs import field, frozen
 
@@ -52,47 +52,44 @@ class TimeXer(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build cross-attention between local time patches and series tokens."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
+        from .attention import Encoder, TimeEmbedding
         from .network import Network
 
-        c, h, d, _, _ = shape
+        h, d = shape.horizon, shape.outputs
+        width, heads, layers, rate = self.hidden_size, self.n_heads, self.n_layers, self.dropout
+        patch = min(shape.context, self.patch_len)
 
         class TimeXerNetwork(Network):
-            def __init__(self, m: TimeXer):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.patch = min(c, m.patch_len)
-                self.embed = nn.Linear(self.patch, w)
-                self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
-                layer = nn.TransformerEncoderLayer(
-                    w, m.n_heads, 4 * w, m.dropout, batch_first=True, activation="gelu"
-                )
-                self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
-                self.out = nn.Linear(w, h * d)
-                self.global_token = nn.Parameter(torch.randn(1, 1, w) * 0.02)
-                self.exogenous = nn.Linear(c, w)
-                self.cross = nn.MultiheadAttention(w, m.n_heads, batch_first=True)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                pad = -c % self.patch
-                patches = F.pad(x, (0, pad), mode="replicate").unfold(-1, self.patch, self.patch)
-                tokens = self.embed(patches.flatten(0, 1))
-                tokens = tokens + self.pos[:, : tokens.size(1)]
-                encoded = self.encoder(
-                    torch.cat([tokens, self.global_token.expand(b * s, 1, -1)], 1)
+                padded = jnp.pad(x, ((0, 0), (0, 0), (0, -c % patch)), mode="edge")
+                tokens = TimeEmbedding(width)(padded.reshape(b * s, -1, patch))
+                global_token = self.param(
+                    "global_token", nn.initializers.normal(0.02), (1, 1, width)
                 )
-                query = encoded[:, -1].reshape(b, s, -1)
-                other = self.exogenous(x)
-                out = query + self.cross(query, other, other, need_weights=False)[0]
-                return self.out(out).reshape(b, s, h, d)
+                tokens = jnp.concatenate(
+                    (tokens, jnp.broadcast_to(global_token, (b * s, 1, width))), axis=1
+                )
+                encoded = Encoder(heads, layers, rate)(tokens, training=training)
+                query = encoded[:, -1].reshape(b, s, width)
+                other = nn.Dense(width)(x)
+                cross = nn.MultiHeadDotProductAttention(num_heads=heads)(query, other)
+                out = query + cast(Array, cross)
+                return nn.Dense(h * d)(out).reshape(b, s, h, d)
 
-        return TimeXerNetwork(self)
+        return TimeXerNetwork(shape)
 
 
 def timexer(trial: Any) -> TimeXer:

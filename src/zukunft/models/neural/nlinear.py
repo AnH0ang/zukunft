@@ -46,24 +46,26 @@ class NLinear(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a linear forecast of deviations from the last observation."""
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, _, _ = shape
-
         class NLinearNetwork(Network):
-            def __init__(self, m: NLinear):
-                super().__init__(shape)
-                self.readout = nn.Linear(c, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 base = x[..., -1:]
-                return self.readout(x - base).reshape(*x.shape[:2], h, d) + base.unsqueeze(-1)
+                forecast = nn.Dense(self.h * self.d)(x - base)
+                return forecast.reshape(*x.shape[:2], self.h, self.d) + base[..., None]
 
-        return NLinearNetwork(self)
+        return NLinearNetwork(shape)
 
 
 def nlinear(trial: Any) -> NLinear:

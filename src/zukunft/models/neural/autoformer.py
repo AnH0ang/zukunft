@@ -50,39 +50,40 @@ class Autoformer(Neural):
         """Build an encoder that combines residuals at high-autocorrelation lags."""
         import math
 
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array, lax
 
+        from .mixing import moving_average
         from .network import Network
 
-        c, h, d, _, _ = shape
+        h, d = shape.horizon, shape.outputs
+        kernel = self.kernel_size
 
         class AutoformerNetwork(Network):
-            def __init__(self, m: Autoformer):
-                super().__init__(shape)
-                self.trend = nn.Linear(c, h * d)
-                self.season = nn.Linear(c, h * d)
-                self.k = m.kernel_size
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                k = self.k
-                smooth = F.avg_pool1d(
-                    F.pad(x, ((k - 1) // 2, k // 2), mode="replicate"), k, stride=1
-                )
+                smooth = moving_average(x, kernel)
                 residual = x - smooth
-                spectrum = torch.fft.rfft(residual, dim=-1)
-                corr = torch.fft.irfft(spectrum.conj() * spectrum, n=c, dim=-1)
-                values, indices = corr.topk(max(1, math.ceil(math.log(c + 1))), dim=-1)
-                delays = (torch.arange(c, device=x.device) - indices[..., None]) % c
-                rolled = residual.unsqueeze(-2).expand_as(delays).gather(-1, delays)
-                mixed = (rolled * values.softmax(-1)[..., None]).sum(-2)
-                return (self.trend(smooth) + self.season(mixed)).reshape(b, s, h, d)
+                spectrum = jnp.fft.rfft(residual)
+                corr = jnp.fft.irfft(spectrum.conj() * spectrum, n=c)
+                values, indices = lax.top_k(corr, math.ceil(math.log(c + 1)))
+                delays = (jnp.arange(c) - indices[..., None]) % c
+                rolled = jnp.take_along_axis(residual[..., None, :], delays, axis=-1)
+                mixed = (rolled * nn.softmax(values)[..., None]).sum(axis=-2)
+                trend = nn.Dense(h * d, name="trend")(smooth)
+                season = nn.Dense(h * d, name="season")(mixed)
+                return (trend + season).reshape(b, s, h, d)
 
-        return AutoformerNetwork(self)
+        return AutoformerNetwork(shape)
 
 
 def autoformer(trial: Any) -> Autoformer:

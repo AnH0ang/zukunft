@@ -48,34 +48,37 @@ class FEDformer(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a Fourier filter for the requested number of frequency modes."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array, lax
 
+        from .mixing import moving_average
         from .network import Network
 
-        c, h, d, _, _ = shape
+        h, d = shape.horizon, shape.outputs
+        modes = min(self.modes, shape.context // 2 + 1)
 
         class FEDformerNetwork(Network):
-            def __init__(self, m: FEDformer):
-                super().__init__(shape)
-                self.trend = nn.Linear(c, h * d)
-                self.season = nn.Linear(c, h * d)
-                self.modes = min(m.modes, c // 2 + 1)
-                self.weight = nn.Parameter(torch.randn(self.modes, 2) * 0.1)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
-                residual = x - smooth
-                spectrum = torch.fft.rfft(residual, dim=-1)
-                filtered = spectrum[..., : self.modes] * torch.view_as_complex(self.weight)
-                mixed = torch.fft.irfft(filtered, n=c, dim=-1)
-                return (self.trend(smooth) + self.season(mixed)).reshape(b, s, h, d)
+                smooth = moving_average(x)
+                spectrum = jnp.fft.rfft(x - smooth)
+                weight = self.param("weight", nn.initializers.normal(0.1), (modes, 2))
+                filtered = spectrum[..., :modes] * lax.complex(weight[:, 0], weight[:, 1])
+                mixed = jnp.fft.irfft(filtered, n=c)
+                trend = nn.Dense(h * d, name="trend")(smooth)
+                season = nn.Dense(h * d, name="season")(mixed)
+                return (trend + season).reshape(b, s, h, d)
 
-        return FEDformerNetwork(self)
+        return FEDformerNetwork(shape)
 
 
 def fedformer(trial: Any) -> FEDformer:

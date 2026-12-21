@@ -57,152 +57,128 @@ class TFT(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a fusion transformer for static, known and observed inputs."""
-        import torch
-        from torch import Tensor, nn
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
+        from .recurrent import StackedRNN
 
-        c, h, d, _, roles = shape
+        c, h, d, _, (static, known_count, observed) = shape
+        width, heads, layers, rate = self.hidden_size, self.n_heads, self.n_layers, self.dropout
 
         class Residual(nn.Module):
             """Gated residual network with optional conditioning by the static embedding."""
 
-            def __init__(self, m: TFT, *, variables: int = 0, conditioned: bool = False):
-                super().__init__()
-                w = m.hidden_size
-                size = variables or w
-                n = w * (variables or 1)
-                self.encode = nn.Linear(n, w)
-                self.context = nn.Linear(w, w, bias=False) if conditioned else None
-                self.transform = nn.Sequential(
-                    nn.ELU(),
-                    nn.Linear(w, w),
-                    nn.Dropout(0 if variables else m.dropout),
-                    nn.Sequential(nn.Linear(w, 2 * size), nn.GLU()),
-                )
-                self.skip = nn.Linear(n, size) if variables else nn.Identity()
-                self.norm = nn.Identity() if variables == 1 else nn.LayerNorm(size, eps=1e-3)
+            variable_count: int = 0
 
-            def forward(self, x: Tensor, context: Tensor | None = None) -> Tensor:
-                state = self.encode(x)
-                if self.context is not None and context is not None:
-                    state = state + self.context(context)[:, None]
-                return self.norm(self.transform(state) + self.skip(x))
+            @nn.compact
+            def __call__(self, x: Array, context: Array | None = None, *, training: bool) -> Array:
+                size = self.variable_count or width
+                state = nn.Dense(width)(x)
+                if context is not None:
+                    state = state + nn.Dense(width, use_bias=False)(context)[:, None]
+                state = nn.Dense(width)(nn.elu(state))
+                if not self.variable_count:
+                    state = nn.Dropout(rate)(state, deterministic=not training)
+                skip = nn.Dense(size)(x) if self.variable_count else x
+                out = nn.glu(nn.Dense(2 * size)(state)) + skip
+                return out if self.variable_count == 1 else nn.LayerNorm(epsilon=1e-3)(out)
 
         class Select(nn.Module):
-            def __init__(self, m: TFT, count: int):
-                super().__init__()
-                self.selector = Residual(m, variables=count, conditioned=True)
-                self.features = nn.ModuleList(Residual(m) for _ in range(count))
+            """Learn a weighted combination of variable-specific representations."""
 
-            def forward(self, x: Tensor, context: Tensor | None = None) -> Tensor:
-                scores = self.selector(x.flatten(-2), context).softmax(-1)
-                representations = torch.stack(
-                    [net(x[..., i, :]) for i, net in enumerate(self.features)], -1
+            @nn.compact
+            def __call__(self, x: Array, context: Array | None = None, *, training: bool) -> Array:
+                count = x.shape[-2]
+                flat = x.reshape(*x.shape[:-2], -1)
+                scores = nn.softmax(Residual(count)(flat, context, training=training))
+                values = jnp.stack(
+                    [Residual()(x[..., i, :], training=training) for i in range(count)], axis=-2
                 )
-                return (representations @ scores.unsqueeze(-1)).squeeze(-1)
+                return (values * scores[..., None]).sum(axis=-2)
 
         class TemporalAttention(nn.Module):
-            """Causal attention. Heads share a value projection and average their outputs."""
+            """Apply causal attention with a shared value projection across heads."""
 
-            def __init__(self, m: TFT, length: int):
-                super().__init__()
-                self.width = m.hidden_size
-                self.dim = m.hidden_size // m.n_heads
-                self.maps = nn.Linear(self.width, 2 * self.width + self.dim, bias=False)
-                self.decode = nn.Sequential(
-                    nn.Linear(self.dim, self.width, bias=False), nn.Dropout(m.dropout)
-                )
-                self.register_buffer("future", torch.full((length, length), float("-inf")).triu(1))
-
-            def forward(self, x: Tensor) -> Tensor:
-                query, key, value = self.maps(x).split((self.width, self.width, self.dim), -1)
-                q, k = (v.unflatten(-1, (-1, self.dim)).transpose(1, 2) for v in (query, key))
-                scores = (q @ k.transpose(-1, -2)) * (self.dim**-0.5)
-                weights = (scores + self.future).softmax(-1)
-                return self.decode((weights @ value[:, None]).mean(1))
+            @nn.compact
+            def __call__(self, x: Array, *, training: bool) -> Array:
+                dim = width // heads
+                maps = nn.Dense(2 * width + dim, use_bias=False)(x)
+                query, key, value = jnp.split(maps, (width, 2 * width), axis=-1)
+                q, k = (v.reshape(*v.shape[:-1], heads, dim) for v in (query, key))
+                mask = nn.make_causal_mask(x[..., 0])
+                weights = nn.dot_product_attention_weights(q, k, mask=mask)
+                decoded = nn.Dense(width, use_bias=False)(weights.mean(axis=1) @ value)
+                return nn.Dropout(rate)(decoded, deterministic=not training)
 
         class Embed(nn.Module):
-            def __init__(self, count: int, width: int):
-                super().__init__()
-                self.weights = nn.Parameter(nn.init.xavier_normal_(torch.empty(count, width)))
-                self.bias = nn.Parameter(torch.zeros_like(self.weights))
+            """Give each variable its own affine embedding."""
 
-            def forward(self, x: Tensor) -> Tensor:
-                return x.unsqueeze(-1) * self.weights + self.bias
+            @nn.compact
+            def __call__(self, x: Array) -> Array:
+                size = (x.shape[-1], width)
+                weights = self.param("weights", nn.initializers.xavier_normal(), size)
+                bias = self.param("bias", nn.initializers.zeros, size)
+                return x[..., None] * weights + bias
 
         class Skip(nn.Module):
-            def __init__(self, w: int):
-                super().__init__()
-                self.gate = nn.Sequential(nn.Linear(w, 2 * w), nn.GLU())
-                self.norm = nn.LayerNorm(w, eps=1e-3)
+            """Combine the gated sublayer result with its residual."""
 
-            def forward(self, x: Tensor, residual: Tensor) -> Tensor:
-                return self.norm(self.gate(x) + residual)
+            @nn.compact
+            def __call__(self, x: Array, residual: Array) -> Array:
+                return nn.LayerNorm(epsilon=1e-3)(nn.glu(nn.Dense(2 * width)(x)) + residual)
 
         class TemporalFusion(Network):
             """Encode the observed segment and the known future with separate recurrent states."""
 
             handles_covariates = True
 
-            def __init__(self, m: TFT):
-                super().__init__(shape)
-                self.w, self.layers = m.hidden_size, m.n_layers
-                self.roles = roles
-                static, known, observed = roles
-                w = self.w
-                self.fixed = Embed(static, w) if static else None
-                self.plan = Embed(max(1, known), w)
-                self.history = Embed(observed, w) if observed else None
-                self.target = Embed(1, w)
-                if static:
-                    self.static_select = Select(m, static)
-                    self.condition = nn.ModuleList(Residual(m) for _ in range(2 + 2 * self.layers))
-                self.select_past = Select(m, 1 + max(1, known) + observed)
-                self.encode = nn.LSTM(w, w, self.layers, batch_first=True)
-                self.decode = nn.LSTM(w, w, self.layers, batch_first=True)
-                self.select_future = Select(m, max(1, known))
-                self.combine = Skip(w)
-                self.enrich = Residual(m, conditioned=True)
-                self.attend = TemporalAttention(m, c + h)
-                self.join = Skip(w)
-                self.positionwise = Residual(m)
-                self.output = Skip(w)
-                self.readout = nn.Linear(w, d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                b, s, _ = x.shape
                 y = x.reshape(b * s, c, 1)
-                features = (
-                    cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
+                stat, known, hist = self.split_covariates(x, cov)
+                carry = None
+                selection = enrich = jnp.zeros((b * s, width), dtype=x.dtype)
+                if static:
+                    fixed = Select()(Embed()(stat), training=training)
+                    selection, enrich, *state = [
+                        Residual()(fixed, training=training) for _ in range(2 + 2 * layers)
+                    ]
+                    hidden, cell = state[:layers], state[layers:]
+                    carry = tuple(zip(cell, hidden))
+                if not known_count:
+                    known = jnp.broadcast_to(y[:, -1:], (b * s, c + h, 1))
+                plan = Embed()(known)
+                history = [plan[:, :c], Embed()(y)]
+                if observed:
+                    history.insert(0, Embed()(hist))
+                past = Select()(jnp.concatenate(history, axis=-2), selection, training=training)
+                future = Select()(plan[:, c:], selection, training=training)
+                encoded, memory = StackedRNN(nn.OptimizedLSTMCell, width, layers)(
+                    past, carry, training=training
                 )
-                stat, known, hist = features.split(self.roles, -1)
-                if self.fixed is None:
-                    selection = enrich = y.new_zeros((b * s, self.w))
-                    hidden = cell = y.new_zeros((self.layers, b * s, self.w))
-                else:
-                    fixed = self.static_select(self.fixed(stat[:, c - 1]))
-                    selection, enrich, *state = [project(fixed) for project in self.condition]
-                    hidden, cell = torch.stack(state).chunk(2)
-                if not self.roles[1]:
-                    known = y[:, [-1]].repeat(1, c + self.h, 1)
-                plan = self.plan(known)
-                history = [plan[:, :c], self.target(y)]
-                if self.history is not None:
-                    history.insert(0, self.history(hist[:, :c]))
-                past = self.select_past(torch.cat(history, dim=-2), selection)
-                encoded, memory = self.encode(past, (hidden, cell))
-                future = self.select_future(plan[:, c:], selection)
-                decoded, _ = self.decode(future, memory)
-                local = self.combine(torch.cat((encoded, decoded), 1), torch.cat((past, future), 1))
-                rich = self.enrich(local, enrich)
-                attended = self.join(self.attend(rich)[:, c:], rich[:, c:])
-                out = self.output(self.positionwise(attended), local[:, c:])
-                return self.readout(out).unflatten(0, (b, s))
+                decoded, _ = StackedRNN(nn.OptimizedLSTMCell, width, layers)(
+                    future, memory, training=training
+                )
+                local = Skip()(
+                    jnp.concatenate((encoded, decoded), axis=1),
+                    jnp.concatenate((past, future), axis=1),
+                )
+                rich = Residual()(local, enrich, training=training)
+                attended = Skip()(TemporalAttention()(rich, training=training)[:, c:], rich[:, c:])
+                out = Skip()(Residual()(attended, training=training), local[:, c:])
+                return nn.Dense(d)(out).reshape(b, s, h, d)
 
-        return TemporalFusion(self)
+        return TemporalFusion(shape)
 
 
 def tft(trial: Any) -> TFT:

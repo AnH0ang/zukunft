@@ -48,47 +48,60 @@ class TimesNet(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a convolutional network that folds the history into period grids."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        h, d = shape.horizon, shape.outputs
+        spec = self
 
         class TimesNetNetwork(Network):
-            def __init__(self, m: TimesNet):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.embed = nn.Conv1d(1, w, 1)
-                self.out = nn.Linear(w, h * d)
-                self.top_k = m.top_k
-                self.periodic = nn.Sequential(
-                    nn.Conv2d(w, w, 3, padding=1), nn.GELU(), nn.Conv2d(w, w, 3, padding=1)
-                )
+            @staticmethod
+            def _last_patch(seq: Array, period: Array) -> tuple[Array, Array]:
+                # Only the last cell is read out. The two 3x3 convolutions need its
+                # 5x5 neighborhood, whose shape stays fixed even for data-dependent periods.
+                last = seq.shape[1] - 1
+                width = period[:, None, None]
+                offsets = jnp.arange(-2, 3)
+                row = last // width + offsets[:, None]
+                col = last % width + offsets
+                index = row * width + col
+                inside = (row >= 0) & (row <= last // width) & (col >= 0) & (col < width)
+                data = jnp.take(seq, index, axis=1, mode="clip")
+                return jnp.where((inside & (index <= last))[..., None], data, 0), inside
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
-                seq = self.embed(x.reshape(b * s, 1, c))
-                score = torch.fft.rfft(seq, dim=-1).abs().mean(1)
-                k = min(self.top_k, max(1, c // 2))
-                freq = (
-                    score.mean(0)[1:].topk(k).indices + 1
-                    if c > 1
-                    else torch.tensor([0], device=seq.device)
-                )
-                weights = score.index_select(1, freq).softmax(1)
-                outputs = []
-                for j in freq.tolist():
-                    p = max(1, c // max(1, j))
-                    grid = F.pad(seq, (0, -c % p)).reshape(b * s, seq.size(1), -1, p)
-                    outputs.append(self.periodic(grid).flatten(2)[:, :, c - 1])
-                state = seq[:, :, -1] + (weights.unsqueeze(-1) * torch.stack(outputs, 1)).sum(1)
-                return self.out(state).reshape(b, s, h, d)
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                batch, series, context = x.shape
+                width = spec.hidden_size
+                seq = nn.Conv(width, (1,))(x.reshape(batch * series, context, 1))
+                score = jnp.abs(jnp.fft.rfft(seq, axis=1)).mean(axis=-1)
+                if context == 1:
+                    freq = jnp.zeros(1, dtype=jnp.int32)
+                else:
+                    k = min(spec.top_k, context // 2)
+                    _, indices = jax.lax.top_k(score.mean(axis=0)[1:], k)
+                    freq = indices + 1
+                weights = nn.softmax(score[:, freq], axis=1)
+                period = context // jnp.maximum(freq, 1)
+                grid, inside = self._last_patch(seq, period)
+                hidden = nn.Conv(width, (3, 3), padding="VALID")(grid)
+                hidden = nn.gelu(hidden, approximate=False)
+                hidden = jnp.where(inside[:, 1:-1, 1:-1, None], hidden, 0)
+                last = nn.Conv(width, (3, 3), padding="VALID")(hidden)[:, :, 0, 0]
+                state = seq[:, -1] + (weights[..., None] * last).sum(axis=1)
+                return nn.Dense(self.h * self.d)(state).reshape(batch, series, self.h, self.d)
 
-        return TimesNetNetwork(self)
+        return TimesNetNetwork(shape)
 
 
 def timesnet(trial: Any) -> TimesNet:

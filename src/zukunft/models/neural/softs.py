@@ -49,45 +49,29 @@ class SOFTS(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a network that pools information across series into a shared core."""
-        import torch
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
+        from .mixing import shared_core
         from .network import Network
 
-        c, h, d, _, _ = shape
+        spec = self
 
         class SOFTSNetwork(Network):
-            def __init__(self, m: SOFTS):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.head = nn.Linear(c, h * d)
-                self.local = nn.Linear(c, w)
-                self.to_core = nn.Sequential(
-                    nn.Linear(w, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, m.core_size)
-                )
-                size = w + m.core_size
-                layers: list[nn.Module] = []
-                for _ in range(m.n_layers):
-                    layers.extend((nn.Linear(size, w), nn.GELU(), nn.Dropout(m.dropout)))
-                    size = w
-                self.fuse = nn.Sequential(*layers, nn.Linear(w, h * d))
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                key = self.make_rng("dropout") if training else None
+                state = shared_core(x, spec, spec.core_size, 1.0, key)
+                return nn.Dense(self.h * self.d)(state).reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                state = self.local(x)
-                core = self.to_core(state)
-                p = core.softmax(1)
-                if self.training:
-                    ix = torch.multinomial(p.transpose(1, 2).reshape(-1, p.shape[1]), 1)
-                    pooled = core.gather(1, ix.reshape(x.shape[0], 1, -1))
-                else:
-                    pooled = (core * p).sum(1, keepdim=True)
-                return self.fuse(torch.cat([state, pooled.expand_as(core)], -1)).reshape(
-                    *x.shape[:2], h, d
-                )
-
-        return SOFTSNetwork(self)
+        return SOFTSNetwork(shape)
 
 
 def softs(trial: Any) -> SOFTS:

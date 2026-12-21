@@ -48,34 +48,31 @@ class VanillaTransformer(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a transformer that averages encoded time steps."""
-        import torch
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
+        from .attention import Encoder, TimeEmbedding
         from .network import Network
 
-        c, h, d, _, _ = shape
+        h, d = shape.horizon, shape.outputs
+        width, heads, layers, rate = self.hidden_size, self.n_heads, self.n_layers, self.dropout
 
         class VanillaTransformerNetwork(Network):
-            def __init__(self, m: VanillaTransformer):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.embed = nn.Linear(1, w)
-                self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
-                layer = nn.TransformerEncoderLayer(
-                    w, m.n_heads, 4 * w, m.dropout, batch_first=True, activation="gelu"
-                )
-                self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
-                self.out = nn.Linear(w, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                tokens = self.embed(x.reshape(b * s, c, 1)) + self.pos[:, :c]
-                out = self.encoder(tokens).mean(1)
-                return self.out(out).reshape(b, s, h, d)
+                tokens = TimeEmbedding(width)(x.reshape(b * s, c, 1))
+                out = Encoder(heads, layers, rate)(tokens, training=training).mean(axis=1)
+                return nn.Dense(h * d)(out).reshape(b, s, h, d)
 
-        return VanillaTransformerNetwork(self)
+        return VanillaTransformerNetwork(shape)
 
 
 def vanillatransformer(trial: Any) -> VanillaTransformer:

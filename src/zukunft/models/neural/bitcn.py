@@ -48,42 +48,32 @@ class BiTCN(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build two causal convolution stacks for opposite time directions."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
+        from .tcn import _causal_stack
 
-        h, d = shape.horizon, shape.outputs
+        m = self
 
         class BiTCNNetwork(Network):
-            def __init__(self, m: BiTCN):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.embed = nn.Conv1d(1, w, 1)
-                self.out = nn.Linear(2 * w, h * d)
-                self.stack = nn.ModuleList(
-                    nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
-                )
-                self.backward_stack = nn.ModuleList(
-                    nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                sequence = nn.Conv(m.hidden_size, (1,))(x[..., None])
+                forward = _causal_stack(sequence, m.kernel_size, m.n_layers)
+                backward = _causal_stack(sequence[..., ::-1, :], m.kernel_size, m.n_layers)
+                out = nn.Dense(self.h * self.d)(jnp.concatenate((forward, backward), axis=-1))
+                return out.reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
-                seq = self.embed(x.reshape(b * s, 1, c))
-                states = []
-                for values, stack in ((seq, self.stack), (seq.flip(-1), self.backward_stack)):
-                    for layer in stack:
-                        assert isinstance(layer, nn.Conv1d)
-                        pad = (layer.kernel_size[0] - 1) * layer.dilation[0]
-                        values = values + F.gelu(layer(F.pad(values, (pad, 0))))
-                    states.append(values[:, :, -1])
-                return self.out(torch.cat(states, -1)).reshape(b, s, h, d)
-
-        return BiTCNNetwork(self)
+        return BiTCNNetwork(shape)
 
 
 def bitcn(trial: Any) -> BiTCN:

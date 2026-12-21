@@ -48,74 +48,27 @@ class NBEATSx(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a residual basis expansion for histories with projected covariates."""
-        import numpy as np
-        import torch
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
+        from .nbeats import _basis_expansion
         from .network import Network
 
-        c, h, d, _, _ = shape
-
-        class Block(nn.Module):
-            def __init__(self, m: NBEATSx, kind: str):
-                super().__init__()
-                self.kind = kind
-                if kind == "identity":
-                    n_out = c + h * d
-                else:
-                    grids = []
-                    for length, sign in ((c, -1), (h, 1)):
-                        t = np.arange(length, dtype=np.float64)
-                        if kind == "trend":
-                            grid = (t[None] / length) ** np.arange(3)[:, None]
-                        else:
-                            frequencies = np.r_[0, np.arange(2, h) / 2]
-                            phase = sign * 2 * np.pi * (t[None] / h) * frequencies[:, None]
-                            grid = np.concatenate((np.cos(phase), np.sin(phase)))
-                        grids.append(torch.as_tensor(grid, dtype=torch.float32))
-                    self.backward_grid = nn.Parameter(grids[0], requires_grad=False)
-                    self.forward_grid = nn.Parameter(grids[1], requires_grad=False)
-                    n_out = len(self.backward_grid) * (1 + d)
-
-                width = m.hidden_size
-                layers: list[nn.Module] = [nn.Linear(c, width)]
-                for _ in range(m.n_layers):
-                    layers.extend((nn.Linear(width, width), nn.ReLU(), nn.Dropout(m.dropout)))
-                self.layers = nn.Sequential(*layers, nn.Linear(width, n_out))
-
-            def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
-                theta = self.layers(x)
-                if self.kind == "identity":
-                    return theta[:, :c], theta[:, c:].reshape(-1, h, d)
-                p = len(self.backward_grid)
-                back = torch.einsum("bp,pt->bt", theta[:, :p], self.backward_grid)
-                forecast = torch.einsum(
-                    "bpd,pt->btd", theta[:, p:].reshape(-1, p, d), self.forward_grid
-                )
-                return back, forecast
+        m = self
 
         class NBEATSxNetwork(Network):
-            def __init__(self, m: NBEATSx):
-                super().__init__(shape)
-                bases = ("identity", "trend", "seasonality")
-                self.blocks = nn.ModuleList(Block(m, bases[i % 3]) for i in range(m.n_blocks))
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                return _basis_expansion(m, self.shape, x, mask, training)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, _ = x.shape
-                residual = x.flatten(0, 1).flip(-1)
-                available = (
-                    mask.flatten(0, 1).flip(-1) if mask is not None else torch.ones_like(residual)
-                )
-                total = residual[:, :1, None]
-                for block in self.blocks:
-                    back, forecast = block(residual)
-                    residual = (residual - back) * available
-                    total = total + forecast
-                return total.unflatten(0, (b, s))
-
-        return NBEATSxNetwork(self)
+        return NBEATSxNetwork(shape)
 
 
 def nbeatsx(trial: Any) -> NBEATSx:

@@ -44,39 +44,49 @@ class xLSTM(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build an LSTM with exponential gates and a running normalizer."""
-        import torch
-        from torch import Tensor, nn
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        h, d = shape.horizon, shape.outputs
+        width = self.hidden_size
+
+        class Cell(nn.Module):
+            @nn.compact
+            def __call__(
+                self, carry: tuple[Array, ...], value: Array
+            ) -> tuple[tuple[Array, ...], None]:
+                last, cell, normalizer, scale = carry
+                gates = nn.Dense(4 * width)(jnp.concatenate((value, last), axis=-1))
+                i, f, z, o = jnp.split(gates, 4, axis=-1)
+                new_scale = jnp.maximum(f + scale, i)
+                forget = jnp.exp(f + scale - new_scale)
+                write = jnp.exp(i - new_scale)
+                cell = forget * cell + write * jnp.tanh(z)
+                normalizer = forget * normalizer + write
+                last = nn.sigmoid(o) * cell / jnp.maximum(normalizer, 1e-6)
+                return (last, cell, normalizer, new_scale), None
 
         class xLSTMNetwork(Network):
-            def __init__(self, m: xLSTM):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.out = nn.Linear(w, h * d)
-                self.gates = nn.Linear(w + 1, 4 * w)
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                scan = nn.scan(
+                    Cell, variable_broadcast="params", split_rngs={"params": False}, in_axes=2
+                )
+                zeros = jnp.zeros((*x.shape[:2], width), x.dtype)
+                (last, *_), _ = scan()((zeros,) * 4, x[..., None])
+                out = nn.Dense(self.h * self.d)(last)
+                return out.reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
-                seq = x.reshape(-1, c, 1)
-                last = seq.new_zeros(b * s, self.out.in_features)
-                cell = normalizer = scale = last
-                for value in seq.unbind(1):
-                    i, f, z, o = self.gates(torch.cat([value, last], -1)).chunk(4, -1)
-                    new_scale = torch.maximum(f + scale, i)
-                    forget = (f + scale - new_scale).exp()
-                    write = (i - new_scale).exp()
-                    cell = forget * cell + write * z.tanh()
-                    normalizer = forget * normalizer + write
-                    last = o.sigmoid() * cell / normalizer.clamp_min(1e-6)
-                    scale = new_scale
-                return self.out(last).reshape(b, s, h, d)
-
-        return xLSTMNetwork(self)
+        return xLSTMNetwork(shape)
 
 
 def xlstm(trial: Any) -> xLSTM:

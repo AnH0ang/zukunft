@@ -172,8 +172,10 @@ be importable from their original module paths.
 
 LightGBM boosters use text, XGBoost boosters use UBJ, and fitted
 CatBoost regressors and classifiers use CBM. A fitted zukunft network
-stores its PyTorch state dictionary separately. Loading reconstructs
-the module, loads weights onto the CPU, and selects evaluation mode.
+stores its Flax variables separately in MessagePack format. Loading
+reconstructs the network and restores those variables for inference.
+Older neural fits with PyTorch `.pt` weights require a new fit with
+`zukunft[jax]`.
 A pretrained adapter can still require the original checkpoint.
 Preserve the model dependencies and checkpoint revisions with any
 deployment. A scan of forecast files alone cannot generate a new

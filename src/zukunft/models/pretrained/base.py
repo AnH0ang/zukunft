@@ -6,6 +6,7 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
+from importlib import import_module
 from pathlib import Path
 from typing import Any, ClassVar, Self
 
@@ -87,7 +88,7 @@ class Pretrained(ABC):
     @contextmanager
     def inference_mode(self) -> Generator[None]:
         """Disable gradient tracking and seed PyTorch for inference."""
-        import torch
+        torch = import_module("torch")
 
         with torch.inference_mode(), torch.random.fork_rng(devices=[]):
             torch.manual_seed(self.seed)

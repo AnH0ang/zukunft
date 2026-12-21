@@ -155,13 +155,14 @@ See the [tabular tutorial](../tutorials/tabular.ipynb) for fitting examples.
 
 Each model in `neural/` defines its settings and builds a fresh network
 for each fit. Shared options live in `neural/base.py`. You can construct
-a model without importing PyTorch. Fitting imports `neural/training.py`,
-which samples windows with `neural/windows.py` and runs PyTorch Lightning
-on one device. The Lightning steps live in `neural/module.py`. Each
-network declares its output horizon and whether it consumes covariates
-directly. `neural/distributions.py` converts distribution parameters to
-forecasts and draws. The [neural tutorial](../tutorials/neural.ipynb)
-covers construction and training with the `torch` extra.
+a model without importing JAX. Fitting imports `neural/training.py`,
+which samples windows with `neural/windows.py` and uses JAX to compute
+gradients on one device. The Flax module in `neural/module.py` handles
+scaling, covariates and loss evaluation. Each network declares its output
+horizon and whether it consumes covariates directly.
+`neural/distributions.py` converts distribution parameters to forecasts and
+draws. The [neural tutorial](../tutorials/neural.ipynb) covers construction
+and training with the `jax` extra.
 
 Let `B` denote a batch of windows, `S` the number of jointly modeled
 series, `C` the context length, `H` the fitted horizon, `F` the auxiliary
@@ -197,7 +198,7 @@ linear projection regardless of the requested depth.
 | `scaler`, `loss` | Per-window normalization and the training objective. The [loss](#losses-output-dimensions-and-quantiles) determines the output head. |
 | `learning_rate`, `num_lr_decays`, `max_updates` | Initial Adam step size, number of scheduled halvings and limit on optimizer updates. |
 | `early_stopping`, `refit_full` | A holdout split for validation and whether to retrain on all eligible windows after selecting a stopping point. |
-| `seed`, `device` | Random seed and Lightning accelerator for one device. Use `"auto"` for automatic selection, `"cpu"` for the CPU or `"cuda"` for GPU execution on a CUDA host. |
+| `seed`, `device` | Random seed and training device. Use `"auto"` for JAX's default device, `"cpu"` for the CPU or `"cuda"` for a GPU with CUDA-enabled JAX. |
 
 ### Availability and batching
 
@@ -242,19 +243,20 @@ history and guards against a zero denominator.
 | `"invariant"` | Apply an inverse hyperbolic sine after robust normalization. The inverse clips the argument to `[−12, 12]` before taking the hyperbolic sine. |
 | `"revin"` | Standardize, apply a learned gain and bias for each channel, then undo the affine map on the outputs. |
 
-The optimizer is Adam with the configured `learning_rate` and a limit of
+The optimizer is Optax Adam with the configured `learning_rate` and a limit of
 `max_updates` gradient steps. Positive `num_lr_decays` enables a step
 scheduler that halves the learning rate every
 `max(1, max_updates // num_lr_decays)` updates. The seed controls weight
-initialization and window sampling. Hardware and library kernels can
-still change floating-point results.
+initialization and window sampling. JAX and PyTorch use different random
+number generators, so reusing a seed from an older PyTorch fit will give
+different weights and forecasts. Hardware and library kernels can also
+change floating-point results.
 
 Neural early stopping compares the validation loss after excluding the
 holdout and gap from training windows. It keeps the best weights and
 stops after five validation checks without improvement.
 `refit_full=True` starts a fresh training run over all eligible history
-for the chosen number of updates. Returned networks run in evaluation mode
-on the CPU.
+for the chosen number of updates. Prediction runs on the CPU with dropout disabled.
 
 ### What each architecture computes
 
@@ -279,7 +281,7 @@ read the target alone.
 | `SOFTS`, `SOFTSSharp` | Project series into local representations and a shared core. Training samples across series, inference takes a weighted average. Sharp doubles the logits before pooling. |
 | `TimeMixer` | Average-pool at several temporal resolutions, decompose each into a smooth trend and residual, then sum the scale forecasts. |
 | `TSMixer`, `TSMixerx` | Alternate residual dense layers over time and over series. The x variant includes the auxiliary projections. |
-| `RNN`, `GRU`, `LSTM` | Apply the corresponding PyTorch recurrent encoder and project its final state to all forecast steps. |
+| `RNN`, `GRU`, `LSTM` | Apply the corresponding recurrent encoder and project its final state to all forecast steps. |
 | `DilatedRNN`, `xLSTM` | DilatedRNN runs GRUs on interleaved time positions with increasing stride. xLSTM uses exponentially weighted input and forget gates with a running normalizer. |
 | `DeepAR` | DeepAR aligns the next known values with each recurrent input and predicts a conditional distribution. The default loss is Student's t. |
 | `TCN`, `BiTCN` | Stack residual dilated causal convolutions. BiTCN also runs a second stack on reversed historical inputs. |
@@ -291,7 +293,7 @@ read the target alone.
 | `Autoformer`, `FEDformer` | Decompose into a smoothed trend and residual. Autoformer combines circularly shifted residuals at high-autocorrelation lags. FEDformer learns complex weights on retained Fourier modes. |
 | `StemGNN` | Learn a symmetric graph, project residuals into the graph Laplacian eigenbasis, apply spectral filters and map back to series. |
 | `KAN`, `RMoK` | KAN projects triangular basis values on a grid plus a nonlinear baseline. RMoK learns mixture weights for triangular, Gaussian and sinusoidal basis projections. |
-| `TimeLLM` | Freeze the specified Transformers model. Map patches into its embedding space through a sampled token dictionary and train the alignment and forecast heads. Fitting may download the chosen revision. |
+| `TimeLLM` | Load a frozen GPT-2 checkpoint in safetensors format. Map patches into its embedding space through a sampled token dictionary and train the alignment and forecast heads. Fitting may download the chosen revision. |
 | `HINT` | Use a nested neural architecture, or MLP by default. When `reconciliation` is supplied, multiply decoded outputs by that matrix along the series axis. The matrix must follow the training key order. |
 
 ### Losses, output dimensions and quantiles

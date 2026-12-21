@@ -2,37 +2,32 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
 import numpy as np
 import polars as pl
-import torch
 from attrs import define
-from torch import Tensor
-from torch.utils.data import DataLoader, TensorDataset
 
 from ...panel import Panel, Roles
-from . import Neural
+from .base import Neural
 
 
 @define(eq=False)
 class Windows:
     """Aligned context, covariates, targets and row identifiers for each window."""
 
-    past: Tensor
-    cov: Tensor
-    target: Tensor
+    past: np.ndarray
+    cov: np.ndarray
+    target: np.ndarray
     rows: pl.DataFrame
-    starts: Tensor
+    starts: np.ndarray
 
-    def loader(self, m: Neural, mask: Tensor, *, shuffle: bool) -> DataLoader:
-        """Batch the selected windows with a reproducible shuffle order."""
-        return DataLoader(
-            TensorDataset(self.past[mask], self.cov[mask], self.target[mask]),
-            batch_size=m.batch_size,
-            shuffle=shuffle,
-            generator=torch.Generator().manual_seed(m.seed),
-        )
+    def batches(self, indices: np.ndarray, size: int) -> Iterator[tuple[np.ndarray, ...]]:
+        """Yield selected windows in the supplied order, including the final partial batch."""
+        for start in range(0, len(indices), size):
+            rows = indices[start : start + size]
+            yield self.past[rows], self.cov[rows], self.target[rows]
 
 
 def prepare_frames(m: Neural, p: Panel, h: int, train: bool) -> tuple[pl.DataFrame, list[str]]:
@@ -63,7 +58,7 @@ def input_limits(p: Panel, c: int, h: int, cols: list[str]) -> tuple[int, ...]:
 
 def collect_series(
     frame: pl.DataFrame, p: Panel, cols: list[str], levels: dict[str, list[Any]], h: int
-) -> TensorDataset:
+) -> np.ndarray:
     """Right-align unequal histories and reserve room for partially observed horizons."""
     groups = frame.partition_by(p.keys, maintain_order=True)
     t = max(map(len, groups))
@@ -76,24 +71,27 @@ def collect_series(
         block[:, 1] = valid
         for j, name in enumerate(cols, 2):
             block[:, j] = encode_column(group, name, levels)
-    return TensorDataset(torch.from_numpy(series))
+    return series
 
 
 def draw_windows(
-    series: Tensor, c: int, h: int, count: int, limits: tuple[int, ...]
-) -> tuple[Tensor, ...]:
+    series: np.ndarray,
+    c: int,
+    h: int,
+    count: int,
+    limits: tuple[int, ...],
+    rng: np.random.Generator,
+) -> tuple[np.ndarray, ...]:
     """Sample from valid starts, preserving masks for truncated input and output."""
-    windows = series.unfold(1, c + h, 1)
+    windows = np.lib.stride_tricks.sliding_window_view(series, c + h, axis=1)
     available = windows[:, :, 1]
-    row, start = torch.where((available[:, :, :c].sum(-1) > 0) & (available[:, :, c:].sum(-1) > 0))
-    n = len(row)
-    if n < count:
-        choice = torch.randint(n, (count,), device=series.device)
-    else:
-        choice = torch.randperm(n, device=series.device)[:count]
+    row, start = np.nonzero(available[..., :c].any(-1) & available[..., c:].any(-1))
+    if not len(row):
+        raise ValueError("No available neural windows in the training series batch")
+    choice = rng.choice(len(row), size=count, replace=len(row) < count)
     data = windows[row[choice], start[choice]]
     y, mask = data[:, :1], data[:, 1:2]
-    cov = data[:, None, 2:].transpose(-1, -2)
+    cov = data[:, None, 2:].swapaxes(-1, -2)
     for j, end in enumerate(limits):
         cov[:, :, end:, j] = 0
     return y[..., :c], cov, y[..., c:], mask[..., :c], mask[..., c:]
@@ -146,11 +144,10 @@ def make_windows(
         if any(not aligned.equals(row[p.time]) for *_, row in chunks):
             raise ValueError("Multivariate models require aligned series and training windows")
 
-    def tensor(i: int) -> Tensor:
+    def tensor(i: int) -> np.ndarray:
         values = [a[i] for a in chunks]
-        arr = np.stack(values, 1) if m.multivariate else np.concatenate(values)[:, None]
-        return torch.as_tensor(arr, dtype=torch.float32)
+        return np.stack(values, 1) if m.multivariate else np.concatenate(values)[:, None]
 
     rows = pl.concat([a[-1] for a in chunks])
     starts = (chunks[0][-1] if m.multivariate else rows)["__step"].to_numpy()
-    return Windows(tensor(0), tensor(1), tensor(2), rows.select(ids), torch.tensor(starts))
+    return Windows(tensor(0), tensor(1), tensor(2), rows.select(ids), starts)

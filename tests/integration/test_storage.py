@@ -125,12 +125,12 @@ def test_nested_estimators_and_scopes(tmp_path):
 
 @pytest.mark.parametrize(
     "library,suffix",
-    [("lightgbm", "txt"), ("catboost", "cbm"), ("xgboost", "ubj"), ("torch", "pt")],
+    [("lightgbm", "txt"), ("catboost", "cbm"), ("xgboost", "ubj"), ("flax", "msgpack")],
 )
 def test_native_model_files(tmp_path, library, suffix):
     package = pytest.importorskip(library)
-    if library == "torch":
-        pytest.importorskip("lightning")
+    if library == "flax":
+        pytest.importorskip("optax")
         model = zk.models.MLP(context=4, max_updates=1, batch_size=4, device="cpu")
     else:
         if library == "lightgbm":
@@ -149,3 +149,10 @@ def test_native_model_files(tmp_path, library, suffix):
     f.save(tmp_path)
     assert list((tmp_path / "models" / "forecast").glob(f"*.{suffix}"))
     assert_frame_equal(result, zk.load(tmp_path).predict())
+
+
+def test_old_neural_weight_files_explain_required_refit(tmp_path):
+    from zukunft.forecaster.persistence import load_native
+
+    with pytest.raises(ValueError, match="Refit the neural model"):
+        load_native("torch", tmp_path / "weights.pt", [])

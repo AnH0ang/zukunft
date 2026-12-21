@@ -31,7 +31,7 @@ def version_stamp() -> dict[str, str]:
         "scipy": scipy.__version__,
         "python": platform.python_version(),
     }
-    for library in ("lightgbm", "catboost", "xgboost", "sklearn", "torch", "lightning"):
+    for library in ("lightgbm", "catboost", "xgboost", "sklearn", "jax", "flax", "optax", "torch"):
         if library in sys.modules:
             versions[library] = version("scikit-learn" if library == "sklearn" else library)
     return versions
@@ -93,6 +93,19 @@ def write_snapshot(fitted: Any, path: Path) -> None:
                 (path / relative).parent.mkdir(exist_ok=True, parents=True)
                 obj.save_model(str(path / relative))
                 refs[id(obj)] = ("catboost", relative.as_posix(), type(obj).__name__)
+            elif (
+                type(obj).__module__ == "zukunft.models.neural.training"
+                and type(obj).__name__ == "FittedNetwork"
+                and id(obj.variables) not in refs
+            ):
+                from flax import serialization
+
+                # Register the variable tree before descending into the fitted
+                # object. This also covers networks nested in combinations.
+                relative = self.directory / f"{len(refs)}.msgpack"
+                (path / relative).parent.mkdir(exist_ok=True, parents=True)
+                (path / relative).write_bytes(serialization.to_bytes(obj.variables))
+                refs[id(obj.variables)] = ("flax", relative.as_posix())
             return refs.get(id(obj))
 
     for name, leaves in fitted._leaves.items():
@@ -106,26 +119,6 @@ def write_snapshot(fitted: Any, path: Path) -> None:
                 f"{i}.bin",
             )
             (path / relative).parent.mkdir(exist_ok=True, parents=True)
-            if (
-                type(payload).__module__ == "zukunft.models.neural.training"
-                and type(payload).__name__ == "FittedNetwork"
-            ):
-                import torch
-
-                network = payload.network
-                weights = relative.with_suffix(".pt")
-                torch.save(network.state_dict(), path / weights)
-                channels = len(payload.ids) if network.spec.multivariate else 1
-                refs[id(network)] = (
-                    "torch",
-                    weights.as_posix(),
-                    network.spec,
-                    payload.c,
-                    payload.h,
-                    channels,
-                    network.role_sizes,
-                    network.limits,
-                )
             with (path / relative).open("wb") as file:
                 writer = Writer(file, protocol=5)
                 writer.directory = relative.parent
@@ -151,13 +144,17 @@ def load_native(kind: str, file: Path, config: list[Any]) -> Any:
         import catboost
 
         return getattr(catboost, config[0])().load_model(str(file))
+    if kind == "flax":
+        import jax
+        from flax import serialization
+
+        return jax.device_put(
+            serialization.msgpack_restore(file.read_bytes()), jax.devices("cpu")[0]
+        )
     if kind == "torch":
-        import torch
-
-        from ..models.neural.module import ForecastModule
-
-        weights = torch.load(file, map_location="cpu", weights_only=True)
-        return ForecastModule.from_weights(*config, weights=weights)
+        raise ValueError(
+            "This snapshot uses PyTorch weights. Refit the neural model with zukunft[jax]."
+        )
     raise ValueError(f"Unknown saved model format {kind!r}")
 
 

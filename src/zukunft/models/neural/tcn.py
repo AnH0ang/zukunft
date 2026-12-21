@@ -9,6 +9,8 @@ from attrs import frozen
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from jax import Array
+
     from .network import Network
 
 
@@ -48,35 +50,40 @@ class TCN(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a stack of causal convolutions with increasing dilation."""
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        from flax import linen as nn
 
         from .network import Network
 
-        h, d = shape.horizon, shape.outputs
+        m = self
 
         class TCNNetwork(Network):
-            def __init__(self, m: TCN):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.embed = nn.Conv1d(1, w, 1)
-                self.out = nn.Linear(w, h * d)
-                self.stack = nn.ModuleList(
-                    nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                sequence = nn.Conv(m.hidden_size, (1,))(x[..., None])
+                last = _causal_stack(sequence, m.kernel_size, m.n_layers)
+                out = nn.Dense(self.h * self.d)(last)
+                return out.reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
-                seq = self.embed(x.reshape(b * s, 1, c))
-                for layer in self.stack:
-                    assert isinstance(layer, nn.Conv1d)
-                    pad = (layer.kernel_size[0] - 1) * layer.dilation[0]
-                    seq = seq + F.gelu(layer(F.pad(seq, (pad, 0))))
-                return self.out(seq[:, :, -1]).reshape(b, s, h, d)
+        return TCNNetwork(shape)
 
-        return TCNNetwork(self)
+
+def _causal_stack(sequence: Array, kernel_size: int, layers: int) -> Array:
+    """Encode the last step with residual causal filters of increasing dilation."""
+    from flax import linen as nn
+
+    for i in range(layers):
+        conv = nn.Conv(
+            sequence.shape[-1], (kernel_size,), padding="CAUSAL", kernel_dilation=(2**i,)
+        )
+        sequence = sequence + nn.gelu(conv(sequence), approximate=False)
+    return sequence[..., -1, :]
 
 
 def tcn(trial: Any) -> TCN:

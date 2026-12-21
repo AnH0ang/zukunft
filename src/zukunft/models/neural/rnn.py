@@ -44,30 +44,30 @@ class RNN(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a recurrent encoder with a linear readout of its final state."""
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
+        from .recurrent import StackedRNN
 
-        h, d = shape.horizon, shape.outputs
+        m = self
 
         class RNNNetwork(Network):
-            def __init__(self, m: RNN):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.out = nn.Linear(w, h * d)
-                self.rnn = nn.RNN(
-                    1, w, m.n_layers, batch_first=True, dropout=m.dropout if m.n_layers > 1 else 0.0
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                rnn = StackedRNN(nn.SimpleCell, m.hidden_size, m.n_layers, m.dropout)
+                sequence, _ = rnn(x[..., None], training=training)
+                out = nn.Dense(self.h * self.d)(sequence[..., -1, :])
+                return out.reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                batch, series, context = x.shape
-                sequence = x.reshape(-1, context, 1)
-                last = self.rnn(sequence)[0][:, -1]
-                return self.out(last).reshape(batch, series, h, d)
-
-        return RNNNetwork(self)
+        return RNNNetwork(shape)
 
 
 def rnn(trial: Any) -> RNN:

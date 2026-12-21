@@ -25,7 +25,7 @@ jobs:
 
       - name: Install current reference packages and stable Polars
         run: >-
-          uv sync --group reference --extra gbm --extra torch
+          uv sync --group reference --extra gbm --extra jax
           --upgrade-group reference --upgrade-package polars --prerelease disallow
 
       # Keep the published statistical fits generated with Apple Accelerate.

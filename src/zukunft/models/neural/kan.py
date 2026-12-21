@@ -48,35 +48,32 @@ class KAN(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a spline projection with a nonlinear baseline."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, _, _ = shape
+        spec = self
 
         class KANNetwork(Network):
-            grid: Tensor
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                grid = jnp.linspace(-2, 2, spec.grid_size)
+                distance = jnp.abs(x[..., None] - grid)
+                spline = nn.relu(1 - distance * (spec.grid_size - 1) / 4)
+                base = nn.Dense(self.h * self.d)(nn.silu(x))
+                correction = nn.Dense(self.h * self.d)(spline.reshape(*x.shape[:2], -1))
+                return (base + correction).reshape(*x.shape[:2], self.h, self.d)
 
-            def __init__(self, m: KAN):
-                super().__init__(shape)
-                self.register_buffer("grid", torch.linspace(-2, 2, m.grid_size))
-                self.maps = nn.ModuleList([nn.Linear(c * m.grid_size, h * d)])
-                self.route = nn.Linear(c, len(self.maps))
-                self.base = nn.Linear(c, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                z = x.unsqueeze(-1) - self.grid
-                spline = (1 - z.abs() * (len(self.grid) - 1) / 4).clamp_min(0)
-                output = self.base(F.silu(x))
-                weights = self.route(x).softmax(-1)
-                output = output + weights * self.maps[0](spline.flatten(-2))
-                return output.reshape(*x.shape[:-1], h, d)
-
-        return KANNetwork(self)
+        return KANNetwork(shape)
 
 
 def kan(trial: Any) -> KAN:

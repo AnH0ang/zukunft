@@ -49,33 +49,31 @@ class iTransformer(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a transformer with one token per series."""
-        import torch
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
+        from .attention import Encoder
         from .network import Network
 
-        c, h, d, _, _ = shape
+        h, d = shape.horizon, shape.outputs
+        width, heads, layers, rate = self.hidden_size, self.n_heads, self.n_layers, self.dropout
 
         class iTransformerNetwork(Network):
-            def __init__(self, m: iTransformer):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.embed = nn.Linear(c, w)
-                self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
-                layer = nn.TransformerEncoderLayer(
-                    w, m.n_heads, 4 * w, m.dropout, batch_first=True, activation="gelu"
-                )
-                self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
-                self.out = nn.Linear(w, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, _ = x.shape
-                out = self.encoder(self.embed(x))
-                return self.out(out).reshape(b, s, h, d)
+                tokens = nn.Dense(width)(x)
+                out = Encoder(heads, layers, rate)(tokens, training=training)
+                return nn.Dense(h * d)(out).reshape(b, s, h, d)
 
-        return iTransformerNetwork(self)
+        return iTransformerNetwork(shape)
 
 
 def itransformer(trial: Any) -> iTransformer:

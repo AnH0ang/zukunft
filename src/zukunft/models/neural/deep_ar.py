@@ -53,59 +53,76 @@ class DeepAR(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build the LSTM that predicts one conditional distribution at a time."""
-        import torch
-        from torch import Tensor, nn
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        d, roles = shape.outputs, shape.roles
+        m = self
+        mean_index = 1 if m.loss == "student_t" else 0
+
+        class Step(nn.Module):
+            """Consume an observed value or the previous conditional mean."""
+
+            training: bool
+
+            @nn.compact
+            def __call__(self, carry: tuple, inputs: tuple[Array, ...]) -> tuple[tuple, Array]:
+                memory, previous = carry
+                observed, value, features = inputs
+                level = jnp.where(observed, value, previous)
+                hidden = jnp.concatenate((level, features), axis=-1)
+                states = []
+                for i, state in enumerate(memory):
+                    if i:
+                        hidden = nn.Dropout(m.dropout)(hidden, deterministic=not self.training)
+                    state, hidden = nn.OptimizedLSTMCell(m.hidden_size)(state, hidden)
+                    states.append(state)
+                params = nn.Dense(shape.outputs)(hidden)
+                return (tuple(states), params[:, mean_index : mean_index + 1]), params
 
         class Autoregression(Network):
             """Fit one-step conditionals and carry the LSTM state through the horizon."""
 
             handles_covariates = True
 
-            def __init__(self, m: DeepAR):
-                super().__init__(shape)
-                self.roles = roles
-                self.mean_index = 1 if m.loss == "student_t" else 0
-                self.encoder = nn.LSTM(
-                    1 + sum(roles),
-                    m.hidden_size,
-                    m.n_layers,
-                    dropout=m.dropout if m.n_layers > 1 else 0.0,
-                    batch_first=True,
-                )
-                self.head = nn.Linear(m.hidden_size, d)
-
-            @property
-            def horizon(self) -> int:
+            def horizon(self, training: bool) -> int:
                 """Fit one step at a time and decode the full horizon at inference."""
-                return 1 if self.training else self.h
+                return 1 if training else self.h
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
-                stat, known, hist = data.split(self.roles, -1)
-                stat, hist = stat[:, c - 1], hist[:, :c]
-                steps = self.horizon
-                n = c + steps - 1
-                future = known[:, 1 : n + 1]
-                history = torch.cat((hist[:, 1:], hist.new_zeros((b * s, steps, hist.size(-1)))), 1)
-                features = torch.cat((history, future, stat[:, None].expand(-1, n, -1)), -1)
-                inputs = torch.cat((x.reshape(b * s, c, 1), features[:, :c]), -1)
-                sequence, memory = self.encoder(inputs)
-                forecasts = [self.head(sequence)[:, -1:]]
-                for k in range(c, n):
-                    level = forecasts[-1][..., self.mean_index : self.mean_index + 1]
-                    inputs = torch.cat((level, features[:, k : k + 1]), -1)
-                    sequence, memory = self.encoder(inputs, memory)
-                    forecasts.append(self.head(sequence))
-                return torch.cat(forecasts, 1).unflatten(0, (b, s))
+                stat, known, hist = self.split_covariates(x, cov)
+                steps = self.horizon(training)
+                length = c + steps - 1
+                history = jnp.pad(hist[:, 1:], ((0, 0), (0, steps), (0, 0)))
+                future = known[:, 1 : length + 1]
+                static = jnp.broadcast_to(stat[:, None], (b * s, length, stat.shape[-1]))
+                features = jnp.concatenate((history, future, static), axis=-1)
+                observed = jnp.arange(length)[None, :, None] < c
+                values = jnp.pad(x.reshape(b * s, c, 1), ((0, 0), (0, steps - 1), (0, 0)))
+                zeros = jnp.zeros((b * s, m.hidden_size), x.dtype)
+                carry = (((zeros, zeros),) * m.n_layers, jnp.zeros_like(values[:, 0]))
+                scan = nn.scan(
+                    Step,
+                    variable_broadcast="params",
+                    split_rngs={"params": False, "dropout": True},
+                    in_axes=1,
+                    out_axes=1,
+                )
+                _, params = scan(training)(carry, (observed, values, features))
+                return params[:, c - 1 :].reshape(b, s, steps, self.d)
 
-        return Autoregression(self)
+        return Autoregression(shape)
 
 
 def deepar(trial: Any) -> DeepAR:

@@ -49,37 +49,36 @@ class RMoK(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a mixture of spline, Gaussian and sinusoidal projections."""
-        import torch
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, _, _ = shape
+        spec = self
 
         class RMoKNetwork(Network):
-            grid: Tensor
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                z = x[..., None] - jnp.linspace(-2, 2, spec.grid_size)
+                spline = nn.relu(1 - jnp.abs(z) * (spec.grid_size - 1) / 4)
+                bases = (spline, jnp.exp(-jnp.square(z)), jnp.sin(z))
+                outputs = self.h * self.d
+                result = nn.Dense(outputs)(nn.silu(x))
+                weights = nn.softmax(nn.Dense(len(bases))(x), axis=-1)
+                for i, basis in enumerate(bases):
+                    mapped = nn.Dense(outputs)(basis.reshape(*x.shape[:2], -1))
+                    result = result + weights[..., i : i + 1] * mapped
+                return result.reshape(*x.shape[:2], self.h, self.d)
 
-            def __init__(self, m: RMoK):
-                super().__init__(shape)
-                self.register_buffer("grid", torch.linspace(-2, 2, m.grid_size))
-                self.maps = nn.ModuleList(nn.Linear(c * m.grid_size, h * d) for _ in range(3))
-                self.route = nn.Linear(c, len(self.maps))
-                self.base = nn.Linear(c, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                z = x.unsqueeze(-1) - self.grid
-                spline = (1 - z.abs() * (len(self.grid) - 1) / 4).clamp_min(0)
-                bases = [spline, (-z.square()).exp(), torch.sin(z)]
-                output = self.base(F.silu(x))
-                weights = self.route(x).softmax(-1)
-                for i, layer in enumerate(self.maps):
-                    output = output + weights[..., i : i + 1] * layer(bases[i].flatten(-2))
-                return output.reshape(*x.shape[:-1], h, d)
-
-        return RMoKNetwork(self)
+        return RMoKNetwork(shape)
 
 
 def rmok(trial: Any) -> RMoK:

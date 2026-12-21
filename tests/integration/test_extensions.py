@@ -133,9 +133,9 @@ def test_bag_seed_contract():
             zk.Forecaster({"bag": zk.models.Bag(model, seeds=seeds)}).fit(panel(), 2)
 
 
-def test_neural_draws_and_bag():
-    pytest.importorskip("torch")
-    pytest.importorskip("lightning")
+def test_neural_draws_and_bag(tmp_path):
+    pytest.importorskip("flax")
+    pytest.importorskip("optax")
     model = zk.models.MLP(
         context=5, max_updates=1, device="cpu", loss="normal", hidden_size=8, batch_size=4
     )
@@ -145,6 +145,9 @@ def test_neural_draws_and_bag():
     assert draw["pred"].n_unique() > 1
     bag = zk.Forecaster({"bag": zk.models.Bag(model, seeds=(12, 13))}).fit(panel(), 2)
     assert bag.predict().height == 4
+    bag.save(tmp_path)
+    assert len(list((tmp_path / "models").rglob("*.msgpack"))) == 2
+    assert_frame_equal(bag.predict(), zk.load(tmp_path).predict())
 
 
 def test_hurdle_probability_and_positive_weights():

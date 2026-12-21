@@ -50,42 +50,39 @@ class MLP(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a dense network over the target history and available covariates."""
-        import torch
-        from torch import Tensor, nn
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, _, roles = shape
+        spec = self
 
         class Perceptron(Network):
-            """Use one nonlinear projection of the entire available window."""
-
             handles_covariates = True
 
-            def __init__(self, m: MLP):
-                super().__init__(shape)
-                self.roles = roles
-                stat, known, hist = roles
-                size = c * (1 + hist) + (c + h) * known + stat
-                layers: list[nn.Module] = []
-                for _ in range(m.n_layers):
-                    layers.extend(
-                        (nn.Linear(size, m.hidden_size), nn.ReLU(), nn.Dropout(m.dropout))
-                    )
-                    size = m.hidden_size
-                self.layers = nn.Sequential(*layers, nn.Linear(size, h * d))
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                batch, series, context = x.shape
+                n = batch * series
+                stat, known, hist = self.split_covariates(x, cov)
+                values = jnp.concatenate(
+                    (x.reshape(n, context), hist.reshape(n, -1), known.reshape(n, -1), stat),
+                    axis=-1,
+                )
+                for _ in range(spec.n_layers):
+                    values = nn.relu(nn.Dense(spec.hidden_size)(values))
+                    values = nn.Dropout(spec.dropout)(values, deterministic=not training)
+                return nn.Dense(self.h * self.d)(values).reshape(batch, series, self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                b, s, c = x.shape
-                data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
-                stat, known, hist = data.split(self.roles, -1)
-                stat, hist = stat[:, c - 1], hist[:, :c]
-                values = torch.cat((x.flatten(0, 1), hist.flatten(1), known.flatten(1), stat), -1)
-                return self.layers(values).reshape(*x.shape[:2], self.h, self.d)
-
-        return Perceptron(self)
+        return Perceptron(shape)
 
 
 def mlp(trial: Any) -> MLP:

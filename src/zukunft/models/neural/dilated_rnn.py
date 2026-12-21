@@ -48,46 +48,37 @@ class DilatedRNN(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a GRU stack with increasing gaps between observations."""
-        from torch import Tensor, nn
-        from torch.nn import functional as F
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        h, d = shape.horizon, shape.outputs
+        m = self
 
         class DilatedRNNNetwork(Network):
-            def __init__(self, m: DilatedRNN):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.out = nn.Linear(w, h * d)
-                self.dilation = m.dilation
-                self.cells = nn.ModuleList(
-                    nn.GRU(1 if i == 0 else w, w, batch_first=True) for i in range(m.n_layers)
-                )
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                seq = x.reshape(-1, c, 1)
-                for j, rnn in enumerate(self.cells):
-                    k = self.dilation**j
-                    padded = F.pad(seq, (0, 0, 0, (-c) % k))
-                    inputs = (
-                        padded.reshape(b * s, -1, k, seq.size(-1))
-                        .transpose(1, 2)
-                        .reshape(b * s * k, -1, seq.size(-1))
-                    )
-                    state = rnn(inputs)[0]
-                    seq = (
-                        state.reshape(b * s, k, -1, state.size(-1))
-                        .transpose(1, 2)
-                        .reshape(b * s, -1, state.size(-1))[:, :c]
-                    )
-                last = seq[:, -1]
-                return self.out(last).reshape(b, s, h, d)
+                sequence = x[..., None]
+                for i in range(m.n_layers):
+                    # Process each phase of the dilation as a separate sequence.
+                    k = m.dilation**i
+                    padded = jnp.pad(sequence, ((0, 0), (0, 0), (0, -c % k), (0, 0)))
+                    phases = padded.reshape(b, s, -1, k, sequence.shape[-1]).swapaxes(2, 3)
+                    _, states = nn.RNN(nn.GRUCell(m.hidden_size), return_carry=True)(phases)
+                    sequence = states.swapaxes(2, 3).reshape(b, s, -1, m.hidden_size)[:, :, :c]
+                out = nn.Dense(self.h * self.d)(sequence[..., -1, :])
+                return out.reshape(b, s, self.h, self.d)
 
-        return DilatedRNNNetwork(self)
+        return DilatedRNNNetwork(shape)
 
 
 def dilatedrnn(trial: Any) -> DilatedRNN:

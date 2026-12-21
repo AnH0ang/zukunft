@@ -4,104 +4,120 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+import jax.numpy as jnp
 import numpy as np
-import torch
-from torch import Tensor
-from torch.distributions import (
-    Categorical,
-    Distribution,
-    MixtureSameFamily,
-    NegativeBinomial,
-    Normal,
-    Poisson,
-    StudentT,
-)
-from torch.nn import functional as F
+from jax import Array, nn, random
+from jax.scipy import special, stats
+
+_MIXTURES = {"gmm": "normal", "pmm": "poisson", "nbmm": "negative_binomial"}
 
 
-def positive(x: Tensor) -> Tensor:
+def positive(x: Array) -> Array:
     """Map unconstrained outputs to strictly positive values with softplus."""
-    return F.softplus(x) + 1e-5
+    return nn.softplus(x) + 1e-5
 
 
-def parameters(loss: str, out: Tensor, center: Tensor, scale: Tensor) -> Tensor:
+def parameters(loss: str, out: Array, center: Array, scale: Array) -> Array:
     """Map unconstrained outputs into distribution parameters in the original units."""
     if loss == "normal":
-        mean, std = out.unbind(-1)
-        return torch.stack((mean * scale + center, (F.softplus(std) + 0.2) * scale), -1)
+        mean, std = jnp.moveaxis(out, -1, 0)
+        return jnp.stack((mean * scale + center, (nn.softplus(std) + 0.2) * scale), -1)
     if loss == "student_t":
-        df, mean, std = out.unbind(-1)
-        return torch.stack(
-            (mean * scale + center, (F.softplus(std) + 0.1) * scale, 3 + F.softplus(df)), -1
+        df, mean, std = jnp.moveaxis(out, -1, 0)
+        return jnp.stack(
+            (mean * scale + center, (nn.softplus(std) + 0.1) * scale, 3 + nn.softplus(df)), -1
         )
-    shift = center.unsqueeze(-1)
-    unit = scale.unsqueeze(-1)
+    shift = center[..., None]
+    unit = scale[..., None]
     if loss in ("tweedie", "poisson", "negative_binomial"):
-        return torch.cat([positive(out[..., :1] * unit + shift), positive(out[..., 1:])], dim=-1)
+        return jnp.concatenate([positive(out[..., :1] * unit + shift), positive(out[..., 1:])], -1)
 
     means = out[..., 3:6] * unit + shift
     widths = positive(out[..., 6:])
     if loss == "gmm":
-        return torch.cat([out[..., :3], means, widths * unit], dim=-1)
-    return torch.cat([out[..., :3], positive(means), widths], dim=-1)
+        return jnp.concatenate([out[..., :3], means, widths * unit], -1)
+    return jnp.concatenate([out[..., :3], positive(means), widths], -1)
 
 
-def distribution(loss: str, x: Tensor) -> Distribution:
-    """Construct the PyTorch likelihood for one set of predicted parameters."""
+def log_prob(loss: str, x: Array, y: Array) -> Array:
+    """Evaluate the log likelihood, marginalizing mixture membership in log space."""
+    if loss in _MIXTURES:
+        components = x[..., 3:].reshape(*x.shape[:-1], -1, 3).swapaxes(-1, -2)
+        scores = log_prob(_MIXTURES[loss], components, y[..., None])
+        return special.logsumexp(nn.log_softmax(x[..., :3]) + scores, axis=-1)
+    mean = x[..., 0]
     if loss == "normal":
-        return Normal(x[..., 0], x[..., 1])
+        return stats.norm.logpdf(y, mean, x[..., 1])
     if loss == "student_t":
-        return StudentT(x[..., 2], x[..., 0], x[..., 1])
+        return stats.t.logpdf(y, x[..., 2], mean, x[..., 1])
     if loss == "poisson":
-        return Poisson(x[..., 0])
-    if loss == "negative_binomial":
-        return NegativeBinomial(x[..., 1], logits=x[..., 0].log() - x[..., 1].log())
-    weights = Categorical(logits=x[..., :3])
-    if loss == "gmm":
-        components = Normal(x[..., 3:6], x[..., 6:])
-    elif loss == "pmm":
-        components = Poisson(x[..., 3:6])
-    else:
-        components = NegativeBinomial(x[..., 6:], logits=x[..., 3:6].log() - x[..., 6:].log())
-    return MixtureSameFamily(weights, components)
+        return stats.poisson.logpmf(y, mean)
+    # Negative binomial parameterized by mean and dispersion. Working with
+    # logits keeps both tails finite when the success probability rounds to 1.
+    dispersion = x[..., 1]
+    logits = jnp.log(mean) - jnp.log(dispersion)
+    return (
+        special.gammaln(y + dispersion)
+        - special.gammaln(dispersion)
+        - special.gammaln(y + 1)
+        + dispersion * nn.log_sigmoid(-logits)
+        + y * nn.log_sigmoid(logits)
+    )
 
 
-def forecast(loss: str, output: Tensor, qs: Sequence[float], draw: bool) -> Tensor:
-    """Return one sample or the distribution mean followed by requested quantiles."""
+def sample(loss: str, x: Array, key: Array, count: int) -> Array:
+    """Sample independent draws along a leading axis."""
+    shape = (count, *x.shape[:-1])
+    if loss in _MIXTURES:
+        key, choices = random.split(key)
+        index = random.categorical(choices, x[..., :3], shape=shape)
+        components = x[..., 3:].reshape(*x.shape[:-1], -1, 3)
+        x = jnp.take_along_axis(components[None], index[..., None, None], axis=-1)[..., 0]
+        loss = _MIXTURES[loss]
+    mean = x[..., 0]
+    if loss == "normal":
+        return mean + x[..., 1] * random.normal(key, shape)
+    if loss == "student_t":
+        return mean + x[..., 1] * random.t(key, x[..., 2], shape)
     if loss == "tweedie":
         # Compound Poisson with unit dispersion and variance power 1.5.
-        mean = output[..., 0]
-        if not draw and not qs:
-            return mean.unsqueeze(-1)
-        n = Poisson(2 * mean.sqrt()).sample((1 if draw else 1024,))
-        draws = torch.where(
-            n > 0, torch.distributions.Gamma(n.clamp_min(1), 2 / mean.sqrt()).sample(), 0
-        )
-        if draw:
-            return draws[0].unsqueeze(-1)
-        q = torch.quantile(draws, output.new_tensor(qs), dim=0)
-        return torch.cat([mean.unsqueeze(-1), q.movedim(0, -1)], dim=-1)
+        key, counts = random.split(key)
+        root = jnp.sqrt(mean)
+        n = random.poisson(counts, 2 * root, shape)
+        return jnp.where(n > 0, random.gamma(key, jnp.maximum(n, 1)) * root / 2, 0)
+    if loss == "negative_binomial":
+        key, rates = random.split(key)
+        mean = random.gamma(rates, x[..., 1], shape) * mean / x[..., 1]
+    return random.poisson(key, mean, shape).astype(x.dtype)
 
-    law = distribution(loss, output)
+
+def forecast(loss: str, output: Array, qs: Sequence[float], key: Array, draw: bool) -> Array:
+    """Return one sample or the distribution mean followed by requested quantiles."""
     if draw:
-        return law.sample((1,))[0].unsqueeze(-1)
-    point = law.mean.unsqueeze(-1)
+        return sample(loss, output, key, 1)[0, ..., None]
+    if loss in _MIXTURES:
+        point = jnp.sum(nn.softmax(output[..., :3]) * output[..., 3:6], -1, keepdims=True)
+    else:
+        point = output[..., :1]
     if not qs:
         return point
     if loss == "normal":
-        q = law.icdf(output.new_tensor(qs)[:, None, None, None])
+        quantiles = point + output[..., 1:2] * special.ndtri(jnp.asarray(qs))
     elif loss in ("student_t", "poisson", "negative_binomial"):
-        from scipy import stats
+        from scipy import stats as scipy_stats
 
-        pars = output.detach().cpu().numpy()
-        p = np.asarray(qs)[:, None, None, None]
+        pars = np.asarray(output)
+        p = np.asarray(qs)
+        mean = pars[..., :1]
         if loss == "student_t":
-            quant = stats.t.ppf(p, pars[..., 2], loc=pars[..., 0], scale=pars[..., 1])
+            quant = scipy_stats.t.ppf(p, pars[..., 2:3], loc=mean, scale=pars[..., 1:2])
         elif loss == "poisson":
-            quant = stats.poisson.ppf(p, pars[..., 0])
+            quant = scipy_stats.poisson.ppf(p, mean)
         else:
-            quant = stats.nbinom.ppf(p, pars[..., 1], pars[..., 1] / (pars[..., 0] + pars[..., 1]))
-        q = torch.as_tensor(quant, device=output.device, dtype=output.dtype)
+            dispersion = pars[..., 1:2]
+            quant = scipy_stats.nbinom.ppf(p, dispersion, dispersion / (mean + dispersion))
+        quantiles = jnp.asarray(quant, dtype=output.dtype)
     else:
-        q = torch.quantile(law.sample((1024,)), output.new_tensor(qs), dim=0)
-    return torch.cat([point, q.movedim(0, -1)], dim=-1)
+        draws = sample(loss, output, key, 1024)
+        quantiles = jnp.moveaxis(jnp.quantile(draws, jnp.asarray(qs), axis=0), 0, -1)
+    return jnp.concatenate([point, quantiles], axis=-1)

@@ -67,66 +67,64 @@ class TiDE(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a residual encoder with a temporal decoder shared across steps."""
-        import torch
-        from torch import Tensor, nn
+        import jax.numpy as jnp
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, _, roles = shape
+        m = self
+        w = m.hidden_size
 
         class DenseResidual(nn.Module):
-            def __init__(self, n: int, w: int, d: int, m: TiDE):
-                super().__init__()
-                self.main = nn.Sequential(
-                    nn.Linear(n, w), nn.ReLU(), nn.Linear(w, d), nn.Dropout(m.dropout)
-                )
-                self.skip = nn.Linear(n, d)
-                self.norm = nn.LayerNorm(d) if m.layernorm else nn.Identity()
+            width: int
+            outputs: int
 
-            def forward(self, x: Tensor) -> Tensor:
-                return self.norm(self.main(x) + self.skip(x))
+            @nn.compact
+            def __call__(self, x: Array, training: bool) -> Array:
+                hidden = nn.relu(nn.Dense(self.width)(x))
+                main = nn.Dropout(m.dropout)(
+                    nn.Dense(self.outputs)(hidden), deterministic=not training
+                )
+                out = main + nn.Dense(self.outputs)(x)
+                if m.layernorm:
+                    out = nn.LayerNorm(epsilon=1e-5, use_fast_variance=False)(out)
+                return out
 
         class DenseTemporal(Network):
             """Compress whole windows, then decode one representation per horizon step."""
 
             handles_covariates = True
 
-            def __init__(self, m: TiDE):
-                super().__init__(shape)
-                self.roles = roles
-                stat, known, hist = roles
-                w = m.hidden_size
-                past = m.temporal_width if hist else 0
-                future = m.temporal_width if known else 0
-                self.hist = DenseResidual(hist, w, past, m) if hist else nn.Identity()
-                self.plan = DenseResidual(known, w, future, m) if known else nn.Identity()
-                size = c * (1 + past) + (c + h) * future + stat
-                encoder = [DenseResidual(size if i == 0 else w, w, w, m) for i in range(m.n_layers)]
-                decoder = [DenseResidual(w, w, w, m) for _ in range(m.decoder_layers - 1)]
-                self.layers = nn.Sequential(
-                    *encoder, *decoder, DenseResidual(w, w, h * m.decoder_size, m)
-                )
-                self.time_head = DenseResidual(
-                    m.decoder_size + future, m.temporal_decoder_size, d, m
-                )
-                self.skip = nn.Linear(c, h * d)
-
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
                 b, s, c = x.shape
-                data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
-                stat, known, hist = data.split(self.roles, -1)
-                stat, hist = stat[:, c - 1], hist[:, :c]
-                values = x.flatten(0, 1)
-                baseline = self.skip(values).unflatten(-1, (self.h, self.d))
-                plan = self.plan(known)
-                inputs = torch.cat((values, self.hist(hist).flatten(1), plan.flatten(1), stat), -1)
-                latent = self.layers(inputs).unflatten(-1, (self.h, -1))
-                residual = self.time_head(torch.cat((latent, plan[:, -self.h :]), -1))
-                return (baseline + residual).unflatten(0, x.shape[:2])
+                stat, plan, hist = self.split_covariates(x, cov)
+                values = x.reshape(b * s, c)
+                baseline = nn.Dense(self.h * self.d)(values).reshape(b * s, self.h, self.d)
+                if hist.shape[-1]:
+                    hist = DenseResidual(w, m.temporal_width)(hist, training)
+                if plan.shape[-1]:
+                    plan = DenseResidual(w, m.temporal_width)(plan, training)
+                latent = jnp.concatenate(
+                    (values, hist.reshape(b * s, -1), plan.reshape(b * s, -1), stat), axis=-1
+                )
+                for _ in range(m.n_layers + m.decoder_layers - 1):
+                    latent = DenseResidual(w, w)(latent, training)
+                latent = DenseResidual(w, self.h * m.decoder_size)(latent, training)
+                steps = latent.reshape(b * s, self.h, m.decoder_size)
+                inputs = jnp.concatenate((steps, plan[:, -self.h :]), axis=-1)
+                residual = DenseResidual(m.temporal_decoder_size, self.d)(inputs, training)
+                return (baseline + residual).reshape(b, s, self.h, self.d)
 
-        return DenseTemporal(self)
+        return DenseTemporal(shape)
 
 
 def tide(trial: Any) -> TiDE:

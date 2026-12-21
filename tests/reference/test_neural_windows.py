@@ -1,4 +1,4 @@
-"""NeuralForecast parity for independent initialization and sampled training windows."""
+"""NeuralForecast parity at fixed weights and sampled training windows."""
 
 from pathlib import Path
 
@@ -7,29 +7,27 @@ import polars as pl
 import pytest
 
 import zukunft as zk
-from tools.reference.neural_fixture import fixture_stem
 from zukunft.models import neural
 
-torch = pytest.importorskip("torch")
-pytest.importorskip("lightning")
+jax = pytest.importorskip("jax")
+jnp = pytest.importorskip("jax.numpy")
+serialization = pytest.importorskip("flax.serialization")
+pytest.importorskip("optax")
 
-CASES = {
-    row["name"]: row
-    for row in pl.read_parquet(
-        Path(__file__).parent / "data" / f"{fixture_stem()}.parquet"
-    ).to_dicts()
-}
+DATA = Path(__file__).parent / "data"
+CASES = {row["name"]: row for row in pl.read_parquet(DATA / "neural_windows.parquet").to_dicts()}
+# Seed 23 weights of the original CPU networks, converted to Flax kernel
+# layouts. Different backends do not initialize the same weights from a seed.
+WEIGHTS = serialization.msgpack_restore((DATA / "neural_weights.msgpack").read_bytes())
 
 
-@pytest.fixture(params=CASES)
-def pair(request):
-    name = request.param
+def reference_model(name):
     kw = (
         dict(n_layers=2, n_heads=4, linear_hidden_size=32, patch_len=4, stride=2)
         if name == "PatchTST"
         else {}
     )
-    model = getattr(neural, name)(
+    return getattr(neural, name)(
         context=12,
         hidden_size=16,
         max_updates=5,
@@ -39,31 +37,77 @@ def pair(request):
         device="cpu",
         **kw,
     )
-    return model, CASES[name]
+
+
+@pytest.fixture(params=CASES)
+def pair(request):
+    return reference_model(request.param), CASES[request.param]
 
 
 def test_fixed_forward(pair):
     from zukunft.models.neural.base import NetworkShape
 
     spec, expected = pair
-    with torch.random.fork_rng(devices=[]), torch.no_grad():
-        torch.manual_seed(spec.seed)
-        recurrent = isinstance(spec, neural.DeepAR)
-        network = spec.build_network(
-            NetworkShape(12, 4, 3 if recurrent else 1, 1, (0, 0, 0))
-        ).eval()
-        assert (
-            sum(p.numel() for p in network.parameters() if p.requires_grad) == expected["n_params"]
-        )
-        x = torch.tensor(expected["past"])[:, None]
-        mask = torch.tensor(expected["mask"])[:, None]
-        raw = network(x, mask)
+    recurrent = isinstance(spec, neural.DeepAR)
+    network = spec.build_network(NetworkShape(12, 4, 3 if recurrent else 1, 1, (0, 0, 0)))
+    x = jnp.asarray(expected["past"])[:, None]
+    mask = jnp.asarray(expected["mask"])[:, None]
+    shapes = jax.eval_shape(network.init, jax.random.key(spec.seed), x, mask)
+    # Flax adds the input and recurrent LSTM biases into one vector per gate.
+    merged = 2 * 4 * spec.hidden_size if isinstance(spec, (neural.DeepAR, neural.TFT)) else 0
+    assert sum(p.size for p in jax.tree.leaves(shapes["params"])) == expected["n_params"] - merged
+    raw = network.apply(WEIGHTS[expected["name"]], x, mask)
     values = raw[:, 0, 0] if recurrent else raw[:, 0, :, 0]
     np.testing.assert_allclose(values, expected["raw"], atol=1e-6, rtol=1e-6)
 
 
-def test_sampled_training(pair):
+def reference_batches(spec, expected):
+    """Select the recorded windows from the eligible starts, independent of RNG order."""
+    from zukunft.models.neural.windows import collect_series, draw_windows, prepare_frames
+
+    p = zk.Panel(
+        pl.DataFrame(expected["train"]), keys="unique_id", time="ds", target="y", freq="1i"
+    )
+    frame, cols = prepare_frames(spec, p, 4, True)
+    series = collect_series(frame, p, cols, {}, 4)
+    h = 1 if isinstance(spec, neural.DeepAR) else 4
+    # Each series ends at the cutoff and has at least 12 observations. All
+    # starts with a nonempty history and a nonempty horizon are eligible.
+    lengths = series[:, :, 1].sum(axis=1).astype(int)
+    count = np.minimum(lengths - 1, lengths.max() - 12).sum()
+    batch = draw_windows(series, 12, h, count, (), np.random.default_rng(spec.seed))
+    lookup = {tuple(past): i for i, past in enumerate(batch[0][:, 0])}
+    for values in expected["values"]:
+        rows = [lookup[tuple(past)] for past in values]
+        yield tuple(jnp.asarray(column[rows]) for column in batch)
+
+
+def test_sampled_windows(pair):
+    from zukunft.models.neural.losses import location_scale, normalize
+
     spec, expected = pair
+    for i, (x, _, _, mask, _) in enumerate(reference_batches(spec, expected)):
+        np.testing.assert_array_equal(x[:, 0], expected["values"][i])
+        np.testing.assert_array_equal(mask[:, 0], expected["availability"][i])
+        center, scale = location_scale(x, spec.scaler, mask)
+        windows = normalize(x, center, scale, spec.scaler)
+        np.testing.assert_allclose(windows[:, 0], expected["windows"][i], atol=5e-6, rtol=1e-6)
+
+
+@pytest.mark.parametrize("name", ["MLP", "NBEATS", "NHITS"])
+def test_sampled_training(name, monkeypatch):
+    """Replay the upstream optimizer steps for architectures without random dropout."""
+    from zukunft.models.neural import training
+
+    expected = CASES[name]
+    spec = reference_model(name)
+    batches = list(reference_batches(spec, expected))
+    monkeypatch.setattr(training, "training_batches", lambda *args: iter(batches))
+    monkeypatch.setattr(
+        training.ForecastModule,
+        "init",
+        lambda *args: {"params": {"net": WEIGHTS[name]["params"]}},
+    )
     df = pl.DataFrame(expected["train"])
     future = df.group_by("unique_id").agg(pl.col("ds").max() + pl.int_ranges(1, 5)).explode("ds")
     p = zk.Panel(
@@ -76,50 +120,3 @@ def test_sampled_training(pair):
     fitted = spec.fit(p, 4)
     pred = fitted.predict(p, 4).sort("unique_id", "ds")
     np.testing.assert_allclose(pred["pred"], expected["forecast"], atol=1e-5, rtol=1e-5)
-
-
-def test_sampled_windows(pair):
-    from zukunft.models.neural.module import ForecastModule
-    from zukunft.models.neural.windows import collect_series, prepare_frames
-
-    spec, expected = pair
-    p = zk.Panel(
-        pl.DataFrame(expected["train"]), keys="unique_id", time="ds", target="y", freq="1i"
-    )
-    frame, cols = prepare_frames(spec, p, 4, True)
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(spec.seed)
-        module = ForecastModule(spec, 12, 4, 1, 0, ())
-        draws = []
-
-        def capture(_, args):
-            draws.append((args[0][:, 0].tolist(), args[3][:, 0].tolist()))
-
-        module.register_forward_pre_hook(capture)
-        windows = []
-        module.net.register_forward_pre_hook(
-            lambda _, x: windows.append(x[0].detach()[:, 0].tolist())
-        )
-        loader = torch.utils.data.DataLoader(
-            collect_series(frame, p, cols, {}, 4), batch_size=spec.series_batch_size, shuffle=True
-        )
-        module.on_fit_start()
-        settings = module.configure_optimizers()
-        optimizer = settings["optimizer"] if isinstance(settings, dict) else settings
-        losses = []
-        while len(losses) < spec.max_updates:
-            for i, batch in enumerate(loader):
-                optimizer.zero_grad()
-                loss = module.training_step(batch, i)
-                losses.append(loss.item())
-                loss.backward()
-                optimizer.step()
-                if isinstance(settings, dict):
-                    settings["lr_scheduler"]["scheduler"].step()
-                if len(losses) == spec.max_updates:
-                    break
-    values, masks = zip(*draws)
-    np.testing.assert_array_equal(values, expected["values"])
-    np.testing.assert_array_equal(masks, expected["availability"])
-    np.testing.assert_allclose(windows, expected["windows"], atol=0, rtol=1e-6)
-    np.testing.assert_allclose(losses, expected["losses"], atol=0, rtol=1e-6)

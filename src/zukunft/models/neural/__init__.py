@@ -1,4 +1,4 @@
-"""Neural forecast specifications. PyTorch is imported only during fitting."""
+"""Neural forecast specifications. JAX is imported only during fitting."""
 
 from .autoformer import Autoformer
 from .base import _DIST as _DIST

@@ -44,31 +44,33 @@ class DeepNPTS(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a network that learns a weighted average of past values for each step."""
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, _, _ = shape
+        m = self
 
         class DeepNPTSNetwork(Network):
-            def __init__(self, m: DeepNPTS):
-                super().__init__(shape)
-                size = c
-                layers: list[nn.Module] = []
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                b, s, c = x.shape
+                values = x
                 for _ in range(m.n_layers):
-                    layers.extend(
-                        (nn.Linear(size, m.hidden_size), nn.GELU(), nn.Dropout(m.dropout))
-                    )
-                    size = m.hidden_size
-                self.readout = nn.Sequential(*layers, nn.Linear(size, c * h * d))
+                    values = nn.gelu(nn.Dense(m.hidden_size)(values), approximate=False)
+                    values = nn.Dropout(m.dropout)(values, deterministic=not training)
+                logits = nn.Dense(c * self.h * self.d)(values)
+                weights = nn.softmax(logits.reshape(b, s, self.h, self.d, c), axis=-1)
+                return (weights * x[:, :, None, None, :]).sum(axis=-1)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                weights = self.readout(x).view(*x.shape[:2], h, d, c).softmax(-1)
-                return (weights * x[:, :, None, None, :]).sum(-1)
-
-        return DeepNPTSNetwork(self)
+        return DeepNPTSNetwork(shape)
 
 
 def deepnpts(trial: Any) -> DeepNPTS:

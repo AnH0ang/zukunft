@@ -46,30 +46,32 @@ class MLPMultivariate(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build one dense network over the joint history of all series."""
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
         from .network import Network
 
-        c, h, d, s, _ = shape
+        spec = self
 
         class MLPMultivariateNetwork(Network):
-            def __init__(self, m: MLPMultivariate):
-                super().__init__(shape)
-                size = s * c
-                layers: list[nn.Module] = []
-                for _ in range(m.n_layers):
-                    layers.extend(
-                        (nn.Linear(size, m.hidden_size), nn.GELU(), nn.Dropout(m.dropout))
-                    )
-                    size = m.hidden_size
-                self.readout = nn.Sequential(*layers, nn.Linear(size, s * h * d))
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                batch, series, _ = x.shape
+                values = x.reshape(batch, -1)
+                for _ in range(spec.n_layers):
+                    values = nn.gelu(nn.Dense(spec.hidden_size)(values), approximate=False)
+                    values = nn.Dropout(spec.dropout)(values, deterministic=not training)
+                out = nn.Dense(series * self.h * self.d)(values)
+                return out.reshape(batch, series, self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                return self.readout(x.flatten(1)).reshape(*x.shape[:2], h, d)
-
-        return MLPMultivariateNetwork(self)
+        return MLPMultivariateNetwork(shape)
 
 
 def mlpmultivariate(trial: Any) -> MLPMultivariate:

@@ -46,39 +46,28 @@ class TSMixerx(Neural):
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a time and series mixer for histories with projected covariates."""
-        from torch import Tensor, nn
+        from flax import linen as nn
+        from jax import Array
 
+        from .mixing import mix_axes
         from .network import Network
 
-        c, h, d, s, _ = shape
+        spec = self
 
         class TSMixerxNetwork(Network):
-            def __init__(self, m: TSMixerx):
-                super().__init__(shape)
-                w = m.hidden_size
-                self.head = nn.Linear(c, h * d)
-                self.temporal = nn.ModuleList(
-                    nn.Sequential(
-                        nn.Linear(c, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, c)
-                    )
-                    for _ in range(m.n_layers)
-                )
-                self.channels = nn.ModuleList(
-                    nn.Sequential(
-                        nn.Linear(s, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, s)
-                    )
-                    for _ in range(m.n_layers)
-                )
+            @nn.compact
+            def __call__(
+                self,
+                x: Array,
+                mask: Array | None = None,
+                cov: Array | None = None,
+                *,
+                training: bool = False,
+            ) -> Array:
+                state = mix_axes(x, spec, training)
+                return nn.Dense(self.h * self.d)(state).reshape(*x.shape[:2], self.h, self.d)
 
-            def forward(
-                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
-            ) -> Tensor:
-                for time, chan in zip(self.temporal, self.channels, strict=True):
-                    x = x + time(x)
-                    x = x + chan(x.transpose(1, 2)).transpose(1, 2)
-                return self.head(x).reshape(*x.shape[:2], h, d)
-
-        return TSMixerxNetwork(self)
+        return TSMixerxNetwork(shape)
 
 
 def tsmixerx(trial: Any) -> TSMixerx:

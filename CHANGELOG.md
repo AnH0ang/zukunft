@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Migrated all 36 local neural models to JAX, Flax and Optax. Install
+  `zukunft[jax]` for training and refit any models saved with PyTorch.
+  New snapshots store Flax variables in MessagePack format.
+- TimeLLM now loads GPT-2 checkpoints from `config.json` and
+  `model.safetensors`. The fitted model includes the frozen weights.
+
 ## 0.1.0
 
 - Requires Python 3.13 or newer. The native extension uses the CPython 3.13

@@ -20,7 +20,7 @@
     },
     "build_command": "CARGO_TARGET_DIR={env_dir}/target maturin build --release --locked --out {build_cache_dir}",
     "install_command": [
-        "UV_PROJECT_ENVIRONMENT={env_dir} uv sync --frozen --inexact --no-dev --no-install-project --group reference --extra gbm --extra torch",
+        "UV_PROJECT_ENVIRONMENT={env_dir} uv sync --frozen --inexact --no-dev --no-install-project --group reference --extra gbm --extra jax",
         "uv pip install --python {env_dir} --no-deps {wheel_file}"
     ],
     "env_dir": ".asv/env",
