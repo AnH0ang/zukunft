@@ -1,0 +1,22 @@
+[package]
+name = "zukunft-plugin"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "_kernels"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+zukunft-core = { path = "../zukunft-core" }
+polars = { version = "0.55", default-features = false, features = ["dtype-struct"] }
+pyo3 = { version = "0.29", features = ["abi3-py313", "extension-module"] }
+pyo3-polars = { version = "0.28", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+pyo3-build-config = "0.29"
