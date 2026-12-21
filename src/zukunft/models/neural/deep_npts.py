@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -43,9 +42,27 @@ class DeepNPTS(Neural):
     """
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.dense import _Dense
+        from torch import Tensor, nn
 
-        return _Dense(self, shape, mode="weighted")
+        c, h, d, _, _ = shape
+
+        class DeepNPTSNetwork(nn.Module):
+            def __init__(self, m: DeepNPTS):
+                super().__init__()
+                size = c
+                layers: list[nn.Module] = []
+                for _ in range(m.n_layers):
+                    layers.extend(
+                        (nn.Linear(size, m.hidden_size), nn.GELU(), nn.Dropout(m.dropout))
+                    )
+                    size = m.hidden_size
+                self.readout = nn.Sequential(*layers, nn.Linear(size, c * h * d))
+
+            def forward(self, x: Tensor) -> Tensor:
+                weights = self.readout(x).view(*x.shape[:2], h, d, c).softmax(-1)
+                return (weights * x[:, :, None, None, :]).sum(-1)
+
+        return DeepNPTSNetwork(self)
 
 
 def deepnpts(trial: Any) -> DeepNPTS:
@@ -70,4 +87,9 @@ def deepnpts(trial: Any) -> DeepNPTS:
     ...     model = deepnpts(trial)
     ...     assert type(model).__name__ == "DeepNPTS"
     """
-    return DeepNPTS(**_settings(trial))
+    return DeepNPTS(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

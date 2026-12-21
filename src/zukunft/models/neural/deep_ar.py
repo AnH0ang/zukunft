@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -52,7 +51,49 @@ class DeepAR(Neural):
     _sample_windows = True
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.sequence import Autoregression
+        import torch
+        from torch import Tensor, nn
+
+        class Autoregression(nn.Module):
+            """Fit one-step conditionals and carry the LSTM state through the horizon."""
+
+            encodes_covariates = True
+            one_step = True
+
+            def __init__(self, m: DeepAR, h: int, d: int, roles: tuple[int, int, int]):
+                super().__init__()
+                self.h, self.roles = h, roles
+                self.mean_index = 1 if m.loss == "student_t" else 0
+                self.encoder = nn.LSTM(
+                    1 + sum(roles),
+                    m.hidden_size,
+                    m.n_layers,
+                    dropout=m.dropout if m.n_layers > 1 else 0.0,
+                    batch_first=True,
+                )
+                self.head = nn.Linear(m.hidden_size, d)
+
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
+                b, s, c = x.shape
+                data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
+                stat, known, hist = data.split(self.roles, -1)
+                stat, hist = stat[:, c - 1], hist[:, :c]
+                steps = 1 if self.training else self.h
+                n = c + steps - 1
+                future = known[:, 1 : n + 1]
+                history = torch.cat((hist[:, 1:], hist.new_zeros((b * s, steps, hist.size(-1)))), 1)
+                features = torch.cat((history, future, stat[:, None].expand(-1, n, -1)), -1)
+                inputs = torch.cat((x.reshape(b * s, c, 1), features[:, :c]), -1)
+                sequence, memory = self.encoder(inputs)
+                forecasts = [self.head(sequence)[:, -1:]]
+                for k in range(c, n):
+                    level = forecasts[-1][..., self.mean_index : self.mean_index + 1]
+                    inputs = torch.cat((level, features[:, k : k + 1]), -1)
+                    sequence, memory = self.encoder(inputs, memory)
+                    forecasts.append(self.head(sequence))
+                return torch.cat(forecasts, 1).unflatten(0, (b, s))
 
         return Autoregression(self, shape.horizon, shape.outputs, shape.roles)
 
@@ -79,4 +120,9 @@ def deepar(trial: Any) -> DeepAR:
     ...     model = deepar(trial)
     ...     assert type(model).__name__ == "DeepAR"
     """
-    return DeepAR(**_settings(trial))
+    return DeepAR(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

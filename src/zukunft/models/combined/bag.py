@@ -8,7 +8,7 @@ from typing import Any
 import polars as pl
 
 from ...panel import Panel
-from ._base import _fit_inner, _Nested
+from ._base import _Nested
 
 
 @dataclass(frozen=True)
@@ -46,18 +46,22 @@ class Bag(_Nested):
 
         return inputs(self.model, panel)
 
-    def _replica(self, seed: int) -> Any:
-        if hasattr(self.model, "seed"):
-            return self.model.replace(seed=seed)
-        if hasattr(self.model, "_seeded"):
-            return self.model._seeded(seed)
-        raise ValueError("Bag needs a model with seed or random_state")
-
     def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
+        from ...forecaster import Forecaster
+
         seeds = range(self.seeds) if isinstance(self.seeds, int) else self.seeds
         if not seeds:
             raise ValueError("Bag requires at least one seed")
-        return tuple(_fit_inner(self._replica(seed), panel, h, q) for seed in seeds)
+        fits = []
+        for seed in seeds:
+            if hasattr(self.model, "seed"):
+                replica = self.model.replace(seed=seed)
+            elif hasattr(self.model, "_seeded"):
+                replica = self.model._seeded(seed)
+            else:
+                raise ValueError("Bag needs a model with seed or random_state")
+            fits.append(Forecaster({"inner": replica}).fit(panel, h, q))
+        return tuple(fits)
 
     def _reduce(self, values: pl.Expr) -> pl.Expr:
         return values.mean()

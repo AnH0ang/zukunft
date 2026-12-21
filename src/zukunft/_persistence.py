@@ -154,14 +154,7 @@ def _native(kind: str, file: Path, config: list[Any]) -> Any:
         from .models.neural._training import _Module
 
         weights = torch.load(file, map_location="cpu", weights_only=True)
-        with torch.random.fork_rng(devices=[]):
-            spec, context, horizon, series, roles, limits = config
-            network = _Module(
-                spec, context, horizon, series, sum(roles), tuple(weights["levels"].tolist()), roles
-            )
-            network.limits = limits
-        network.load_state_dict(weights)
-        return network.eval()
+        return _Module.from_weights(*config, weights=weights)
     raise ValueError(f"Unknown saved model format {kind!r}")
 
 

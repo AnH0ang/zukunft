@@ -30,12 +30,6 @@ class _Named(Spec, ABC):
     def _aggregate(self, frame: pl.DataFrame, state: Any, name: str) -> pl.DataFrame: ...
 
 
-def _fit_inner(model: Any, panel: Panel, h: int, q: tuple) -> Any:
-    from ...forecaster import Forecaster
-
-    return Forecaster({"inner": model}).fit(panel, h, q)
-
-
 class _Nested(Spec, ABC):
     """Fit independent child forecasters and combine their values on the same grid."""
 

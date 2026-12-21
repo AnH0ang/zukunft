@@ -10,7 +10,7 @@ import polars as pl
 
 from ...panel import Panel
 from ..tabular import Direct
-from ._base import _fit_inner, _Nested
+from ._base import _Nested
 
 
 @dataclass(frozen=True)
@@ -51,10 +51,14 @@ class Hurdle(_Nested):
         return Direct(self.regressor, features=self.features).inputs(panel)
 
     def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
+        from ...forecaster import Forecaster
+
         features = self.features or [pl.col(panel.time).cast(pl.Float64).alias("_time")]
+        probability = Direct(_Probability(self.classifier), features=features)
+        size = Direct(_Positive(self.regressor), features=features)
         return (
-            _fit_inner(Direct(_Probability(self.classifier), features=features), panel, h, q),
-            _fit_inner(Direct(_Positive(self.regressor), features=features), panel, h, q),
+            Forecaster({"inner": probability}).fit(panel, h, q),
+            Forecaster({"inner": size}).fit(panel, h, q),
         )
 
     def _reduce(self, values: pl.Expr) -> pl.Expr:

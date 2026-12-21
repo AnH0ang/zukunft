@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -49,7 +48,36 @@ class MLP(Neural):
     _sample_windows = True
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.sequence import Perceptron
+        import torch
+        from torch import Tensor, nn
+
+        class Perceptron(nn.Module):
+            """Use one nonlinear projection of the entire available window."""
+
+            encodes_covariates = True
+
+            def __init__(self, m: MLP, c: int, h: int, d: int, roles: tuple[int, int, int]):
+                super().__init__()
+                self.h, self.d, self.roles = h, d, roles
+                stat, known, hist = roles
+                size = c * (1 + hist) + (c + h) * known + stat
+                layers: list[nn.Module] = []
+                for _ in range(m.n_layers):
+                    layers.extend(
+                        (nn.Linear(size, m.hidden_size), nn.ReLU(), nn.Dropout(m.dropout))
+                    )
+                    size = m.hidden_size
+                self.layers = nn.Sequential(*layers, nn.Linear(size, h * d))
+
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
+                b, s, c = x.shape
+                data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
+                stat, known, hist = data.split(self.roles, -1)
+                stat, hist = stat[:, c - 1], hist[:, :c]
+                values = torch.cat((x.flatten(0, 1), hist.flatten(1), known.flatten(1), stat), -1)
+                return self.layers(values).reshape(*x.shape[:2], self.h, self.d)
 
         return Perceptron(self, shape.context, shape.horizon, shape.outputs, shape.roles)
 
@@ -76,4 +104,9 @@ def mlp(trial: Any) -> MLP:
     ...     model = mlp(trial)
     ...     assert type(model).__name__ == "MLP"
     """
-    return MLP(**_settings(trial))
+    return MLP(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

@@ -6,6 +6,14 @@ import pytest
 import zukunft as zk
 
 
+def test_calculators_are_importable_from_public_topic_modules():
+    for name in zk.ts.__all__:
+        calculator = getattr(zk.ts, name)
+        topic = calculator.__module__.removeprefix("zukunft.ts.")
+        assert not topic.startswith("_")
+        assert getattr(getattr(zk.ts, topic), name) is calculator
+
+
 def test_reducers():
     x = pl.DataFrame({"y": [1, 2, 3, 2, 1]})
     values = x.select(

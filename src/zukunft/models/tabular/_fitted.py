@@ -11,7 +11,7 @@ import polars as pl
 
 from ...panel import Panel
 from ._estimators import Encoder, predict_estimator
-from ._frames import _clean, _groups, _id
+from ._frames import _clean, _groups
 
 if TYPE_CHECKING:
     from ._base import Tabular
@@ -59,7 +59,9 @@ class _Fitted:
         if self.history is None:
             clamp = min(self.plan)
             rows = self.spec._frame(self.training, self.names, clamp, self.h).collect()
-            self.history = self._run(rows, _id(self.training), clamp, ()).drop("unseen")
+            self.history = self._run(
+                rows, [*self.training.keys, self.training.time], clamp, ()
+            ).drop("unseen")
         return self.history.clone()
 
     def importance(self) -> pl.DataFrame:
@@ -96,12 +98,12 @@ class _Fitted:
         return rows[0] if len(rows) == 1 else pl.concat(rows)
 
     def _columns(self, panel: Panel) -> list[str]:
-        return list(dict.fromkeys([*_id(panel), *self.names, *(self.spec.by or ())]))
+        return list(dict.fromkeys([*panel.keys, panel.time, *self.names, *(self.spec.by or ())]))
 
     def _finish(self, panel: Panel, parts: list[pl.DataFrame]) -> pl.DataFrame:
         result = pl.concat(parts)
         self.unseen = result.group_by(panel.keys).agg(pl.col("unseen").sum())
-        return result.drop("unseen").sort(_id(panel))
+        return result.drop("unseen").sort([*panel.keys, panel.time])
 
     def predict(
         self,

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,30 @@ class FEDformer(Neural):
     modes: int = 8
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.spectral import _Spectral
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _Spectral(self, shape, modes=self.modes)
+        c, h, d, _, _ = shape
+
+        class FEDformerNetwork(nn.Module):
+            def __init__(self, m: FEDformer):
+                super().__init__()
+                self.trend = nn.Linear(c, h * d)
+                self.season = nn.Linear(c, h * d)
+                self.modes = min(m.modes, c // 2 + 1)
+                self.weight = nn.Parameter(torch.randn(self.modes, 2) * 0.1)
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
+                residual = x - smooth
+                spectrum = torch.fft.rfft(residual, dim=-1)
+                filtered = spectrum[..., : self.modes] * torch.view_as_complex(self.weight)
+                mixed = torch.fft.irfft(filtered, n=c, dim=-1)
+                return (self.trend(smooth) + self.season(mixed)).reshape(b, s, h, d)
+
+        return FEDformerNetwork(self)
 
 
 def fedformer(trial: Any) -> FEDformer:
@@ -74,4 +94,9 @@ def fedformer(trial: Any) -> FEDformer:
     ...     model = fedformer(trial)
     ...     assert type(model).__name__ == "FEDformer"
     """
-    return FEDformer(**_settings(trial))
+    return FEDformer(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

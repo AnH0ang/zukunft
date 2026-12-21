@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 from .mlp import MLP
 
 if TYPE_CHECKING:
@@ -81,4 +80,9 @@ def hint(trial: Any) -> HINT:
     ...     model = hint(trial)
     ...     assert type(model).__name__ == "HINT"
     """
-    return HINT(**_settings(trial))
+    return HINT(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

@@ -8,7 +8,7 @@ from typing import Any
 import polars as pl
 
 from ...panel import Panel
-from ._base import _fit_inner, _Nested
+from ._base import _Nested
 
 
 @dataclass(frozen=True)
@@ -62,8 +62,11 @@ class Residual(_Nested):
         return tuple(dict.fromkeys((*inputs(self.base, panel), *inputs(self.model, panel))))
 
     def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
-        base = _fit_inner(self.base, panel, h, q)
-        return base, _fit_inner(self.model, self._residual_panel(panel, base), h, q)
+        from ...forecaster import Forecaster
+
+        base = Forecaster({"inner": self.base}).fit(panel, h, q)
+        residuals = self._residual_panel(panel, base)
+        return base, Forecaster({"inner": self.model}).fit(residuals, h, q)
 
     def _panels(self, panel: Panel, fits: tuple) -> tuple[Panel, Panel]:
         return panel, self._residual_panel(panel, fits[0])

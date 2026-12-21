@@ -14,7 +14,7 @@ from ...panel import Panel
 from ._base import Tabular
 from ._estimators import quantile_params
 from ._fitted import _Fitted
-from ._frames import _id, _positive, _training_grid
+from ._frames import _positive, _training_grid
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -143,7 +143,7 @@ class Direct(Tabular):
     ) -> pl.DataFrame:
         if panel is fitted.training and h == fitted.h and fitted.future_rows:
             parts = [
-                fitted._run(frame, _id(panel), clamp, quantiles)
+                fitted._run(frame, [*panel.keys, panel.time], clamp, quantiles)
                 for clamp, frame in fitted.future_rows.items()
             ]
             return fitted._finish(panel, parts)

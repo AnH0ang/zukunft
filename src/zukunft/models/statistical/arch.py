@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ._base import Statistical, _positive_integer
+from ._base import Statistical
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,8 @@ class ARCH(Statistical):
     def __post_init__(self) -> None:
         """Check the ARCH order."""
         super().__post_init__()
-        _positive_integer("p", self.p)
+        if type(self.p) is not int or self.p < 1:
+            raise ValueError("p requires a positive integer")
 
     def _settings(self) -> dict[str, Any]:
         args = super()._settings()

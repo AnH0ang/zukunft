@@ -43,13 +43,13 @@ def pair(request):
 
 
 def test_fixed_forward(pair):
-    from zukunft.models.neural._networks import architecture
+    from zukunft.models.neural._base import _Shape
 
     spec, expected = pair
     with torch.random.fork_rng(devices=[]), torch.no_grad():
         torch.manual_seed(spec.seed)
         recurrent = isinstance(spec, neural.DeepAR)
-        network = architecture(spec, 12, 4, 3 if recurrent else 1, 1).eval()
+        network = spec._build(_Shape(12, 4, 3 if recurrent else 1, 1, (0, 0, 0))).eval()
         assert (
             sum(p.numel() for p in network.parameters() if p.requires_grad) == expected["n_params"]
         )
