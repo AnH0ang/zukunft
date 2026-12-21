@@ -95,9 +95,9 @@ def write_snapshot(fitted: Any, path: Path) -> None:
                 refs[id(obj)] = ("catboost", relative.as_posix(), type(obj).__name__)
             return refs.get(id(obj))
 
-    for name, leaves in fitted._leaves.items():
-        for i, leaf in enumerate(leaves):
-            payload = leaf.data
+    for name, fits in fitted._fits.items():
+        for i, fit in enumerate(fits):
+            payload = fit.data
             if id(payload) in refs:
                 continue
             relative = Path(

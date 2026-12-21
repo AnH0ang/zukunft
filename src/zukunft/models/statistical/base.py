@@ -18,7 +18,7 @@ from ...base.frames import quantiles as normalize_quantiles
 from ...panel import Length, Panel, steps
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import Leaf
+    from ...forecaster.engine import FittedModel
     from ...forecaster.paths import PathSampler
 
 Lengths = Length | tuple[Length, ...]
@@ -283,18 +283,20 @@ class Statistical:
         except pl.exceptions.PolarsError as e:
             raise ValueError(f"{type(self).__name__} predict failed. {e}") from e
 
-    def sample_paths(self, sampler: PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+    def sample_paths(
+        self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
+    ) -> pl.DataFrame:
         """Generate forecast trajectories from the fitted states and sampled errors."""
         from ...transforms import apply_transforms, invert_transforms
 
-        innovations = sampler.innovations(leaf, base)
+        innovations = sampler.innovations(fit, base)
         p, h = sampler.panel, sampler.h
         ids = [*p.keys, p.time]
-        panel = restrict(p, leaf.keys)
-        scaled = leaf.panel
-        state = leaf.data
+        panel = restrict(p, fit.keys)
+        scaled = fit.panel
+        state = fit.data
         if sampler.update:
-            scaled = apply_transforms(self.transforms, panel, leaf.states)
+            scaled = apply_transforms(self.transforms, panel, fit.states)
             training = history(scaled, self.inputs(scaled))
             state = self.update_frame(state, training, p.keys, p.time, p.target)
         if self.transforms:
@@ -313,7 +315,7 @@ class Statistical:
             .with_columns((pl.col("pred") + pl.col("error")).alias("pred"))
             .drop("error")
         )
-        return invert_transforms(self.transforms, paths, leaf.states, panel)
+        return invert_transforms(self.transforms, paths, fit.states, panel)
 
     def propagate(
         self, state: pl.DataFrame, innovations: pl.DataFrame, keys: Sequence[str], time: str, h: int

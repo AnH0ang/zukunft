@@ -11,7 +11,7 @@ from attrs import Attribute, field, frozen
 from .base import Statistical
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import Leaf
+    from ...forecaster.engine import FittedModel
     from ...forecaster.paths import PathSampler
 
 
@@ -48,7 +48,9 @@ class Constant(Statistical):
         if value is not None and not isfinite(value):
             raise ValueError("Constant requires a finite value or None")
 
-    def sample_paths(self, sampler: PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+    def sample_paths(
+        self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
+    ) -> pl.DataFrame:
         """Repeat the constant forecast for each requested sample."""
         samples = pl.int_range(sampler.n, dtype=pl.UInt32, eager=True).alias("sample")
         return base.join(samples.to_frame(), how="cross")

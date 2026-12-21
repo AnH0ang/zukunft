@@ -20,7 +20,7 @@ from .fitted import EstimatorSet, FittedTabular
 from .frames import partition_groups, positive_steps, validate_finite
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import Leaf
+    from ...forecaster.engine import FittedModel
     from ...forecaster.paths import PathSampler
 
 
@@ -295,7 +295,9 @@ class Tabular:
             raise ValueError("No requested Direct steps inside this horizon")
         return fitted.combine_predictions(panel, parts)
 
-    def sample_paths(self, sampler: PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+    def sample_paths(
+        self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
+    ) -> pl.DataFrame:
         """Cache complete out-of-sample errors for each horizon and model."""
         from ... import uncertainty
         from ...evaluation import backtest
