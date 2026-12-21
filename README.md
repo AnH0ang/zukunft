@@ -37,8 +37,8 @@ The core requires Python 3.13+, Polars 2.2+, NumPy 2.1+ and SciPy 1.14.1+. A sou
 compiles the Rust expression plugin with maturin. Enable individual extras
 with `uv sync --extra gbm --extra tune` or install a built wheel with pip.
 Available extras include `gbm`, `torch`, `tune`, `plots` and `holidays`.
-For [pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies/#checkpoint-and-hosted-models),
-use `chronos` or `timesfm` for local inference and `timegpt` for hosted forecasts.
+For [pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies/#pretrained-models),
+install the `chronos` or `timesfm` extra.
 
 The `torch` extra supplies 36 networks trained locally with PyTorch and Lightning.
 
@@ -54,5 +54,5 @@ a lazy scan. Shared models, recursive updates, and joint or hierarchical
 calculations can still require the complete panel or forecast in memory.
 
 Load fitted directories only from trusted sources. Their specifications and
-Python estimator payloads use pickle. TimeGPT sends input series to Nixtla.
-Other checkpoint adapters can download weights before local inference.
+Python estimator payloads use pickle. Pretrained models can download
+weights before running inference locally.

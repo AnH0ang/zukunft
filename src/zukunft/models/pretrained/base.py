@@ -38,8 +38,6 @@ class Pretrained(Spec, ABC):
     transforms: Sequence[Any] = field(default=(), kw_only=True)
     seed: int = field(default=0, kw_only=True)
 
-    _roles: ClassVar[Capabilities] = _TARGET_ONLY
-    _uses_torch: ClassVar[bool] = True
     _compiled_horizon: ClassVar[bool] = False
 
     def __post_init__(self) -> None:
@@ -52,9 +50,9 @@ class Pretrained(Spec, ABC):
         object.__setattr__(self, "checkpoint", str(self.checkpoint))
 
     @property
+    @abstractmethod
     def capabilities(self) -> Capabilities:
         """Return supported roles and native quantiles."""
-        return self._roles
 
     @property
     def revision_options(self) -> dict[str, str]:
@@ -81,10 +79,7 @@ class Pretrained(Spec, ABC):
 
     @contextmanager
     def inference_mode(self) -> Generator[None]:
-        """Disable gradient tracking for backends that use PyTorch."""
-        if not self._uses_torch:
-            yield
-            return
+        """Disable gradient tracking and seed PyTorch for inference."""
         import torch
 
         with torch.inference_mode(), torch.random.fork_rng(devices=[]):
@@ -135,7 +130,7 @@ class FittedPretrained:
     h: int
 
     def __getstate__(self) -> dict[str, Any]:
-        """Exclude credentials and runtime clients from saved specifications."""
+        """Omit the loaded model so prediction reloads it from the checkpoint."""
         return {**vars(self), "model": None}
 
     def predict(
