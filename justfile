@@ -1,26 +1,57 @@
+set dotenv-load
+set positional-arguments
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
-export PATH := justfile_directory() + "/.venv/bin:" + env_var("PATH")
+
+export PATH := justfile_directory() + "/.venv/bin:" + env("PATH")
 export PYTHONPATH := justfile_directory() + "/src"
 
 examples := "--doctest-modules src/zukunft --codeblocks docs/technical"
 
+# List available recipes
+[private]
 default:
-    @just --list
+    @just --list --unsorted
 
-setup:
-    uv sync --locked
+# --- deps ---------------------------------------------------------------
 
+# Install all locked dependencies, including every extra and dependency group
+[group('deps')]
+setup: (install "--all-extras" "--all-groups")
+
+# Install locked dependencies with uv options, e.g. just install --extra gbm
+[group('deps')]
+install *args:
+    uv sync --locked "$@"
+
+# Update both lockfiles and sync the Python environment
+[group('deps')]
+upgrade:
+    cargo update
+    uv sync --upgrade
+
+# --- build --------------------------------------------------------------
+
+# Rebuild the Rust extension in the development environment
+[group('build')]
 build:
     maturin develop --locked
 
+# Build a release wheel and source distribution
+[group('build')]
 wheel:
     maturin build --release --locked --sdist
 
+# --- lint ---------------------------------------------------------------
+
+# Apply Ruff fixes and format Python and Rust
+[group('lint')]
 format:
     ruff check --fix
     ruff format
     cargo fmt --all
 
+# Check formatting, lint rules, types, imports and package metadata
+[group('lint')]
 lint:
     ruff check
     ruff format --check
@@ -30,31 +61,70 @@ lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
-_rust-test:
-    cargo test --workspace --locked
-
-test: _rust-test
-    python -m pytest -q
-
+# Run all lint checks and tests
+[group('lint')]
 check: lint test
 
-coverage:
-    python -m pytest --cov=zukunft --cov-report=term-missing
+# --- test ---------------------------------------------------------------
 
-docs: && _site
-    python -m pytest -q {{examples}}
+# Run the Rust and Python test suites
+[group('test')]
+test: test-rust test-python
 
-_site:
-    zensical build --clean --strict
-    asv publish
+# Run Rust workspace tests with optional cargo test arguments
+[group('test')]
+test-rust *args:
+    cargo test --workspace --locked "$@"
 
-bench:
-    asv run --quick --dry-run
+# Run Python tests with optional pytest arguments
+[group('test')]
+test-python *args:
+    python -m pytest -q "$@"
 
+# Show uncovered Python lines
+[group('test')]
+coverage *args:
+    python -m pytest --cov=zukunft --cov-report=term-missing "$@"
+
+# Check Rust coverage across unit tests and Python plugin calls
+[group('test')]
 rust-coverage:
     bash tools/rust_coverage.sh
 
-release-check *reports: lint _rust-test && rust-coverage _site wheel
-    python -m pytest -q tests {{examples}} --cov=zukunft --cov-report=
-    if [[ -n "{{reports}}" ]]; then coverage combine --append --keep {{reports}}; fi
+# --- docs ---------------------------------------------------------------
+
+# Test examples and build the documentation
+[group('docs')]
+docs: docs-test docs-build
+
+# Test examples in docstrings and Markdown
+[group('docs')]
+docs-test *args:
+    python -m pytest -q {{ examples }} "$@"
+
+# Build the docs in strict mode and generate the benchmark report
+[group('docs')]
+docs-build:
+    zensical build --clean --strict
+    asv publish
+
+# Serve the documentation locally
+[group('docs')]
+docs-serve *args:
+    zensical serve "$@"
+
+# --- benchmarks ---------------------------------------------------------
+
+# Run benchmarks once without saving results
+[group('benchmarks')]
+bench *args:
+    asv run --quick --dry-run "$@"
+
+# --- release ------------------------------------------------------------
+
+# Check release readiness with optional extra Python coverage files
+[group('release')]
+release-check *reports: lint test-rust && rust-coverage docs-build wheel
+    python -m pytest -q tests {{ examples }} --cov=zukunft --cov-report=
+    if (( $# )); then coverage combine --append --keep "$@"; fi
     coverage report --show-missing --fail-under=100
