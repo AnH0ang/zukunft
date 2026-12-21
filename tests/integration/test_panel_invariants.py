@@ -1,8 +1,7 @@
-"""Availability and inversion invariants over generated panels."""
+"""Panel availability, transform inversion, and recursive forecasting."""
 
 import polars as pl
-from hypothesis import given, settings
-from hypothesis import strategies as st
+import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
@@ -19,8 +18,8 @@ def make_example(seed):
     )
 
 
-@given(seed=st.integers(1, 10000), cutoff=st.integers(4, 17), dt=st.integers(0, 4))
-@settings(max_examples=15, deadline=None)
+@pytest.mark.parametrize("seed,cutoff", [(1, 4), (42, 10), (10_000, 17)])
+@pytest.mark.parametrize("dt", range(5))
 def test_cutoff_composes_and_shuffling_is_inert(seed, cutoff, dt):
     p = make_example(seed)
     shuffled = p.replace(frame=p.frame.collect().sample(fraction=1, shuffle=True, seed=seed))
@@ -31,8 +30,8 @@ def test_cutoff_composes_and_shuffling_is_inert(seed, cutoff, dt):
     assert_frame_equal(early.featurize(features).collect(), twice.featurize(features).collect())
 
 
-@given(seed=st.integers(1, 10000), cutoff=st.integers(4, 17), step=st.integers(1, 4))
-@settings(max_examples=12, deadline=None)
+@pytest.mark.parametrize("seed,cutoff", [(1, 4), (42, 10), (10_000, 17)])
+@pytest.mark.parametrize("step", range(1, 5))
 def test_unavailable_values_do_not_change_features(seed, cutoff, step):
     p = make_example(seed)
     f = p.frame.with_columns(
@@ -44,11 +43,8 @@ def test_unavailable_values_do_not_change_features(seed, cutoff, step):
     assert_frame_equal(actual, p.as_of(cutoff).featurize(feats, step).collect())
 
 
-@given(
-    seed=st.integers(1, 10000),
-    method=st.sampled_from(["standard", "robust", "robust_mad", "mean_abs", "minmax"]),
-)
-@settings(max_examples=10, deadline=None)
+@pytest.mark.parametrize("seed", [1, 10_000])
+@pytest.mark.parametrize("method", ["standard", "robust", "robust_mad", "mean_abs", "minmax"])
 def test_inverse_restores_target_and_quantiles(seed, method):
     p = make_example(seed).as_of(16)
     stages = [zk.transforms.log1p(), zk.transforms.scale(method, by=p.keys)]
@@ -62,13 +58,11 @@ def test_inverse_restores_target_and_quantiles(seed, method):
     assert_frame_equal(zk.transforms.invert_transforms(stages, pred, states, p), raw)
 
 
-@given(
-    seed=st.integers(1, 10000),
-    lag=st.integers(1, 4),
-    width=st.integers(1, 4),
-    horizon=st.integers(2, 6),
+@pytest.mark.parametrize("seed", [1, 10_000])
+@pytest.mark.parametrize(
+    "lag,width,horizon",
+    [(1, 1, 2), (4, 1, 3), (2, 3, 4), (3, 2, 5), (4, 4, 6)],
 )
-@settings(max_examples=10, deadline=None)
 def test_recursive_windows_match_recomputing_each_step(seed, lag, width, horizon):
     class Average:
         def fit(self, X, y):

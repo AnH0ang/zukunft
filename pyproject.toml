@@ -34,7 +34,6 @@ dev = [
     "maturin==1.16.0",
     "pytest>=8",
     "pytest-cov",
-    "hypothesis",
     "threadpoolctl>=3.8",
     "ruff",
     "pyrefly",
