@@ -7,6 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 import scipy
+import threadpoolctl
 
 from tools.reference.volatility_fixture import fixture_name
 from zukunft import models
@@ -31,6 +32,24 @@ def test_fixture_target(
     monkeypatch.setattr(platform, "machine", lambda: machine)
     monkeypatch.setattr(scipy, "__version__", solver)
     assert fixture_name() == expected
+
+
+@pytest.mark.parametrize("core", ["Haswell", "SkylakeX", "Nehalem"])
+def test_scipy_blas_fixture(core: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(platform, "system", lambda: "Linux")
+    monkeypatch.setattr(platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(scipy, "__version__", "1.18.1")
+    # NumPy and SciPy can bundle different OpenBLAS versions in one process.
+    monkeypatch.setattr(
+        threadpoolctl,
+        "threadpool_info",
+        lambda: [
+            {"filepath": "/numpy.libs/libscipy_openblas64.so", "architecture": "Other"},
+            {"filepath": "/scipy.libs/libscipy_openblas.so", "architecture": core},
+        ],
+    )
+    assert fixture_name() == f"volatility_linux_x86_64_{core.lower()}.parquet"
+    assert (DATA / fixture_name()).is_file()
 
 
 @pytest.mark.parametrize(("p", "q"), [(1, 0), (1, 1), (2, 0), (1, 2)])

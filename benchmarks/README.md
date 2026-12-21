@@ -5,7 +5,7 @@ before timing. Each fresh Python process imports it from `src/zukunft`.
 The harness fixes thread counts before importing numerical libraries.
 
 ```sh
-uv sync --locked --extra gbm --extra torch --group reference
+uv sync --python 3.13 --locked --extra gbm --extra torch --group reference
 uv run --no-sync maturin develop --release --locked
 uv run --no-sync python -m benchmarks.release --timeout 120 --output target/release-run.json
 just benchmark-check target/release-run.json
@@ -117,6 +117,11 @@ the daily feature and tabular backtest times, relative MASE on the neural
 samples, and 20% above the same-host smoke baseline. The CI smoke job
 also times the base revision on the candidate's runner. A first push with
 no base revision produces an initial timing artifact.
+
+On a new benchmark machine, first build the previous revision in release
+mode on the same host and run `python -m benchmarks smoke --output /tmp/base.json`.
+After measuring the candidate, use
+`python -m benchmarks.verify target/release-run.json --baseline /tmp/base.json`.
 
 The documentation notebook reads the JSON file listed in
 `benchmarks/results/latest.txt`. A full manual run updates that file only

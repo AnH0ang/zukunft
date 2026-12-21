@@ -35,12 +35,17 @@ below use the release build of the Polars extension.
   cases. Separate fixtures cover SciPy's older Fortran SLSQP solver and the
   implementation introduced in 1.16. The reference wheels also differ in
   whether they fuse multiplication and addition during variance estimation.
-  The fixtures use the same inputs and tolerances on every host.
+  On Linux x86-64 with SciPy 1.16 or later, the test selects a StatsForecast
+  fixture by the OpenBLAS kernel loaded by SciPy. The Haswell, SkylakeX and
+  Nehalem kernels round intermediate results differently. The fixtures use
+  the same inputs and tolerances on every host.
 - The ARCH and GARCH checks covered Apple Silicon and Linux on ARM64 and
   x86-64. The fitted coefficients matched StatsForecast in 2,556 fits
   across SciPy 1.11.3, 1.17.1 and 1.18.1. The Linux x86-64 comparison
-  used an emulated Rust kernel with a native Python solver. The full
-  Polars extension was tested separately on Linux ARM64 and macOS. The
+  initially used an emulated Rust kernel with a native Python solver.
+  We then tested the native Linux x86-64 wheel against StatsForecast
+  2.1.1 on all three OpenBLAS kernels. The full Polars extension was
+  also tested on Linux ARM64 and macOS. The
   1.11.3 results are historical reference data. Generating the older
   SLSQP fixtures with SciPy 1.14.1 on Apple Silicon produced identical
   values on Python 3.13.
