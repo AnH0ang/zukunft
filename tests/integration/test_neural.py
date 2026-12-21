@@ -40,7 +40,11 @@ def model(name="MLP", **options):
 @pytest.mark.parametrize("name", sorted(set(n.__all__) - {"TimeLLM"}))
 def test_network(name):
     p = panel()
-    state = model(name).fit(p, 2)
+    spec = model(name)
+    state = spec.fit(p, 2)
+    # HINT delegates to its configured model, which defaults to MLP.
+    architecture = n.MLP if name == "HINT" else type(spec)
+    assert type(state.network.net).__module__ == architecture.__module__
     pred = state.predict(p, 2)
     assert pred.shape == (4, 3)
     assert pred["pred"].is_finite().all()
@@ -87,6 +91,7 @@ def test_time_llm(tmp_path):
     hf.GPT2Model(config).save_pretrained(tmp_path)
     p = panel()
     fitted = model("TimeLLM", checkpoint=str(tmp_path)).fit(p, 2)
+    assert type(fitted.network.net).__module__ == n.TimeLLM.__module__
     assert fitted.predict(p, 2)["pred"].is_finite().all()
 
 
@@ -201,12 +206,20 @@ def test_multivariate_alignment_and_projection():
         ({"context": 0}, "context"),
         ({"max_updates": 0}, "positive"),
         ({"dropout": 1}, "dropout"),
-        ({"hidden_size": 7, "n_heads": 2}, "multiple"),
     ],
 )
 def test_network_options(kwargs, error):
     with pytest.raises(ValueError, match=error):
         n.PatchTST(**kwargs)
+
+
+@pytest.mark.parametrize(
+    "architecture",
+    [n.VanillaTransformer, n.Informer, n.iTransformer, n.TimeXer, n.TFT, n.PatchTST],
+)
+def test_attention_heads_must_divide_hidden_size(architecture):
+    with pytest.raises(ValueError, match="multiple of n_heads"):
+        architecture(hidden_size=7, n_heads=2)
 
 
 def test_neural_invalid_training_data_and_intervals():

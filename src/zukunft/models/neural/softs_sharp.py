@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -48,9 +47,41 @@ class SOFTSSharp(Neural):
     core_size: int = 16
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.mixer import _Mixer
+        import torch
+        from torch import Tensor, nn
 
-        return _Mixer(self, shape, core_size=self.core_size, sharp=True)
+        c, h, d, _, _ = shape
+
+        class SOFTSSharpNetwork(nn.Module):
+            def __init__(self, m: SOFTSSharp):
+                super().__init__()
+                w = m.hidden_size
+                self.head = nn.Linear(c, h * d)
+                self.local = nn.Linear(c, w)
+                self.to_core = nn.Sequential(
+                    nn.Linear(w, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, m.core_size)
+                )
+                size = w + m.core_size
+                layers: list[nn.Module] = []
+                for _ in range(m.n_layers):
+                    layers.extend((nn.Linear(size, w), nn.GELU(), nn.Dropout(m.dropout)))
+                    size = w
+                self.fuse = nn.Sequential(*layers, nn.Linear(w, h * d))
+
+            def forward(self, x: Tensor) -> Tensor:
+                state = self.local(x)
+                core = self.to_core(state)
+                p = (core * 2).softmax(1)
+                if self.training:
+                    ix = torch.multinomial(p.transpose(1, 2).reshape(-1, p.shape[1]), 1)
+                    pooled = core.gather(1, ix.reshape(x.shape[0], 1, -1))
+                else:
+                    pooled = (core * p).sum(1, keepdim=True)
+                return self.fuse(torch.cat([state, pooled.expand_as(core)], -1)).reshape(
+                    *x.shape[:2], h, d
+                )
+
+        return SOFTSSharpNetwork(self)
 
 
 def softssharp(trial: Any) -> SOFTSSharp:
@@ -75,4 +106,9 @@ def softssharp(trial: Any) -> SOFTSSharp:
     ...     model = softssharp(trial)
     ...     assert type(model).__name__ == "SOFTSSharp"
     """
-    return SOFTSSharp(**_settings(trial))
+    return SOFTSSharp(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

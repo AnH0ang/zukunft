@@ -5,13 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 
-def _boost(trial: Any) -> dict:
-    return {
-        "learning_rate": trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
-        "n_estimators": trial.suggest_int("n_estimators", 50, 500, log=True),
-    }
-
-
 def lightgbm(trial: Any) -> Any:
     """Search gradient boosting with leaf-wise growth.
 
@@ -37,7 +30,9 @@ def lightgbm(trial: Any) -> Any:
     from lightgbm import LGBMRegressor
 
     return LGBMRegressor(
-        num_leaves=trial.suggest_int("num_leaves", 8, 128, log=True), **_boost(trial)
+        num_leaves=trial.suggest_int("num_leaves", 8, 128, log=True),
+        learning_rate=trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
+        n_estimators=trial.suggest_int("n_estimators", 50, 500, log=True),
     )
 
 
@@ -65,7 +60,11 @@ def xgboost(trial: Any) -> Any:
     """
     from xgboost import XGBRegressor
 
-    return XGBRegressor(max_depth=trial.suggest_int("max_depth", 2, 12), **_boost(trial))
+    return XGBRegressor(
+        max_depth=trial.suggest_int("max_depth", 2, 12),
+        learning_rate=trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
+        n_estimators=trial.suggest_int("n_estimators", 50, 500, log=True),
+    )
 
 
 def catboost(trial: Any) -> Any:
@@ -93,7 +92,10 @@ def catboost(trial: Any) -> Any:
     from catboost import CatBoostRegressor
 
     return CatBoostRegressor(
-        depth=trial.suggest_int("depth", 3, 10), verbose=False, **_boost(trial)
+        depth=trial.suggest_int("depth", 3, 10),
+        verbose=False,
+        learning_rate=trial.suggest_float("learning_rate", 0.01, 0.3, log=True),
+        n_estimators=trial.suggest_int("n_estimators", 50, 500, log=True),
     )
 
 

@@ -31,13 +31,19 @@ sets the order in the [model catalogue](docs/reference/models.md).
 | --- | --- | --- |
 | `statistical/` | Parameters, validation and kernel settings | `_base.py` binds periods and builds Polars expressions. Numerical routines live in `crates/zukunft-core/src/`. |
 | `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `_base.py` trains groups, `_estimators.py` adapts regressors and `_fitted.py` stores fitted state. |
-| `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `_networks/` contains PyTorch implementations. `_windows.py`, `_training.py` and `_losses.py` handle training. |
+| `neural/` | Architecture settings, PyTorch layers, forward pass and the optional tuning function exported by `zukunft.spaces` | `_windows.py`, `_training.py` and `_losses.py` handle training. |
 | `pretrained/` | Checkpoint loading, input capabilities and inference | `_base.py` manages context and fitted state. `_outputs.py` converts predictions and interpolates quantiles. |
 | `combined/` | Member selection, model-specific fitting and aggregation | `_base.py` defines how named and nested models work with `_engine.py` and `forecaster.py`. |
 
-Time-series calculators live in `src/zukunft/ts/`, grouped by topic.
-Export new calculators from `ts/__init__.py` and add them to the relevant
-presets in `ts/_presets.py`.
+Keep each neural architecture in its model file. For example, `neural/nbeats.py`
+defines the `NBEATS` specification, its residual blocks and the `nbeats` search
+space. Import PyTorch and define the network inside `_build` so users can
+configure the model without installing PyTorch.
+
+Time-series calculators live in public modules under `src/zukunft/ts/`, grouped
+by topic. For example, `zukunft.ts.summary.mean` is also available as
+`zukunft.ts.mean`. Export new calculators from `ts/__init__.py` and add them
+to the relevant presets in `ts/presets.py`.
 
 ## Forecasting changes
 

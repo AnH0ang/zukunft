@@ -11,14 +11,6 @@ import polars as pl
 from ...panel import Panel, steps
 
 
-def _names(names: Sequence[str] | None) -> tuple[str, ...]:
-    return (names,) if isinstance(names, str) else tuple(names or ())
-
-
-def _id(p: Panel) -> list[str]:
-    return [*p.keys, p.time]
-
-
 def _positive(value: int | str, freq: str) -> int:
     n = steps(value, freq)
     if n < 1:
@@ -41,7 +33,7 @@ def _groups(
 def _training_grid(panel: Panel, h: int) -> pl.DataFrame:
     # Direct horizons and recursive lookback checks can reuse an
     # ordered source. Each model recomputes its own scale and features.
-    columns = [*_id(panel), panel.target, *panel.static, *panel.known, *panel.observed]
+    columns = [*panel.keys, panel.time, panel.target, *panel.static, *panel.known, *panel.observed]
     if panel.weight:
         columns.append(panel.weight)
     columns.extend(c for c in panel.frame.collect_schema() if c.startswith("_zk_"))

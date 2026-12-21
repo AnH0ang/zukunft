@@ -14,7 +14,7 @@ from ...features import (
 from ...panel import Panel
 from ._base import Tabular
 from ._fitted import _Fitted
-from ._frames import _clean, _groups, _id
+from ._frames import _clean, _groups
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -87,7 +87,7 @@ class MultiOutput(Tabular):
         quantiles: Sequence[float],
         errors: pl.DataFrame | None,
     ) -> pl.DataFrame:
-        ids = _id(panel)
+        ids = [*panel.keys, panel.time]
         names = fitted._columns(panel)
         parts = []
         index = panel._indexed()

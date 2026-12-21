@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...panel import Length, steps
-from ._base import Statistical, _positive_integer
+from ._base import Statistical
 
 
 @dataclass(frozen=True)
@@ -42,8 +42,8 @@ class WindowAverage(Statistical):
         super().__post_init__()
         if isinstance(self.window, str):
             steps(self.window, self.window)
-        else:
-            _positive_integer("window", self.window)
+        elif type(self.window) is not int or self.window < 1:
+            raise ValueError("window requires a positive integer")
 
     def _durations(self, freq: str) -> dict[str, Any]:
         return {**super()._durations(freq), "window": steps(self.window, freq)}

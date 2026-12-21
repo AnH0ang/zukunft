@@ -4,12 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._expressions import Column, _alias, _input
-
-
-def _strike(test: pl.Expr) -> pl.Expr:
-    runs = test.rle()
-    return runs.struct.field("len").filter(runs.struct.field("value")).max().fill_null(0)
+from .expressions import Column, _alias, _input
 
 
 def count_above(x: Column, t: float) -> pl.Expr:
@@ -149,7 +144,9 @@ def longest_strike_above_mean(x: Column) -> pl.Expr:
     3
     """
     y = _input(x)
-    return (_strike(y > y.mean())).alias(_alias(x, "longest_strike_above_mean"))
+    runs = (y > y.mean()).rle()
+    lengths = runs.struct.field("len").filter(runs.struct.field("value"))
+    return lengths.max().fill_null(0).alias(_alias(x, "longest_strike_above_mean"))
 
 
 def longest_strike_below_mean(x: Column) -> pl.Expr:
@@ -177,7 +174,9 @@ def longest_strike_below_mean(x: Column) -> pl.Expr:
     1
     """
     y = _input(x)
-    return (_strike(y < y.mean())).alias(_alias(x, "longest_strike_below_mean"))
+    runs = (y < y.mean()).rle()
+    lengths = runs.struct.field("len").filter(runs.struct.field("value"))
+    return lengths.max().fill_null(0).alias(_alias(x, "longest_strike_below_mean"))
 
 
 def number_crossing_m(x: Column, m: float) -> pl.Expr:

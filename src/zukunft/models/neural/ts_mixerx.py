@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -45,9 +44,35 @@ class TSMixerx(Neural):
     multivariate: ClassVar[bool] = True
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.mixer import _Mixer
+        from torch import Tensor, nn
 
-        return _Mixer(self, shape)
+        c, h, d, s, _ = shape
+
+        class TSMixerxNetwork(nn.Module):
+            def __init__(self, m: TSMixerx):
+                super().__init__()
+                w = m.hidden_size
+                self.head = nn.Linear(c, h * d)
+                self.temporal = nn.ModuleList(
+                    nn.Sequential(
+                        nn.Linear(c, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, c)
+                    )
+                    for _ in range(m.n_layers)
+                )
+                self.channels = nn.ModuleList(
+                    nn.Sequential(
+                        nn.Linear(s, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, s)
+                    )
+                    for _ in range(m.n_layers)
+                )
+
+            def forward(self, x: Tensor) -> Tensor:
+                for time, chan in zip(self.temporal, self.channels, strict=True):
+                    x = x + time(x)
+                    x = x + chan(x.transpose(1, 2)).transpose(1, 2)
+                return self.head(x).reshape(*x.shape[:2], h, d)
+
+        return TSMixerxNetwork(self)
 
 
 def tsmixerx(trial: Any) -> TSMixerx:
@@ -72,4 +97,9 @@ def tsmixerx(trial: Any) -> TSMixerx:
     ...     model = tsmixerx(trial)
     ...     assert type(model).__name__ == "TSMixerx"
     """
-    return TSMixerx(**_settings(trial))
+    return TSMixerx(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

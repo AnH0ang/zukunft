@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,31 @@ class KAN(Neural):
     grid_size: int = 8
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.kan import _KAN
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _KAN(self, shape, experts=1)
+        c, h, d, _, _ = shape
+
+        class KANNetwork(nn.Module):
+            grid: Tensor
+
+            def __init__(self, m: KAN):
+                super().__init__()
+                self.register_buffer("grid", torch.linspace(-2, 2, m.grid_size))
+                self.maps = nn.ModuleList([nn.Linear(c * m.grid_size, h * d)])
+                self.route = nn.Linear(c, len(self.maps))
+                self.base = nn.Linear(c, h * d)
+
+            def forward(self, x: Tensor) -> Tensor:
+                z = x.unsqueeze(-1) - self.grid
+                spline = (1 - z.abs() * (len(self.grid) - 1) / 4).clamp_min(0)
+                output = self.base(F.silu(x))
+                weights = self.route(x).softmax(-1)
+                output = output + weights * self.maps[0](spline.flatten(-2))
+                return output.reshape(*x.shape[:-1], h, d)
+
+        return KANNetwork(self)
 
 
 def kan(trial: Any) -> KAN:
@@ -74,4 +95,9 @@ def kan(trial: Any) -> KAN:
     ...     model = kan(trial)
     ...     assert type(model).__name__ == "KAN"
     """
-    return KAN(**_settings(trial))
+    return KAN(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

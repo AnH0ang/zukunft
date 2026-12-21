@@ -2,29 +2,30 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from itertools import product
 from typing import Any
 
 import polars as pl
 
 from ..features import Scope, history
-from ._changes import (
+from .changes import (
     absolute_sum_of_changes,
     change_quantiles,
     mean_abs_change,
     mean_change,
     mean_second_derivative_central,
 )
-from ._complexity import (
+from .complexity import (
     approximate_entropy,
     binned_entropy,
     cid_ce,
     lempel_ziv_complexity,
     permutation_entropy,
+    query_similarity_count,
     sample_entropy,
 )
-from ._counts import (
+from .counts import (
     count_above,
     count_above_mean,
     count_below,
@@ -35,25 +36,36 @@ from ._counts import (
     range_count,
     value_count,
 )
-from ._dependence import autocorrelation, c3, time_reversal_asymmetry_statistic
-from ._distribution import (
+from .dependence import (
+    agg_autocorrelation,
+    ar_coefficient,
+    augmented_dickey_fuller,
+    autocorrelation,
+    c3,
+    partial_autocorrelation,
+    time_reversal_asymmetry_statistic,
+)
+from .distribution import (
     benford_correlation,
     kurtosis,
     large_standard_deviation,
     ratio_beyond_r_sigma,
     skewness,
+    symmetry_looking,
     variance_larger_than_standard_deviation,
 )
-from ._expressions import Column, _kernel
-from ._locations import (
+from .expressions import Column, Params
+from .locations import (
+    energy_ratio_by_chunks,
     first_location_of_maximum,
     first_location_of_minimum,
+    index_mass_quantile,
     last_location_of_maximum,
     last_location_of_minimum,
     number_cwt_peaks,
     number_peaks,
 )
-from ._repetition import (
+from .repetition import (
     has_duplicate,
     has_duplicate_max,
     has_duplicate_min,
@@ -63,8 +75,14 @@ from ._repetition import (
     sum_of_reoccurring_data_points,
     sum_of_reoccurring_values,
 )
-from ._spectral import fourier_entropy
-from ._summary import (
+from .spectral import (
+    cwt_coefficients,
+    fft_aggregated,
+    fft_coefficient,
+    fourier_entropy,
+    spkt_welch_density,
+)
+from .summary import (
     abs_energy,
     absolute_maximum,
     length,
@@ -80,7 +98,13 @@ from ._summary import (
     variance,
     variation_coefficient,
 )
-from ._trends import max_langevin_fixed_point
+from .trends import (
+    agg_linear_trend,
+    friedrich_coefficients,
+    linear_trend,
+    linear_trend_timewise,
+    max_langevin_fixed_point,
+)
 
 _BASE = (
     absolute_maximum,
@@ -187,55 +211,55 @@ def efficient(x: Column) -> list[pl.Expr]:
     """
     out = [fn(x) for fn in _BASE if fn is not sample_entropy]
 
-    def add(name: str, **grid: Any) -> None:
-        for values in product(*grid.values()):
-            expr = _kernel(x, name, dict(zip(grid, values, strict=True)))
-            assert isinstance(expr, pl.Expr)
-            out.append(expr)
+    def add(calculator: Callable[[Column, Params], pl.Expr | list[pl.Expr]], **grid: Any) -> None:
+        params = [dict(zip(grid, values, strict=True)) for values in product(*grid.values())]
+        expressions = calculator(x, params)
+        assert isinstance(expressions, list)
+        out.extend(expressions)
 
     for lag in (1, 2, 3):
         out.extend([time_reversal_asymmetry_statistic(x, lag), c3(x, lag)])
     out.extend([cid_ce(x, True), cid_ce(x, False)])
-    add("symmetry_looking", r=[i * 0.05 for i in range(20)])
+    add(symmetry_looking, r=[i * 0.05 for i in range(20)])
     out.extend(large_standard_deviation(x, i * 0.05) for i in range(1, 20))
     qs = [0.1, 0.2, 0.3, 0.4, 0.6, 0.7, 0.8, 0.9]
     out.extend(quantile(x, q) for q in qs)
     out.extend(autocorrelation(x, k) for k in range(10))
-    add("agg_autocorrelation", f_agg=("mean", "median", "var"), maxlag=[40])
-    add("partial_autocorrelation", lag=range(10))
+    add(agg_autocorrelation, f_agg=("mean", "median", "var"), maxlag=[40])
+    add(partial_autocorrelation, lag=range(10))
     out.extend(number_cwt_peaks(x, n) for n in (1, 5))
     out.extend(number_peaks(x, n) for n in (1, 3, 5, 10, 50))
     out.append(binned_entropy(x, 10))
-    add("index_mass_quantile", q=qs)
+    add(index_mass_quantile, q=qs)
     widths = (2, 5, 10, 20)
-    add("cwt_coefficients", widths=[widths], coeff=range(15), w=widths)
-    add("spkt_welch_density", coeff=(2, 5, 8))
-    add("ar_coefficient", coeff=range(11), k=[10])
+    add(cwt_coefficients, widths=[widths], coeff=range(15), w=widths)
+    add(spkt_welch_density, coeff=(2, 5, 8))
+    add(ar_coefficient, coeff=range(11), k=[10])
     out.extend(
         change_quantiles(x, lo / 5, hi / 5, ab, agg)
         for lo, hi, ab, agg in product(range(5), range(1, 6), (True, False), ("mean", "var"))
         if lo < hi
     )
-    add("fft_coefficient", coeff=range(100), attr=("real", "imag", "abs", "angle"))
-    add("fft_aggregated", aggtype=("centroid", "variance", "skew", "kurtosis"))
+    add(fft_coefficient, coeff=range(100), attr=("real", "imag", "abs", "angle"))
+    add(fft_aggregated, aggtype=("centroid", "variance", "skew", "kurtosis"))
     out.extend(value_count(x, v) for v in (0, 1, -1))
     out.extend(range_count(x, lo, hi) for lo, hi in ((-1, 1), (-1e12, 0), (0, 1e12)))
-    add("friedrich_coefficients", coeff=range(4), m=[3], r=[30])
+    add(friedrich_coefficients, coeff=range(4), m=[3], r=[30])
     out.append(max_langevin_fixed_point(x, 30, 3))
     attrs = ("rvalue", "slope", "intercept", "stderr")
-    for kind in ("linear_trend", "linear_trend_timewise"):
-        add(kind, attr=("pvalue", *attrs))
-    add("agg_linear_trend", attr=attrs, chunk_len=(5, 10, 50), f_agg=("max", "min", "mean", "var"))
-    add("augmented_dickey_fuller", attr=("teststat", "pvalue", "usedlag"))
+    add(linear_trend, attr=("pvalue", *attrs))
+    add(linear_trend_timewise, attr=("pvalue", *attrs))
+    add(agg_linear_trend, attr=attrs, chunk_len=(5, 10, 50), f_agg=("max", "min", "mean", "var"))
+    add(augmented_dickey_fuller, attr=("teststat", "pvalue", "usedlag"))
     out.extend(number_crossing_m(x, m) for m in (-1, 0, 1))
-    add("energy_ratio_by_chunks", num_segments=[10], segment_focus=range(10))
+    add(energy_ratio_by_chunks, num_segments=[10], segment_focus=range(10))
     out.extend(ratio_beyond_r_sigma(x, r) for r in (0.5, 1, 1.5, 2, 2.5, 3, 5, 6, 7, 10))
     out.extend([count_above(x, 0), count_below(x, 0)])
     out.extend(mean_n_absolute_max(x, n) for n in (3, 5, 7))
     for bins in (2, 3, 5, 10, 100):
         out.extend([lempel_ziv_complexity(x, bins), fourier_entropy(x, bins)])
     out.extend(permutation_entropy(x, 1, d) for d in range(3, 8))
-    add("query_similarity_count", query=[None], threshold=[0.0])
+    add(query_similarity_count, query=[None], threshold=[0.0])
     return out
 
 

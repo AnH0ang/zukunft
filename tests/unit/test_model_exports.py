@@ -4,7 +4,7 @@ from importlib import import_module
 
 import pytest
 
-from zukunft import models
+from zukunft import models, spaces
 from zukunft.models import combined, neural, pretrained, statistical, tabular
 
 
@@ -21,6 +21,13 @@ def test_each_model_has_one_module_and_two_public_imports():
             exported.add(name)
 
     assert exported == {name for name in models.__all__ if isinstance(getattr(models, name), type)}
+
+
+@pytest.mark.parametrize("name", [name for name in neural.__all__ if name != "TimeLLM"])
+def test_neural_search_space_lives_with_its_model(name):
+    model = getattr(neural, name)
+    search = getattr(spaces, name.lower())
+    assert search.__module__ == model.__module__
 
 
 @pytest.mark.parametrize(

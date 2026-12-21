@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -43,9 +42,35 @@ class xLSTM(Neural):
     """
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.recurrent import _Recurrent
+        import torch
+        from torch import Tensor, nn
 
-        return _Recurrent(self, shape, cell="xlstm")
+        h, d = shape.horizon, shape.outputs
+
+        class xLSTMNetwork(nn.Module):
+            def __init__(self, m: xLSTM):
+                super().__init__()
+                w = m.hidden_size
+                self.out = nn.Linear(w, h * d)
+                self.gates = nn.Linear(w + 1, 4 * w)
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                seq = x.reshape(-1, c, 1)
+                last = seq.new_zeros(b * s, self.out.in_features)
+                cell = normalizer = scale = last
+                for value in seq.unbind(1):
+                    i, f, z, o = self.gates(torch.cat([value, last], -1)).chunk(4, -1)
+                    new_scale = torch.maximum(f + scale, i)
+                    forget = (f + scale - new_scale).exp()
+                    write = (i - new_scale).exp()
+                    cell = forget * cell + write * z.tanh()
+                    normalizer = forget * normalizer + write
+                    last = o.sigmoid() * cell / normalizer.clamp_min(1e-6)
+                    scale = new_scale
+                return self.out(last).reshape(b, s, h, d)
+
+        return xLSTMNetwork(self)
 
 
 def xlstm(trial: Any) -> xLSTM:
@@ -70,4 +95,9 @@ def xlstm(trial: Any) -> xLSTM:
     ...     model = xlstm(trial)
     ...     assert type(model).__name__ == "xLSTM"
     """
-    return xLSTM(**_settings(trial))
+    return xLSTM(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

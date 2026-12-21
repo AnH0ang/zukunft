@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -43,9 +42,26 @@ class LSTM(Neural):
     """
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.recurrent import _Recurrent
+        from torch import Tensor, nn
 
-        return _Recurrent(self, shape, cell="lstm")
+        h, d = shape.horizon, shape.outputs
+
+        class LSTMNetwork(nn.Module):
+            def __init__(self, m: LSTM):
+                super().__init__()
+                w = m.hidden_size
+                self.out = nn.Linear(w, h * d)
+                self.rnn = nn.LSTM(
+                    1, w, m.n_layers, batch_first=True, dropout=m.dropout if m.n_layers > 1 else 0.0
+                )
+
+            def forward(self, x: Tensor) -> Tensor:
+                batch, series, context = x.shape
+                sequence = x.reshape(-1, context, 1)
+                last = self.rnn(sequence)[0][:, -1]
+                return self.out(last).reshape(batch, series, h, d)
+
+        return LSTMNetwork(self)
 
 
 def lstm(trial: Any) -> LSTM:
@@ -70,4 +86,9 @@ def lstm(trial: Any) -> LSTM:
     ...     model = lstm(trial)
     ...     assert type(model).__name__ == "LSTM"
     """
-    return LSTM(**_settings(trial))
+    return LSTM(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

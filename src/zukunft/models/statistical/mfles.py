@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import Statistical, _positive_integer
+from ._base import Statistical
 
 
 @dataclass(frozen=True)
@@ -39,4 +39,5 @@ class MFLES(Statistical):
     def __post_init__(self) -> None:
         """Check the number of rounds."""
         super().__post_init__()
-        _positive_integer("max_rounds", self.max_rounds)
+        if type(self.max_rounds) is not int or self.max_rounds < 1:
+            raise ValueError("max_rounds requires a positive integer")

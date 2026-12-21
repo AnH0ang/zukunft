@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -50,10 +49,50 @@ class TimeXer(Neural):
     n_heads: int = 4
     patch_len: int = 8
 
-    def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.attention import _Attention
+    def __post_init__(self) -> None:
+        """Check that the hidden units split evenly across attention heads."""
+        super().__post_init__()
+        if self.n_heads < 1 or self.hidden_size % self.n_heads:
+            raise ValueError("hidden_size must be a multiple of n_heads")
 
-        return _Attention(self, shape, mode="cross")
+    def _build(self, shape: _Shape) -> nn.Module:
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
+
+        c, h, d, _, _ = shape
+
+        class TimeXerNetwork(nn.Module):
+            def __init__(self, m: TimeXer):
+                super().__init__()
+                w = m.hidden_size
+                self.patch = min(c, m.patch_len)
+                self.embed = nn.Linear(self.patch, w)
+                self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
+                layer = nn.TransformerEncoderLayer(
+                    w, m.n_heads, 4 * w, m.dropout, batch_first=True, activation="gelu"
+                )
+                self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
+                self.out = nn.Linear(w, h * d)
+                self.global_token = nn.Parameter(torch.randn(1, 1, w) * 0.02)
+                self.exogenous = nn.Linear(c, w)
+                self.cross = nn.MultiheadAttention(w, m.n_heads, batch_first=True)
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                pad = -c % self.patch
+                patches = F.pad(x, (0, pad), mode="replicate").unfold(-1, self.patch, self.patch)
+                tokens = self.embed(patches.flatten(0, 1))
+                tokens = tokens + self.pos[:, : tokens.size(1)]
+                encoded = self.encoder(
+                    torch.cat([tokens, self.global_token.expand(b * s, 1, -1)], 1)
+                )
+                query = encoded[:, -1].reshape(b, s, -1)
+                other = self.exogenous(x)
+                out = query + self.cross(query, other, other, need_weights=False)[0]
+                return self.out(out).reshape(b, s, h, d)
+
+        return TimeXerNetwork(self)
 
 
 def timexer(trial: Any) -> TimeXer:
@@ -78,4 +117,9 @@ def timexer(trial: Any) -> TimeXer:
     ...     model = timexer(trial)
     ...     assert type(model).__name__ == "TimeXer"
     """
-    return TimeXer(**_settings(trial))
+    return TimeXer(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

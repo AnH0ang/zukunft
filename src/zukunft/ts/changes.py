@@ -4,25 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._expressions import Column, _alias, _input
-
-
-def _changes(x: pl.Expr, ql: float, qh: float, isabs: bool, f_agg: str) -> pl.Expr:
-    if not 0 <= ql < qh <= 1:
-        raise ValueError("change_quantiles requires 0 <= ql < qh <= 1.")
-    low = x.quantile(ql, "linear")
-    high = x.quantile(qh, "linear")
-    inside = x.is_between(low, high)
-    changes = x.diff().filter(inside & inside.shift(1))
-    if isabs:
-        changes = changes.abs()
-    if f_agg == "var":
-        expr = changes.var(ddof=0)
-    elif f_agg == "mean":
-        expr = changes.mean()
-    else:
-        raise ValueError("change_quantiles f_agg must be 'var' or 'mean'.")
-    return pl.when(low < high).then(expr.fill_null(0.0)).otherwise(0.0)
+from .expressions import Column, _alias, _input
 
 
 def absolute_sum_of_changes(x: Column) -> pl.Expr:
@@ -86,8 +68,25 @@ def change_quantiles(x: Column, ql: float, qh: float, isabs: bool, f_agg: str) -
     1.5
     """
     y = _input(x)
-    return (_changes(y, ql, qh, isabs, f_agg)).alias(
-        _alias(x, "change_quantiles", ql=ql, qh=qh, isabs=isabs, f_agg=f_agg)
+    if not 0 <= ql < qh <= 1:
+        raise ValueError("change_quantiles requires 0 <= ql < qh <= 1.")
+    low = y.quantile(ql, "linear")
+    high = y.quantile(qh, "linear")
+    inside = y.is_between(low, high)
+    changes = y.diff().filter(inside & inside.shift(1))
+    if isabs:
+        changes = changes.abs()
+    if f_agg == "var":
+        expr = changes.var(ddof=0)
+    elif f_agg == "mean":
+        expr = changes.mean()
+    else:
+        raise ValueError("change_quantiles f_agg must be 'var' or 'mean'.")
+    return (
+        pl.when(low < high)
+        .then(expr.fill_null(0.0))
+        .otherwise(0.0)
+        .alias(_alias(x, "change_quantiles", ql=ql, qh=qh, isabs=isabs, f_agg=f_agg))
     )
 
 

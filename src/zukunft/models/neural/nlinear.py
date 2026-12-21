@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -45,9 +44,20 @@ class NLinear(Neural):
     covariates: ClassVar[bool] = False
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.dense import _Dense
+        from torch import Tensor, nn
 
-        return _Dense(self, shape, mode="centered")
+        c, h, d, _, _ = shape
+
+        class NLinearNetwork(nn.Module):
+            def __init__(self, m: NLinear):
+                super().__init__()
+                self.readout = nn.Linear(c, h * d)
+
+            def forward(self, x: Tensor) -> Tensor:
+                base = x[..., -1:]
+                return self.readout(x - base).reshape(*x.shape[:2], h, d) + base.unsqueeze(-1)
+
+        return NLinearNetwork(self)
 
 
 def nlinear(trial: Any) -> NLinear:
@@ -72,4 +82,9 @@ def nlinear(trial: Any) -> NLinear:
     ...     model = nlinear(trial)
     ...     assert type(model).__name__ == "NLinear"
     """
-    return NLinear(**_settings(trial))
+    return NLinear(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

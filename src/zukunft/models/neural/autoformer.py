@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,37 @@ class Autoformer(Neural):
     kernel_size: int = 5
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.spectral import _Spectral
+        import math
 
-        return _Spectral(self, shape, autocorrelation=True, kernel_size=self.kernel_size)
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
+
+        c, h, d, _, _ = shape
+
+        class AutoformerNetwork(nn.Module):
+            def __init__(self, m: Autoformer):
+                super().__init__()
+                self.trend = nn.Linear(c, h * d)
+                self.season = nn.Linear(c, h * d)
+                self.k = m.kernel_size
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                k = self.k
+                smooth = F.avg_pool1d(
+                    F.pad(x, ((k - 1) // 2, k // 2), mode="replicate"), k, stride=1
+                )
+                residual = x - smooth
+                spectrum = torch.fft.rfft(residual, dim=-1)
+                corr = torch.fft.irfft(spectrum.conj() * spectrum, n=c, dim=-1)
+                values, indices = corr.topk(max(1, math.ceil(math.log(c + 1))), dim=-1)
+                delays = (torch.arange(c, device=x.device) - indices[..., None]) % c
+                rolled = residual.unsqueeze(-2).expand_as(delays).gather(-1, delays)
+                mixed = (rolled * values.softmax(-1)[..., None]).sum(-2)
+                return (self.trend(smooth) + self.season(mixed)).reshape(b, s, h, d)
+
+        return AutoformerNetwork(self)
 
 
 def autoformer(trial: Any) -> Autoformer:
@@ -74,4 +101,9 @@ def autoformer(trial: Any) -> Autoformer:
     ...     model = autoformer(trial)
     ...     assert type(model).__name__ == "Autoformer"
     """
-    return Autoformer(**_settings(trial))
+    return Autoformer(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

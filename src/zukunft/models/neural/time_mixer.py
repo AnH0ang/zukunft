@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -48,9 +47,38 @@ class TimeMixer(Neural):
     scales: int = 3
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.mixer import _Mixer
+        import math
 
-        return _Mixer(self, shape, scales=self.scales)
+        from torch import Tensor, nn
+        from torch.nn import functional as F
+
+        c, h, d, _, _ = shape
+
+        class TimeMixerNetwork(nn.Module):
+            def __init__(self, m: TimeMixer):
+                super().__init__()
+                w = m.hidden_size
+                self.head = nn.Linear(c, h * d)
+                sizes = [math.ceil(c / 2**j) for j in range(m.scales)]
+                self.scale_heads = nn.ModuleList(nn.Linear(size, h * d) for size in sizes)
+                self.seasonal = nn.ModuleList(
+                    nn.Sequential(
+                        nn.Linear(size, w), nn.GELU(), nn.Dropout(m.dropout), nn.Linear(w, h * d)
+                    )
+                    for size in sizes
+                )
+
+            def forward(self, x: Tensor) -> Tensor:
+                result = x.new_zeros(*x.shape[:-1], h * d)
+                for j, (trend, residual) in enumerate(
+                    zip(self.scale_heads, self.seasonal, strict=True)
+                ):
+                    values = F.avg_pool1d(x, 2**j, ceil_mode=True)
+                    smooth = F.avg_pool1d(F.pad(values, (1, 1), mode="replicate"), 3, stride=1)
+                    result = result + trend(smooth) + residual(values - smooth)
+                return result.reshape(*x.shape[:2], h, d)
+
+        return TimeMixerNetwork(self)
 
 
 def timemixer(trial: Any) -> TimeMixer:
@@ -75,4 +103,9 @@ def timemixer(trial: Any) -> TimeMixer:
     ...     model = timemixer(trial)
     ...     assert type(model).__name__ == "TimeMixer"
     """
-    return TimeMixer(**_settings(trial))
+    return TimeMixer(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

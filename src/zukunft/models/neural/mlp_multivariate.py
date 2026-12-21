@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -45,9 +44,26 @@ class MLPMultivariate(Neural):
     multivariate: ClassVar[bool] = True
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.dense import _Dense
+        from torch import Tensor, nn
 
-        return _Dense(self, shape, mode="joint")
+        c, h, d, s, _ = shape
+
+        class MLPMultivariateNetwork(nn.Module):
+            def __init__(self, m: MLPMultivariate):
+                super().__init__()
+                size = s * c
+                layers: list[nn.Module] = []
+                for _ in range(m.n_layers):
+                    layers.extend(
+                        (nn.Linear(size, m.hidden_size), nn.GELU(), nn.Dropout(m.dropout))
+                    )
+                    size = m.hidden_size
+                self.readout = nn.Sequential(*layers, nn.Linear(size, s * h * d))
+
+            def forward(self, x: Tensor) -> Tensor:
+                return self.readout(x.flatten(1)).reshape(*x.shape[:2], h, d)
+
+        return MLPMultivariateNetwork(self)
 
 
 def mlpmultivariate(trial: Any) -> MLPMultivariate:
@@ -72,4 +88,9 @@ def mlpmultivariate(trial: Any) -> MLPMultivariate:
     ...     model = mlpmultivariate(trial)
     ...     assert type(model).__name__ == "MLPMultivariate"
     """
-    return MLPMultivariate(**_settings(trial))
+    return MLPMultivariate(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

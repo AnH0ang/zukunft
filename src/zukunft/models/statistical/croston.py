@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import Statistical, _unit_interval
+from ._base import Statistical
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,8 @@ class Croston(Statistical):
     def __post_init__(self) -> None:
         """Check the smoothing weight and method."""
         super().__post_init__()
-        _unit_interval(alpha=self.alpha)
+        if self.alpha is not None and not 0 <= self.alpha <= 1:
+            raise ValueError("alpha must be between 0 and 1")
         if self.method not in ("classic", "optimized", "sba"):
             raise ValueError("Croston method must be classic, optimized or sba")
 

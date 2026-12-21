@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from math import isfinite
 
-from ._base import _unit_interval
 from .simple_exponential_smoothing import SimpleExponentialSmoothing
 
 
@@ -54,7 +53,10 @@ class Holt(SimpleExponentialSmoothing):
     def __post_init__(self) -> None:
         """Check trend smoothing, damping and initial values."""
         super().__post_init__()
-        _unit_interval(beta=self.beta, phi=self.phi)
+        if self.beta is not None and not 0 <= self.beta <= 1:
+            raise ValueError("beta must be between 0 and 1")
+        if self.phi is not None and not 0 <= self.phi <= 1:
+            raise ValueError("phi must be between 0 and 1")
         if (self.initial_level is None) != (self.initial_trend is None):
             raise ValueError("set both initial_level and initial_trend or leave both unset")
         for value in (self.initial_level, self.initial_trend):

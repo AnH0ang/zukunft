@@ -33,17 +33,6 @@ def _kernel(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.Expr
     )
 
 
-def _unit_interval(**values: float | None) -> None:
-    for name, value in values.items():
-        if value is not None and not 0 <= value <= 1:
-            raise ValueError(f"{name} must be between 0 and 1")
-
-
-def _positive_integer(name: str, value: int) -> None:
-    if type(value) is not int or value < 1:
-        raise ValueError(f"{name} requires a positive integer")
-
-
 @dataclass(frozen=True, kw_only=True)
 class Statistical(Spec):
     """Specify a local model. The same kernel runs for every group in the panel."""

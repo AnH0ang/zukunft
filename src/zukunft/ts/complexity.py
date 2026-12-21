@@ -8,7 +8,7 @@ from typing import Any
 import polars as pl
 
 from .._expressions import numerical
-from ._expressions import Column, Params, _alias, _input, _kernel
+from .expressions import Column, Params, _alias, _input, _kernel
 
 
 def approximate_entropy(x: Column, m: int, r: float) -> pl.Expr:

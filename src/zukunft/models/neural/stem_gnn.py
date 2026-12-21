@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -45,9 +44,38 @@ class StemGNN(Neural):
     multivariate: ClassVar[bool] = True
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.spectral import _Spectral
+        import math
 
-        return _Spectral(self, shape, graph=True)
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
+
+        c, h, d, s, _ = shape
+
+        class StemGNNNetwork(nn.Module):
+            def __init__(self, m: StemGNN):
+                super().__init__()
+                self.trend = nn.Linear(c, h * d)
+                self.season = nn.Linear(c, h * d)
+                self.nodes = nn.Parameter(torch.randn(s, m.hidden_size) / math.sqrt(m.hidden_size))
+                self.graph_filter = nn.Linear(s, s)
+                self.weight = nn.Parameter(torch.randn(c // 2 + 1, 2) * 0.1)
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
+                residual = x - smooth
+                adjacency = (self.nodes @ self.nodes.T).softmax(1)
+                adjacency = (adjacency + adjacency.T) / 2
+                laplacian = torch.diag(adjacency.sum(1)) - adjacency
+                vectors = torch.linalg.eigh(laplacian).eigenvectors
+                residual = self.graph_filter((vectors.T @ residual).transpose(1, 2)).transpose(1, 2)
+                spectrum = torch.fft.rfft(residual, dim=-1)
+                filtered = spectrum * torch.view_as_complex(self.weight)
+                mixed = vectors @ torch.fft.irfft(filtered, n=c, dim=-1)
+                return (self.trend(smooth) + self.season(mixed)).reshape(b, s, h, d)
+
+        return StemGNNNetwork(self)
 
 
 def stemgnn(trial: Any) -> StemGNN:
@@ -72,4 +100,9 @@ def stemgnn(trial: Any) -> StemGNN:
     ...     model = stemgnn(trial)
     ...     assert type(model).__name__ == "StemGNN"
     """
-    return StemGNN(**_settings(trial))
+    return StemGNN(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

@@ -255,9 +255,11 @@ on the CPU.
 
 ### What each architecture computes
 
-Each model's `_build` method selects the layers for its input and output
-shapes. Several models share an encoder in `neural/_networks/` and differ in
-how they process the window or accept covariates.
+Each model module contains its settings, network construction and any
+Optuna search space. For example, `neural/nbeats.py` defines the residual
+blocks in `NBEATS._build` and the search ranges in `nbeats`. The training
+loop calls `_build` once it knows the window and output shapes.
+
 `MLP`, `TiDE`, `TFT` and `DeepAR` have dedicated paths for column roles.
 Other covariate-capable networks use separate projections for historical
 inputs and future outputs. `NBEATS`, `NLinear`, `TSMixer` and `PatchTST`
@@ -265,23 +267,23 @@ read the target alone.
 
 | Architecture | Computation in this implementation |
 | --- | --- |
-| `MLP`, `MLPMultivariate` | `neural/_networks/sequence.py` concatenates target history, historical observed values, the known plan and static inputs for a dense network. The multivariate version flattens all series into one joint readout. |
+| `MLP`, `MLPMultivariate` | MLP concatenates target history, historical observed values, the known plan and static inputs for a dense network. The multivariate version flattens all series into one joint readout. |
 | `NLinear`, `XLinear` | NLinear projects deviations from the last point and restores that level. XLinear uses separate joint linear maps for a five-point smooth trend and the residuals. |
 | `NBEATS`, `NBEATSx` | Process the reversed history as a residual. Each block subtracts a backcast and adds a forecast. Blocks alternate direct, polynomial trend and Fourier bases. The x variant accepts auxiliary inputs. |
 | `NHITS` | Pool residuals at the specified scales, predict a reduced set of knots and linearly interpolate each block's contribution to the full horizon. |
-| `TiDE` | `neural/_networks/sequence.py` compresses historical and known temporal features. Residual dense layers encode a window, decode per-step values and add a linear projection of the target history. |
+| `TiDE` | TiDE compresses historical and known temporal features. Residual dense layers encode a window, decode per-step values and add a linear projection of the target history. |
 | `DeepNPTS` | A dense head learns softmax weights over the context for each step and output channel. It returns weighted historical values. |
 | `SOFTS`, `SOFTSSharp` | Project series into local representations and a shared core. Training samples across series, inference takes a weighted average. Sharp doubles the logits before pooling. |
 | `TimeMixer` | Average-pool at several temporal resolutions, decompose each into a smooth trend and residual, then sum the scale forecasts. |
 | `TSMixer`, `TSMixerx` | Alternate residual dense layers over time and over series. The x variant includes the auxiliary projections. |
 | `RNN`, `GRU`, `LSTM` | Apply the corresponding PyTorch recurrent encoder and project its final state to all forecast steps. |
 | `DilatedRNN`, `xLSTM` | DilatedRNN runs GRUs on interleaved time positions with increasing stride. xLSTM uses exponentially weighted input and forget gates with a running normalizer. |
-| `DeepAR` | `neural/_networks/sequence.py` aligns the next known values with each recurrent input and predicts a conditional distribution. The default loss is Student's t. |
+| `DeepAR` | DeepAR aligns the next known values with each recurrent input and predicts a conditional distribution. The default loss is Student's t. |
 | `TCN`, `BiTCN` | Stack residual dilated causal convolutions. BiTCN also runs a second stack on reversed historical inputs. |
 | `TimesNet` | Identify dominant frequencies with an FFT, reshape into period grids, apply two-dimensional convolutions and combine the results with frequency weights. |
-| `TFT` | `neural/_networks/fusion.py` uses static conditioning, variable selection, separate past and future LSTMs, gated residuals and temporal attention. |
+| `TFT` | TFT uses static conditioning, variable selection, separate past and future LSTMs, gated residuals and temporal attention. |
 | `VanillaTransformer`, `Informer` | Encode time tokens with positional embeddings. Informer selects tokens by the spread of their attention scores and pools the encoded subset. |
-| `PatchTST` | `neural/_networks/patch.py` projects overlapping patches, carries attention scores across layers and restores the last level and scale after the readout. `linear_hidden_size` sets the width of the feed-forward sublayer inside each attention block. |
+| `PatchTST` | PatchTST projects overlapping patches, carries attention scores across layers and restores the last level and scale after the readout. `linear_hidden_size` sets the width of the feed-forward sublayer inside each attention block. |
 | `iTransformer`, `TimeXer` | iTransformer attends across series represented by full contexts. TimeXer combines local patch tokens with a global query that attends across series. |
 | `Autoformer`, `FEDformer` | Decompose into a smoothed trend and residual. Autoformer combines circularly shifted residuals at high-autocorrelation lags. FEDformer learns complex weights on retained Fourier modes. |
 | `StemGNN` | Learn a symmetric graph, project residuals into the graph Laplacian eigenbasis, apply spectral filters and map back to series. |

@@ -21,7 +21,7 @@ from ...features import (
 from ...panel import Panel, steps
 from ._estimators import Encoder, fit_estimator, validate
 from ._fitted import _EstimatorSet, _Fitted
-from ._frames import _clean, _groups, _id, _names, _positive
+from ._frames import _clean, _groups, _positive
 
 if TYPE_CHECKING:
     from ..._engine import Leaf
@@ -61,7 +61,10 @@ class Tabular:
         if self.min_series < 1:
             raise ValueError("min_series must be at least one")
         for name in ("exclude", "by"):
-            object.__setattr__(self, name, _names(getattr(self, name)))
+            values = getattr(self, name)
+            object.__setattr__(
+                self, name, (values,) if isinstance(values, str) else tuple(values or ())
+            )
         object.__setattr__(
             self, "features", tuple(tuple(f) if isinstance(f, list) else f for f in self.features)
         )
@@ -139,7 +142,7 @@ class Tabular:
 
     def _inputs(self, p: Panel, names: tuple[str, ...], clamp: int) -> pl.LazyFrame:
         return featurize(p, self.features, step=clamp, ordered=True).select(
-            *dict.fromkeys([*_id(p), *names, *(self.by or ())])
+            *dict.fromkeys([*p.keys, p.time, *names, *(self.by or ())])
         )
 
     def _frame(
@@ -263,7 +266,7 @@ class Tabular:
         quantiles: Sequence[float],
         errors: pl.DataFrame | None,
     ) -> pl.DataFrame:
-        ids = _id(panel)
+        ids = [*panel.keys, panel.time]
         names = fitted._columns(panel)
         parts = []
         # All horizon models use the same time-ordered input. Materialize

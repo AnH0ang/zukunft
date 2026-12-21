@@ -88,9 +88,6 @@ class Neural(Spec, ABC):
             raise ValueError("num_lr_decays must be non-negative")
         if not 0 <= self.dropout < 1:
             raise ValueError("dropout must be in [0, 1)")
-        heads = getattr(self, "n_heads", 1)
-        if heads < 1 or self.hidden_size % heads:
-            raise ValueError("hidden_size must be a multiple of n_heads")
         object.__setattr__(self, "transforms", tuple(self.transforms))
 
     @property

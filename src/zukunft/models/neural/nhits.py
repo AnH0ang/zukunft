@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -70,9 +69,59 @@ class NHITS(Neural):
             raise ValueError("downsample must specify a positive factor per pooling width")
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.basis import _Basis
+        import math
 
-        return _Basis(self, shape, pool_sizes=self.pool_sizes, downsample=self.downsample)
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
+
+        c, h, d, _, _ = shape
+
+        class Block(nn.Module):
+            def __init__(self, m: NHITS, pool: int, factor: int):
+                super().__init__()
+                self.pool = pool
+                n_out = c + max(h // factor, 1) * d
+                width = m.hidden_size
+                layers: list[nn.Module] = [nn.Linear(math.ceil(c / pool), width)]
+                for _ in range(m.n_layers):
+                    layers.extend((nn.Linear(width, width), nn.ReLU(), nn.Dropout(m.dropout)))
+                self.layers = nn.Sequential(*layers, nn.Linear(width, n_out))
+
+            def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
+                pooled = F.max_pool1d(x[:, None], self.pool, ceil_mode=True).squeeze(1)
+                theta = self.layers(pooled)
+                knots = theta[:, c:].reshape(len(x), d, -1)
+                forecast = F.interpolate(
+                    knots, size=h, mode="linear", align_corners=False
+                ).transpose(1, 2)
+                return theta[:, :c], forecast
+
+        class NHITSNetwork(nn.Module):
+            uses_mask = True
+
+            def __init__(self, m: NHITS):
+                super().__init__()
+                factors = m.downsample or tuple(2**i for i in reversed(range(len(m.pool_sizes))))
+                self.blocks = nn.ModuleList(
+                    Block(m, pool, factor)
+                    for pool, factor in zip(m.pool_sizes, factors, strict=True)
+                )
+
+            def forward(self, x: Tensor, mask: Tensor | None = None) -> Tensor:
+                b, s, _ = x.shape
+                residual = x.flatten(0, 1).flip(-1)
+                available = (
+                    mask.flatten(0, 1).flip(-1) if mask is not None else torch.ones_like(residual)
+                )
+                total = residual[:, :1, None]
+                for block in self.blocks:
+                    back, forecast = block(residual)
+                    residual = (residual - back) * available
+                    total = total + forecast
+                return total.unflatten(0, (b, s))
+
+        return NHITSNetwork(self)
 
 
 def nhits(trial: Any) -> NHITS:
@@ -97,4 +146,9 @@ def nhits(trial: Any) -> NHITS:
     ...     model = nhits(trial)
     ...     assert type(model).__name__ == "NHITS"
     """
-    return NHITS(**_settings(trial))
+    return NHITS(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )
