@@ -291,3 +291,22 @@ def test_autoarima_new_data_and_counterfactual(tmp_path: Path) -> None:
     observed = panel.replace(frame=panel.frame.with_columns(y=updated))
     next_forecast = restored.predict(h=h - 1, data=observed)
     np.testing.assert_allclose(next_forecast["pred"], baseline["pred"][1:], rtol=1e-10, atol=0)
+
+
+def test_competition_inputs() -> None:
+    """The offline panel must preserve every history, period and held-out value."""
+    import json
+
+    from zukunft._sources import SOURCES
+
+    inputs = json.loads((DATA / "competition_inputs.json").read_text())
+    actual = pl.read_parquet(DATA / "advanced.parquet").filter(
+        pl.col("target").is_not_null(), model="AutoETS"
+    )
+    assert len(inputs) == actual.height == 10
+    for series, y, season, target in actual.select("series", "y", "season", "target").iter_rows():
+        sample = inputs[series]
+        assert sample["sha256"] == SOURCES[series.rsplit("_", 1)[0]][1]
+        assert sample["train"] == y
+        assert sample["season"] == season
+        assert sample["test"] == target

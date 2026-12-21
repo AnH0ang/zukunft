@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import warnings
 from collections.abc import Mapping
 from functools import cache
@@ -10,8 +11,6 @@ from pathlib import Path
 import numpy as np
 import polars as pl
 from statsforecast import models
-
-from zukunft import datasets
 
 DATA = Path(__file__).resolve().parents[2] / "tests/reference/data"
 FAMILIES = (
@@ -28,18 +27,18 @@ FAMILIES = (
 
 
 @cache
-def _holdout(key: str) -> tuple[int, np.ndarray]:
-    collection, group, id_ = key.split("_", maxsplit=2)
-    data = getattr(datasets, collection)(group)
-    holdout = data.test.filter(pl.col("id") == id_).sort("time")["y"].to_numpy()
-    if len(holdout) != data.h:
-        raise ValueError(f"{key} expected {data.h} observations in the holdout")
-    return data.season, holdout
+def competition_inputs() -> dict[str, dict]:
+    """Read the fixed observations separately from any generated model outputs."""
+    return json.loads((DATA / "competition_inputs.json").read_text(encoding="utf-8"))
 
 
 def competitions(panel: Mapping[str, np.ndarray]) -> dict[str, tuple[int, np.ndarray]]:
     """Reuse only the held-out vectors across independent reference fits."""
-    return {key: _holdout(key) for key in panel if key.startswith(("m3_", "m4_"))}
+    return {
+        key: (sample["season"], np.asarray(sample["test"], dtype=float))
+        for key, sample in competition_inputs().items()
+        if key in panel
+    }
 
 
 def _reference(name: str, y: np.ndarray, season: int, h: int) -> dict:

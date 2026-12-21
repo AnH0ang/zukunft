@@ -11,12 +11,10 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
-from advanced import advanced, mstl
+from advanced import advanced, competition_inputs, mstl
 from orders import automatic, joint_regression, seasonal_orders
 from statsforecast import models
 from statsmodels.tsa.arima.model import ARIMA
-
-from zukunft import datasets
 
 SEED = 82
 HORIZON = 8
@@ -44,21 +42,8 @@ def series() -> dict[str, np.ndarray]:
             )
         else:
             values[f"demand_{i}"] = rng.poisson(0.7, size=n).astype(float)
-    for collection, groups in {
-        "m3": ("yearly", "quarterly", "monthly", "other"),
-        "m4": ("yearly", "quarterly", "monthly", "weekly", "daily", "hourly"),
-    }.items():
-        for group in groups:
-            data = getattr(datasets, collection)(group)
-            train = data.train.frame
-            key = train.select("id").head(1).collect().item()
-            sample = (
-                train.filter(pl.col("id") == key)
-                .sort("time")
-                .select(pl.col("y").drop_nulls().tail(72))
-                .collect()
-            )
-            values[f"{collection}_{group}_{key}"] = sample["y"].to_numpy()
+    for name, row in competition_inputs().items():
+        values[name] = np.asarray(row["train"], dtype=float)
     return values
 
 
