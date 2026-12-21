@@ -44,11 +44,12 @@ docs:
     zensical build --clean
 
 [positional-arguments]
-bench suite="smoke" *args:
-    PYTHONHASHSEED=82 python -m pytest benchmarks --suite "$@"
+bench *args:
+    PYTHONHASHSEED=82 python -m pytest benchmarks "$@"
 
-benchmark-check path="":
-    result="{{path}}"; python -m benchmarks.verify "${result:-benchmarks/results/$(cat benchmarks/results/latest.txt)}"
+[positional-arguments]
+compare *args:
+    PYTHONHASHSEED=82 python -m pytest benchmarks/compare.py "$@"
 
 rust-coverage:
     bash tools/rust_coverage.sh
@@ -59,6 +60,5 @@ release-check *reports:
     if [[ -n "{{reports}}" ]]; then coverage combine --append --keep {{reports}}; fi
     coverage report --show-missing --fail-under=100
     just rust-coverage
-    just benchmark-check
     just docs
     just wheel

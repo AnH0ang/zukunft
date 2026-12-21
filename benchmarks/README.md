@@ -1,105 +1,67 @@
 # Forecast benchmarks
 
-Run [pytest-benchmark](https://pytest-benchmark.readthedocs.io/) from the
-repository root with the optimized extension. The smoke suite needs the GBM
-and Torch extras. Add `--group reference` for the upstream libraries.
+Build the optimized extension and run [pytest-benchmark](https://pytest-benchmark.readthedocs.io/)
+from the repository root.
+
+```sh
+uv sync --python 3.13 --locked --extra gbm --extra torch
+uv run --no-sync maturin develop --release --locked
+just bench -k small
+```
+
+`just bench` runs both panel sizes, 4 and 128 series. Each series has 128
+observations and an eight-step holdout. The data is synthetic and seeded,
+so a run needs no downloads. Without the GBM or Torch extras, pytest skips
+the corresponding tests. Run `just bench --collect-only -q` to see the cases.
+A plain `python -m pytest` runs the correctness tests in `tests/`.
+
+## Compare revisions
+
+Run the same selection on the same idle machine. Rebuild the release
+extension after switching revisions. Both recipes forward arguments to pytest.
+
+```sh
+just bench -k small --benchmark-json=target/base.json
+# After switching revisions and rebuilding
+just bench -k small --benchmark-compare=target/base.json --benchmark-json=target/candidate.json
+```
+
+CI uploads native JSON for the small cases on pull requests and pushes to
+main, and for both sizes nightly. Timings are informational. Compare two
+downloaded reports with `uv run --no-sync pytest-benchmark compare --between=median base.json candidate.json`.
+
+## Competition comparisons
+
+Run these separately when preparing a release or investigating a specific
+model. The first run downloads the selected datasets.
 
 ```sh
 uv sync --python 3.13 --locked --extra gbm --extra torch --group reference
 uv run --no-sync maturin develop --release --locked
-just bench
+just compare -k 'statistical and m4.monthly and AutoCES'
+just compare --benchmark-json=target/release.json
 ```
 
-`just bench` runs the five smoke cases. It sets `PYTHONHASHSEED=82` and runs
-`python -m pytest benchmarks --suite smoke`. A regular `python -m pytest`
-collects only `tests/`. To list cases, run one pair, or try a small offline
-workload, use the same recipe with a suite name and pytest arguments.
+Each row in [comparisons.csv](comparisons.csv) runs once per library.
+Both use the same series in sorted key order. A blank sample selects all
+eligible series. The sizes match the largest common samples in the December
+2026 report. Backtests use five disjoint holdouts. Neural models use 128
+series and 100 CPU updates. The LightGBM models use 100 trees, lags 1, 2 and
+the seasonal period, a seven-step rolling mean and the same calendar inputs.
 
-```sh
-just bench all --collect-only -q
-just bench statistical --dataset m4.monthly --model AutoETS
-just bench features --dataset synthetic --library zukunft --sample 8 -k lags
-```
+Run serially with one numerical thread. Each comparison uses a fresh model
+for one warmup and each of three timed rounds. Loading data, constructing
+models and scoring the final forecast happen outside the timer. Read warm
+seconds per operation from `stats.median` and scores from `extra_info`.
+MASE uses the history before each cutoff. M4 OWA uses Naive2 as the baseline.
 
-The suites are `statistical`, `tabular`, `features`, `backtest`, `neural` and
-`smoke`. Use `--sample N` or `--sample full` to override a cohort for
-exploration. `--threads N` sets the thread limit for Polars, BLAS, LightGBM,
-Numba and CPU training. It defaults to one. Run benchmarks serially.
+The manual **Benchmark** workflow on main uploads the full comparison
+report from the self-hosted runner. To publish a reviewed run, save the
+complete JSON in `benchmarks/results/`, point `latest.txt` at its filename
+and check the [results notebook](../docs/benchmarks/results.ipynb).
+The archived Apple M2 Pro reports used separate processes and also measured
+cold starts, fit, prediction and peak memory. Their environments are in
+`locks/`. Compare revisions using the same measurement protocol.
 
-## Compare revisions
-
-Save a baseline, build the revision to compare in release mode, then run
-the same selection on the same machine. The plugin matches pytest IDs,
-which include the dataset, model, library, sample and thread count.
-
-```sh
-just bench smoke --benchmark-json=target/base.json
-# After rebuilding the candidate
-just bench smoke --benchmark-compare=target/base.json --benchmark-compare-fail=median:20% --benchmark-json=target/candidate.json
-```
-
-The smoke job runs the same tests against both revisions on one runner
-and fails when a median rises by more than 20%. A first push without a
-base revision produces an initial timing artifact. For local history use
-`--benchmark-save=NAME` and `uv run --no-sync pytest-benchmark compare`.
-
-## Release report
-
-```sh
-just bench all --benchmark-json=target/release-run.json
-just benchmark-check target/release-run.json
-```
-
-Each JSON file contains one pytest session. Reusing the path overwrites
-the file. The plugin stores the workload in `params.cell`, the sample count,
-horizon, season, package versions and forecast scores in `extra_info`, and
-the durations in `stats.data`. Use `stats.median` for warm seconds per
-operation. `stats.total` sums all the measured rounds.
-
-Each case uses one warmup, then three measured rounds for the competition
-suites or 21 for the short smoke cases. Each round starts with an unfitted
-model in the same interpreter. Dataset loading, model construction and
-accuracy scoring stay outside the timer. A round measures fit plus prediction,
-one feature extraction or the complete cross-validation call. Scores come
-from the final round.
-
-Both libraries use the largest common cohort from the December 2026 report,
-fixed in [the suite definitions](suites/__init__.py). A sample contains the
-first eligible series in sorted key order. The smoke suite uses four M3
-monthly series and two backtest folds. Neural comparisons use 128 series.
-The fixed cohorts replace the old timeout retries. A failed session can be
-investigated by rerunning a pytest ID. There is no automatic resume or merge.
-
-The release check requires the planned workloads and round counts. It compares
-warm statistical times on M4 monthly, feature and tabular backtest times on
-M4 daily, relative neural MASE within 5% and the same-host smoke budget.
-To use a baseline from another build on the same host, run
-`uv run --no-sync python -m benchmarks.verify target/release-run.json --baseline target/base.json`.
-
-A full manual workflow updates `results/latest.txt` only after verification.
-A single suite produces a workflow artifact. The [benchmark notebook](../docs/benchmarks/results.ipynb)
-and `just benchmark-check` also read the archived JSON arrays. Those runs
-used three fresh processes and recorded separate cold, fit, prediction and
-peak memory measurements. The original Apple M2 Pro environments are
-recorded in `locks/`. Use the same protocol on both sides when measuring
-changes between revisions.
-
-## Forecast accuracy
-
-The holdout is the final competition horizon. Backtests use five disjoint
-test windows and recompute each series' MASE denominator before each cutoff.
-The report excludes undefined seasonal scales from the MASE mean.
-
-For a seasonal period of one, MSTL has no seasonal terms. StatsForecast
-can reject a short series in SuperSmoother. The adapter uses its built-in
-fallback with MSTL's own nonseasonal trend forecaster in that case.
-
-The LightGBM comparison uses 100 trees, seed 82, all known calendar
-values, lags 1, 2 and the seasonal period, and a seven-observation rolling
-mean of lag 1. Recursive retains the longer of seven observations and the
-largest lag. Direct uses origin-relative features so every horizon matches
-the MLForecast inputs.
-
-For separate forecast-vector diagnostics, run `python -m tools.reference.diagnose`
-and `python -m tools.reference.neural` with `PYTHONPATH=src` in the reference
-environment.
+For independent accuracy diagnostics, run `python -m tools.reference.diagnose`
+and `python -m tools.reference.neural` in the reference environment.

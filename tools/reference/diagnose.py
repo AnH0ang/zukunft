@@ -7,6 +7,7 @@ competition holdout used for the formal benchmark.
 
 from __future__ import annotations
 
+import json
 from importlib.metadata import version
 from pathlib import Path
 
@@ -16,7 +17,6 @@ from statsforecast import models
 from statsforecast.mfles import default_configs
 
 import zukunft as zk
-from benchmarks.report import write_results
 
 ROOT = Path(__file__).resolve().parents[2]
 H = 6
@@ -186,7 +186,8 @@ def main() -> None:
             rows.append(comparison(name, series, np.asarray(values)))
     out = ROOT / "benchmarks/diagnostics/statistical.json"
     out.parent.mkdir(parents=True, exist_ok=True)
-    write_results(pl.DataFrame(rows, infer_schema_length=None), out)
+    records = pl.DataFrame(rows, infer_schema_length=None).to_dicts()
+    out.write_text(json.dumps(records, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

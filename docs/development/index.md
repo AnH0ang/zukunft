@@ -34,8 +34,10 @@ outputs before committing. Zensical executes the notebooks during the build.
 | Numerical kernel | Rust tests and coverage from both direct calls and the instrumented Polars plugin |
 | Forecast performance | Run `just bench` with pytest-benchmark and the release extension on a fixed machine |
 
-The [benchmark notebook](../benchmarks/results.ipynb) compares stored
-measurements and explains the sample sizes, timing protocol and accuracy checks.
+Run `just bench -k small` to time seeded workloads offline. The **Benchmark**
+workflow uploads these results for pull requests and measures both panel
+sizes nightly. Run `just compare` with the reference dependencies to reproduce
+the competition comparisons in the [benchmark notebook](../benchmarks/results.ipynb).
 
 The **Tests** workflow runs the core Python and Rust suites once on
 Linux with Python 3.13. The nightly **Reference parity** workflow runs
@@ -55,7 +57,7 @@ The generators read `tests/reference/data/competition_inputs.json`.
 To reconstruct the inputs from the published archives,
 run `uv run python tools/reference/competition_inputs.py` with an empty
 `ZUKUNFT_CACHE` directory. The loader checks each archive against its
-SHA-256 digest. The timing benchmarks use the original competition panels.
+SHA-256 digest. The release comparisons use the original competition panels.
 
 ## Distribution
 

@@ -104,9 +104,8 @@ def test_mlforecast_conformal(method: str) -> None:
 
 @pytest.mark.parametrize("mode", ["Recursive", "Direct"])
 def test_m4_daily_benchmark_inputs_all_horizons(mode: str) -> None:
-    from benchmarks.runners.common import Data
-    from benchmarks.runners.zukunft import tabular_model
-    from benchmarks.suites import Cell
+    from benchmarks.data import Data
+    from benchmarks.engines import tabular_model
 
     class Capture:
         def fit(self, X, y):
@@ -131,7 +130,7 @@ def test_m4_daily_benchmark_inputs_all_horizons(mode: str) -> None:
     )
     data = Data(grid, h, 1)
     panel = data.panel(calendar=True).as_of(99)
-    spec = tabular_model(Cell("tabular", mode, "zukunft", "m4.daily"), data, Capture())
+    spec = tabular_model(mode, data, Capture())
     fitted = spec.fit(panel, h)
     forecast = fitted.predict(panel, h)
     expected = pl.read_parquet(DATA / "mlforecast_inputs.parquet").filter(pl.col("mode") == mode)

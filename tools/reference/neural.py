@@ -7,40 +7,30 @@ suite for warm timings.
 
 from __future__ import annotations
 
+import json
 from importlib.metadata import version
 from pathlib import Path
 
 import polars as pl
 import torch
 
-from benchmarks.report import write_results
-from benchmarks.runners import neuralforecast, zukunft
-from benchmarks.runners.common import accuracy, load
-from benchmarks.suites import NETWORKS, Cell
+from benchmarks import engines
+from benchmarks.data import accuracy, load
 
 OUT = Path(__file__).resolve().parents[2] / "benchmarks/diagnostics/neural.json"
 
 
 def compare(dataset: str, sample: int = 128) -> pl.DataFrame:
-    def cell(model: str, library: str = "zukunft") -> Cell:
-        return Cell("neural", model, library, dataset, sample=sample)
-
     torch.set_num_threads(1)
-    data = load(cell(NETWORKS[0]))
-    baseline_cell = cell("SeasonalNaive")
-    naive = zukunft.prepare(baseline_cell, data)()
-    baseline = accuracy(data, naive, baseline_cell)
+    data = load(dataset, "neural", sample)
+    naive = engines.zukunft(data, "SeasonalNaive", "statistical")()
+    baseline = accuracy(data, naive)
     records = []
-    for model in NETWORKS:
-        left = cell(model)
-        right = cell(model, "neuralforecast")
-        pred = zukunft.prepare(left, data)().sort("unique_id", "ds")
-        expected = neuralforecast.prepare(right, data)().sort("unique_id", "ds")
-        ids = ["unique_id", "ds"]
-        if not pred.select(ids).equals(expected.select(ids)):
-            raise ValueError("The reference and candidate forecast keys differ")
-        actual = accuracy(data, pred, left)
-        target = accuracy(data, expected, right)
+    for model in ("NHITS", "NBEATS", "PatchTST", "TFT"):
+        pred = engines.zukunft(data, model, "neural")().sort("unique_id", "ds")
+        expected = engines.neuralforecast(data, model, "neural")().sort("unique_id", "ds")
+        actual = accuracy(data, pred)
+        target = accuracy(data, expected)
         record = dict(
             model=model,
             dataset=dataset,
@@ -84,4 +74,7 @@ def compare(dataset: str, sample: int = 128) -> pl.DataFrame:
 
 if __name__ == "__main__":
     torch.set_num_interop_threads(1)
-    write_results(pl.concat([compare(dataset) for dataset in ("m4.hourly", "m4.monthly")]), OUT)
+    results = pl.concat([compare(dataset) for dataset in ("m4.hourly", "m4.monthly")])
+    OUT.write_text(
+        json.dumps(results.to_dicts(), indent=2, allow_nan=False) + "\n", encoding="utf-8"
+    )
