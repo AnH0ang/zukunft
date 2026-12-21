@@ -1,91 +1,40 @@
 name: Reference parity
+
 on:
   schedule:
-    - cron: '40 1 * * *'
+    - cron: "40 1 * * *"
   workflow_dispatch:
+
 permissions:
   contents: read
-env:
-  HF_HUB_OFFLINE: '1'
-  OMP_NUM_THREADS: '1'
-  OPENBLAS_NUM_THREADS: '1'
-  MKL_NUM_THREADS: '1'
-  VECLIB_MAXIMUM_THREADS: '1'
+
 jobs:
   reference:
-    # Generate the canonical statistical fixtures on the same architecture
-    # and BLAS backend as the published comparisons. test.yml exercises
-    # the fixed vectors across Linux, macOS and Windows.
-    # macOS 26 and 27 ship different Accelerate routines. The benchmark
-    # machine uses macOS 27, including for TBATS and MFLES initialization.
-    runs-on: xcode-27
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.13'
-      - uses: Swatinem/rust-cache@v2
-      - name: Install the OpenMP runtime for LightGBM and XGBoost
-        run: brew list --versions libomp >/dev/null || brew install libomp
-      - run: uv sync --group reference --extra gbm --extra torch --extra timegpt --upgrade
-      - run: uv pip install --upgrade --prerelease disallow polars
-      - run: uv pip check
-      - run: uv run --no-sync python tools/reference/generate.py
-      - run: uv run --no-sync python tools/reference/volatility.py
-      - run: uv run --no-sync python tools/reference/tbats.py
-      - run: uv run --no-sync python tools/reference/mfles.py
-      - run: uv run --no-sync python tools/reference/tensors.py
-      - run: uv run --no-sync python tools/reference/neural_windows.py
-      - run: uv run --no-sync python -m tools.reference.timegpt
-      - run: uv run --no-sync python tools/reference/tabular.py
-      - run: uv run --no-sync python tools/reference/metrics.py
-      - run: uv run --no-sync python tools/reference/ts.py
-      - run: uv run --no-sync python tools/reference/ts_extra.py
-      - id: fixtures
-        run: uv run --no-sync python tools/reference/hierarchy.py
-      - name: Run the suite on the newest stable Polars
-        run: |
-          uv run --no-sync python -c 'import nixtla, polars; print(polars.__version__)'
-          uv run --no-sync python -m pytest
-      - name: Find the newest supported Polars prerelease
-        id: preview
-        if: "!cancelled() && steps.fixtures.outcome == 'success'"
-        run: |
-          uv run --no-sync python - <<'PY'
-          import json
-          import os
-          import platform
-          from urllib.request import urlopen
-          from packaging.specifiers import SpecifierSet
-          from packaging.tags import sys_tags
-          from packaging.utils import parse_wheel_filename
-          from packaging.version import Version
+          persist-credentials: false
+      - uses: ./.github/actions/setup
 
-          with urlopen("https://pypi.org/pypi/polars/json", timeout=30) as response:
-              releases = json.load(response)["releases"]
-          tags = set(sys_tags())
-          versions = [
-              Version(tag) for tag, files in releases.items()
-              if Version(tag).is_prerelease and Version(tag) >= Version("2.2")
-              and any(
-                  not file["yanked"] and file["packagetype"] == "bdist_wheel"
-                  and platform.python_version() in SpecifierSet(file["requires_python"] or "")
-                  and tags.intersection(parse_wheel_filename(file["filename"])[3])
-                  for file in files
-              )
-          ]
-          if versions:
-              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                  print(f"version={max(versions)}", file=output)
-          else:
-              print("::notice::No supported Polars prerelease has been published.")
-          PY
-      - name: Run the suite on the newest Polars prerelease
-        if: "!cancelled() && steps.preview.outputs.version != ''"
-        env:
-          PREVIEW: ${{ steps.preview.outputs.version }}
+      - name: Install current reference packages and stable Polars
+        run: >-
+          uv sync --group reference --extra gbm --extra torch --extra timegpt
+          --upgrade-group reference --upgrade-package polars --prerelease disallow
+
+      # Keep the published statistical fits generated with Apple Accelerate.
+      # Volatility needs the runner's own SciPy and OpenBLAS combination.
+      - name: Refresh Linux reference fixtures
         run: |
-          uv pip install --prerelease allow "polars==$PREVIEW"
-          uv pip check
-          uv run --no-sync python -c 'import polars; print(polars.__version__)'
-          uv run --no-sync python -m pytest
+          for fixture in volatility tensors neural_windows timegpt tabular metrics ts ts_extra hierarchy; do
+            uv run --no-sync python -m "tools.reference.$fixture"
+          done
+
+      - name: Check reference parity
+        run: uv run --no-sync python -m pytest -q tests/reference

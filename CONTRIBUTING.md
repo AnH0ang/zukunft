@@ -12,6 +12,12 @@ docstring and a runnable example to public objects, export them through
 Build the documentation with `just docs`. Run `just coverage` to see uncovered
 Python lines.
 
+For pull requests to `main`, **Tests** runs `just test` and an isolated
+package smoke test on Linux with Python 3.13 and the locked core and
+development dependencies. Tests for missing extras skip automatically.
+When changing an optional integration, add its extra locally with
+`uv sync --locked --extra <name>` and run `just test` again.
+
 ## Forecasting changes
 
 - Keep roles explicit and sort before any order-sensitive aggregation.
@@ -52,12 +58,12 @@ The release recipe includes this check. Review the numerical diagnostics
 and the generated documentation before tagging a release.
 
 Run the Wheels and release workflow manually on the candidate revision
-with TestPyPI disabled. It installs each of the seven wheels in a clean
-environment on every supported CPython version. Confirm that GitHub Pages
+with TestPyPI disabled. It builds all seven wheels, checks their ABI tags
+and smoke tests the Linux wheels on Python 3.13. Confirm that GitHub Pages
 uses the Actions deployment source and that PyPI trusts the
 `AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
 For the first publication, register a pending publisher in the PyPI account.
-Wait for Lint, Tests, Documentation, Benchmark and the dry run of Wheels
-and release to pass on that exact commit before pushing the version tag.
+Wait for the applicable CI checks and the dry run of Wheels and release
+to pass on that exact commit before pushing the version tag.
 Pushing the corresponding `v` tag triggers another wheel build, smoke tests,
 publication, the GitHub release and documentation deployment.
