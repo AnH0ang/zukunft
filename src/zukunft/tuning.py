@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, Self
 
 import numpy as np
 import polars as pl
+from attrs import define, evolve, frozen
 
-from .base import Spec
 from .base.batches import restrict
 from .base.frames import Frame, finish
 from .evaluation import evaluate, iter_folds
@@ -23,7 +22,7 @@ from .splits import cv_split
 __all__ = ["objective", "tune", "Tuned", "Routed", "Result"]
 
 
-@dataclass(frozen=True)
+@frozen
 class Objective:
     build: Callable
     panel: Panel
@@ -101,7 +100,7 @@ def objective(
     return Objective(build, panel, cv, metrics, quantiles)
 
 
-@dataclass(frozen=True)
+@frozen
 class Result:
     """An Optuna study and reproducible model-building function."""
 
@@ -212,7 +211,7 @@ def tune(
     return Result(study, build)
 
 
-class BaseProcedure(Spec, ABC):
+class BaseProcedure(ABC):
     @abstractmethod
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Any: ...
     def forecast(
@@ -222,7 +221,7 @@ class BaseProcedure(Spec, ABC):
         return self.fit(panel, h, quantiles).predict(**kwargs)
 
 
-@dataclass(frozen=True)
+@frozen
 class Tuned(BaseProcedure):
     """Run a fresh study entirely inside each training cutoff.
 
@@ -259,6 +258,10 @@ class Tuned(BaseProcedure):
     n_trials: int = 30
     seed: int = 0
 
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return evolve(self, **changes)
+
     def plan_fits(self, panel: Panel, horizon: int) -> FitPlan:
         """List the model fits required by this procedure and its child forecasts."""
         import optuna
@@ -282,7 +285,7 @@ class Tuned(BaseProcedure):
         return result.best.fit(panel, h, quantiles)
 
 
-@dataclass(frozen=True, init=False)
+@frozen(init=False)
 class Routed(BaseProcedure):
     """Partition series by the first matching predicate on their training profiles.
 
@@ -312,8 +315,7 @@ class Routed(BaseProcedure):
     default: Any
 
     def __init__(self, *rules: tuple[pl.Expr, Any], default: Any):
-        object.__setattr__(self, "rules", rules)
-        object.__setattr__(self, "default", default)
+        self.__attrs_init__(rules, default)
 
     def replace(self, **changes: Any) -> Routed:
         """Return a variant of the routing rules."""
@@ -340,7 +342,7 @@ class Routed(BaseProcedure):
         return Routes(panel, routes)
 
 
-@dataclass
+@define
 class Routes:
     panel: Panel
     routes: list

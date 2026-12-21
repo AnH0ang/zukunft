@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import field, frozen
 
-from .base import Statistical
+from .base import Statistical, positive_integer
 
 
-@dataclass(frozen=True)
+@frozen
 class MFLES(Statistical):
     """Boost trend, seasonality and residual smoothers in multiple rounds.
 
@@ -31,13 +31,7 @@ class MFLES(Statistical):
     >>> model = models.MFLES(season=[7, 30], max_rounds=20)
     """
 
-    max_rounds: int = 50
+    max_rounds: int = field(default=50, validator=positive_integer)
 
     _components = True
     _multiple_seasons = True
-
-    def __post_init__(self) -> None:
-        """Check the number of rounds."""
-        super().__post_init__()
-        if type(self.max_rounds) is not int or self.max_rounds < 1:
-            raise ValueError("max_rounds requires a positive integer")

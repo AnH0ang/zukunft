@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass, field, fields, replace
 from typing import Any, Literal
 
 import polars as pl
+from attrs import Attribute, evolve, field, fields, frozen
+from cattrs import unstructure
 
+from ..base.frames import expr_eq
 from .inputs import MetricInputs
 
 
-@dataclass(frozen=True)
+@frozen
 class Metric:
     """A named aggregate expression and its optimization direction.
 
@@ -43,7 +45,7 @@ class Metric:
     """
 
     name: str
-    expr: pl.Expr
+    expr: pl.Expr = field(eq=expr_eq, hash=False)
     lower_is_better: bool = True
     season: int | str | None = None
     vs: str | None = None
@@ -69,9 +71,9 @@ class Metric:
     def replace(self, **changes: Any) -> Metric:
         """Return a variant, using a custom metric when replacing the formula."""
         if "expr" in changes:
-            values = {f.name: getattr(self, f.name) for f in fields(Metric)}
-            return Metric(**{**values, **changes})
-        return replace(self, **changes)
+            values = unstructure(self, unstructure_as=Metric)
+            return Metric(**(values | changes))
+        return evolve(self, **changes)
 
     def bind(self, inputs: MetricInputs) -> tuple[MetricInputs, pl.Expr]:
         """Return the evaluation inputs and the expression to aggregate.
@@ -121,15 +123,27 @@ def custom(expr: pl.Expr, lower_is_better: bool = True) -> Metric:
     return Metric(expr.meta.output_name(), expr, lower_is_better)
 
 
-@dataclass(frozen=True)
+def metric_fields(_: type, attributes: list[Attribute]) -> list[Attribute]:
+    """Keep Metric's positional arguments when subclasses override defaults.
+
+    Compute the expression after all inputs, including inferred quantiles.
+    """
+    by_name = {a.name: a for a in attributes}
+    inputs = [by_name.pop(f.name) for f in fields(Metric) if by_name[f.name].init]
+    expr = by_name.pop("expr")
+    return [*inputs, *by_name.values(), expr]
+
+
+@frozen
 class BaseDerivedMetric(Metric, ABC):
     """Use one formula for both a standalone expression and a full evaluation."""
 
-    expr: pl.Expr = field(init=False)
+    expr: pl.Expr = field(init=False, eq=False)
 
-    def __post_init__(self) -> None:
+    @expr.default
+    def _expression(self) -> pl.Expr:
         """Build a standalone score expression with the requested output name."""
-        object.__setattr__(self, "expr", self.score(None).alias(self.name))
+        return self.score(None).alias(self.name)
 
     def bind(self, inputs: MetricInputs) -> tuple[MetricInputs, pl.Expr]:
         """Resolve the score against the shared evaluation frame."""

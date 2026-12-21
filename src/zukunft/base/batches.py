@@ -4,17 +4,17 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
+from attrs import field, frozen
 
 if TYPE_CHECKING:
     from ..panel import Panel, Roles
 
 
-@dataclass(frozen=True)
+@frozen
 class Batch:
     """One complete set of series with their column declaration.
 
@@ -39,7 +39,7 @@ class Batch:
     (132, 12)
     """
 
-    frame: pl.DataFrame
+    frame: pl.DataFrame = field(eq=id)
     roles: Roles
 
     def windows(self, context: int, h: int) -> tuple[np.ndarray, np.ndarray]:

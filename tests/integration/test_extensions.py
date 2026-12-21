@@ -1,10 +1,9 @@
 """Model extensions at the boundaries between fitting, prediction and calibration."""
 
-from dataclasses import dataclass
-
 import numpy as np
 import polars as pl
 import pytest
+from attrs import define
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
@@ -90,7 +89,7 @@ def test_scenario_checks_dependencies_of_ensembles():
 
 
 def test_bad_local_states_predictions_and_levels():
-    @dataclass
+    @define
     class Model:
         capabilities = zk.Capabilities(local=True, quantiles=True)
         invalid: str

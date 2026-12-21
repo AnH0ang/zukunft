@@ -2,16 +2,16 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
+from attrs import field, frozen
 
 from .. import metrics
 from ..panel import Panel, offset
 
 
-@dataclass(frozen=True)
+@frozen
 class Dataset:
     """A benchmark with its training view and held-out observations.
 
@@ -46,7 +46,7 @@ class Dataset:
 
     panel: Panel
     train: Panel
-    test: pl.DataFrame
+    test: pl.DataFrame = field(eq=id)
     h: int
     season: int
     metrics: tuple[metrics.Metric, ...]

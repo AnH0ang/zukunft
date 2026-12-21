@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
-from .base import Statistical
+from attrs import field, frozen
+
+from .base import Statistical, smoothing_weight
 
 
-@dataclass(frozen=True)
+@frozen
 class TSB(Statistical):
     """Smooth demand size and the probability of occurrence.
 
@@ -34,18 +35,10 @@ class TSB(Statistical):
     >>> model = models.TSB(alpha_d=0.2, alpha_p=0.1)
     """
 
-    alpha_d: float = 0.1
-    alpha_p: float = 0.1
+    alpha_d: float = field(default=0.1, validator=smoothing_weight)
+    alpha_p: float = field(default=0.1, validator=smoothing_weight)
 
     _supports_batch = True
-
-    def __post_init__(self) -> None:
-        """Check demand and probability smoothing weights."""
-        super().__post_init__()
-        if self.alpha_d is not None and not 0 <= self.alpha_d <= 1:
-            raise ValueError("alpha_d must be between 0 and 1")
-        if self.alpha_p is not None and not 0 <= self.alpha_p <= 1:
-            raise ValueError("alpha_p must be between 0 and 1")
 
     def settings(self) -> dict[str, Any]:
         """Map the demand and occurrence smoothing parameters to the kernel inputs."""

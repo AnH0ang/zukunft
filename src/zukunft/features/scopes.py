@@ -4,29 +4,13 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import polars as pl
+from attrs import evolve, field, frozen
 
-from ..base import Spec
-from ..base.frames import names
+from ..base.frames import name_tuple
 from ..panel import Length, Panel, steps
-
-
-@dataclass(frozen=True)
-class Scope(Spec, ABC):
-    """Reduction and the rows it can read."""
-
-    expressions: tuple[pl.Expr, ...]
-    fdr: float | None = None
-    kind: ClassVar[str]
-    full_history: ClassVar[bool] = False
-    cross_series: ClassVar[bool] = False
-
-    @abstractmethod
-    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
-        """Add the scoped features to the visible columns in one operation."""
 
 
 def as_expressions(expr: pl.Expr | Sequence[pl.Expr]) -> tuple[pl.Expr, ...]:
@@ -34,14 +18,33 @@ def as_expressions(expr: pl.Expr | Sequence[pl.Expr]) -> tuple[pl.Expr, ...]:
     return (expr,) if isinstance(expr, pl.Expr) else tuple(expr)
 
 
-@dataclass(frozen=True)
+@frozen
+class Scope(ABC):
+    """Reduction and the rows it can read."""
+
+    expressions: tuple[pl.Expr, ...] = field(converter=as_expressions)
+    fdr: float | None = None
+    kind: ClassVar[str]
+    full_history: ClassVar[bool] = False
+    cross_series: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a feature scope with the selected settings changed."""
+        return evolve(self, **changes)
+
+    @abstractmethod
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Add the scoped features to the visible columns in one operation."""
+
+
+@frozen
 class Window(Scope):
     """Reduce over a trailing or expanding window ending at each row."""
 
     kind = "window"
     n: Length | None = None
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         """Check that an explicit row count is positive."""
         if isinstance(self.n, int) and self.n < 1:
             raise ValueError("window length must be positive or None.")
@@ -82,10 +85,10 @@ def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> Window
     >>> from zukunft import lag
     >>> feature = window(lag("y", 1).sum().alias("total"), 7)
     """
-    return Window(as_expressions(expr), n=n)
+    return Window(expr, n=n)
 
 
-@dataclass(frozen=True)
+@frozen
 class History(Scope):
     """Reduce each series over its visible training history."""
 
@@ -122,16 +125,16 @@ def history(expr: pl.Expr | Sequence[pl.Expr]) -> History:
     >>> from zukunft import lag
     >>> feature = history(lag("y", 1).std().alias("volatility"))
     """
-    return History(as_expressions(expr))
+    return History(expr)
 
 
-@dataclass(frozen=True)
+@frozen
 class Across(Scope):
     """Reduce across series at the same timestamp."""
 
     kind = "across"
     cross_series = True
-    by: tuple[str, ...] = ()
+    by: tuple[str, ...] = field(default=(), converter=name_tuple)
 
     def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
         """Broadcast each reduction over the timestamp and optional grouping columns."""
@@ -160,7 +163,7 @@ def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = N
     >>> from zukunft import lag
     >>> feature = across(lag("y", 1).mean().alias("regional"), by="region")
     """
-    return Across(as_expressions(expr), by=tuple(names(by)))
+    return Across(expr, by=by)
 
 
 def iter_features(items: Sequence[Any]) -> Iterator[tuple[pl.Expr, Scope | None]]:

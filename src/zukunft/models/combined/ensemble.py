@@ -2,19 +2,19 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Any, Self
+from typing import Any
 
 import polars as pl
+from attrs import field, frozen
 
-from ...base.frames import Names, identity, names, qcols
+from ...base.frames import Names, identity, name_tuple, qcols
 from ...evaluation import combine, weights
 from ...metrics import Metric, mae
 from ...panel import Panel
 from .base import BaseNamedModel
 
 
-@dataclass(frozen=True, init=False)
+@frozen(init=False)
 class Ensemble(BaseNamedModel):
     """Combine named members on their original target scale.
 
@@ -46,10 +46,9 @@ class Ensemble(BaseNamedModel):
     """
 
     method: str
-    by: tuple[str, ...]
+    by: tuple[str, ...] = field(converter=name_tuple)
     metric: Metric
     trim: float
-    transforms: tuple = ()
 
     def __init__(
         self,
@@ -59,27 +58,19 @@ class Ensemble(BaseNamedModel):
         metric: Metric | None = None,
         cv: Any = 3,
         trim: float = 0.1,
-    ):
-        if not members or len(set(members)) != len(members):
-            raise ValueError("Ensemble requires distinct members")
+    ) -> None:
         if method not in ("mean", "median", "trimmed", "inverse_error", "best"):
             raise ValueError("unknown Ensemble method")
         if not 0 <= trim < 0.5:
             raise ValueError("Ensemble trim must be between zero and one half")
-        for key, value in dict(
+        self.__attrs_init__(
             members=members,
             method=method,
             metric=metric or mae(),
-            by=tuple(names(by)),
+            by=by,
             cv=cv,
             trim=trim,
-        ).items():
-            object.__setattr__(self, key, value)
-
-    def replace(self, **changes: Any) -> Self:
-        """Return a variant of the combination."""
-        options = {**vars(self), **changes}
-        return type(self)(*options.pop("members"), **options)
+        )
 
     @property
     def learned(self) -> bool:

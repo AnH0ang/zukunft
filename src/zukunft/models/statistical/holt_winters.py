@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import field, frozen
 
+from .base import smoothing_weight
 from .holt import Holt
 
 
-@dataclass(frozen=True)
+@frozen
 class HoltWinters(Holt):
     """Estimate a local level, linear trend and seasonal component.
 
@@ -44,10 +45,4 @@ class HoltWinters(Holt):
     >>> model = models.HoltWinters(season=12)
     """
 
-    gamma: float | None = None
-
-    def __post_init__(self) -> None:
-        """Check the seasonal smoothing weight."""
-        super().__post_init__()
-        if self.gamma is not None and not 0 <= self.gamma <= 1:
-            raise ValueError("gamma must be between 0 and 1")
+    gamma: float | None = field(default=None, validator=smoothing_weight)

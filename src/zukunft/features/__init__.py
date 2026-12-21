@@ -8,10 +8,7 @@ from .recursive import RecursiveFeatures as RecursiveFeatures
 from .scaling import rebase as rebase
 from .scaling import rolling_scale as rolling_scale
 from .scaling import rolling_source as rolling_source
-from .scopes import Across as Across
-from .scopes import History as History
 from .scopes import Scope as Scope
-from .scopes import Window as Window
 from .scopes import across, history, window
 from .scopes import feature_names as feature_names
 from .scopes import has_across as has_across

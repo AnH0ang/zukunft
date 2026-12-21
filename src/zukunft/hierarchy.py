@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 import polars as pl
+from attrs import evolve, field, frozen
 
-from .base import Spec
-from .base.frames import F, collect, qcols
+from .base.frames import F, collect, name_tuple, qcols
 from .panel import Panel
 
 if TYPE_CHECKING:
@@ -23,7 +22,7 @@ def level_label(level: Sequence[str]) -> str:
     return "/".join(level) or "total"
 
 
-@dataclass(frozen=True, init=False)
+@frozen(init=False)
 class Hierarchy:
     """Specify levels of aggregation, ending with the original panel keys.
 
@@ -48,14 +47,14 @@ class Hierarchy:
     levels: tuple[tuple[str, ...], ...]
 
     def __init__(self, *levels: Sequence[str]):
-        groups = tuple((s,) if isinstance(s, str) else tuple(s) for s in levels)
+        groups = tuple(map(name_tuple, levels))
         if not groups or not groups[-1] or len(set(groups)) != len(groups):
             raise ValueError("Hierarchy needs unique levels ending in nonempty bottom keys")
         if len(set(map(level_label, groups))) != len(groups):
             raise ValueError("Hierarchy level labels must be unique. Rename ambiguous columns.")
         if any(len(set(g)) != len(g) for g in groups):
             raise ValueError("Duplicate column within hierarchy level")
-        object.__setattr__(self, "levels", groups)
+        self.__attrs_init__(groups)
 
     def replace(self, *, levels: Sequence[Sequence[str]]) -> Hierarchy:
         """Return a new hierarchy with the specified levels.
@@ -249,22 +248,26 @@ def project_forecasts(
     return values[leaves] - weighted[:, leaves].T @ corrections
 
 
-@dataclass(frozen=True)
-class Reconciliation(Spec):
+@frozen
+class Reconciliation:
     hier: Hierarchy
     method: str
     nonnegative: bool
     shares: str
-    level: tuple[str, ...]
+    level: tuple[str, ...] = field(converter=name_tuple)
     kind = "reconcile"
     _constraint = True
     reconciles = True
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a reconciliation with the new settings checked against its hierarchy."""
+        return evolve(self, **changes)
 
     def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Any) -> pl.DataFrame:
         """Apply the fitted reconciliation to each forecast group."""
         return self.apply(frame, fitted=fitted)
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         if self.method not in {
             "bottom_up",
             "top_down",

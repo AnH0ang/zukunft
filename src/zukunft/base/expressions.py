@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Self
 
 import polars as pl
+from attrs import evolve, field, frozen
 
-from .contracts import Capabilities, Spec
+from .contracts import Capabilities
 
 if TYPE_CHECKING:
     from ..panel import Panel
@@ -29,14 +29,18 @@ def numerical(expr: pl.Expr, function: str, *, scalar: bool = True, **kwargs: An
     )
 
 
-@dataclass(frozen=True)
-class Kernel(Spec):
+@frozen
+class Kernel:
     """Fit and predict one series per group using Polars expressions."""
 
     fit: Callable[..., pl.Expr]
     predict: Callable[..., pl.Expr]
     capabilities: Capabilities
-    transforms: tuple = ()
+    transforms: tuple = field(default=(), converter=tuple)
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a kernel with the selected operations or settings changed."""
+        return evolve(self, **changes)
 
     def fit_groups(self, data: pl.DataFrame, panel: Panel, cols: tuple[str, ...]) -> pl.DataFrame:
         """Fit the expression kernel once per series."""

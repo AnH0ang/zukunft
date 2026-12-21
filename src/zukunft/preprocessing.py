@@ -4,25 +4,29 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import polars as pl
+from attrs import evolve, field, frozen, validators
 
-from .base import Spec
+from .base.frames import expr_eq
 from .outliers import Detector
 from .panel import Names, Panel, resolve_names
 
 __all__ = ["fill_gaps", "impute", "censor", "mask", "with_columns", "outliers"]
 
 
-@dataclass(frozen=True)
-class Stage(Spec):
+@frozen
+class Stage:
     """An operation on the training history."""
 
     name: str
     kind: ClassVar[str]
     excludes_labels: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a preprocessing stage with the selected settings changed."""
+        return evolve(self, **changes)
 
     def prepare(self, panel: Panel) -> Panel:
         """Restore the grid before splitting off future rows if required."""
@@ -33,7 +37,7 @@ class Stage(Spec):
         return history
 
 
-@dataclass(frozen=True)
+@frozen
 class FillGaps(Stage):
     kind = "fill_gaps"
 
@@ -61,14 +65,14 @@ def fill_gaps(*, name: str = "fill_gaps") -> FillGaps:
     return FillGaps(name)
 
 
-@dataclass(frozen=True)
+@frozen
 class Impute(Stage):
     kind = "impute"
     method: str
     on: Names | None
     value: float | None
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         if self.method not in {
             "linear",
             "nearest",
@@ -157,10 +161,10 @@ class BaseExclusion(Stage, ABC):
         return history.with_columns((prior | self.condition(panel)).alias("_zk_flag"))
 
 
-@dataclass(frozen=True)
+@frozen
 class Censor(BaseExclusion):
     kind = "censor"
-    when: pl.Expr
+    when: pl.Expr = field(eq=expr_eq, hash=False)
 
     def condition(self, panel: Panel) -> pl.Expr:
         return self.when.fill_null(False)
@@ -188,13 +192,13 @@ def censor(*, when: pl.Expr, name: str = "censor") -> Censor:
     return Censor(name, when)
 
 
-@dataclass(frozen=True)
+@frozen
 class Mask(BaseExclusion):
     kind = "mask"
     start: Any
     end: Any
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         if self.end < self.start:
             raise ValueError("mask requires start <= end.")
 
@@ -230,10 +234,10 @@ def mask(start: Any, end: Any, *, name: str = "mask") -> Mask:
     return Mask(name, start, end)
 
 
-@dataclass(frozen=True)
+@frozen
 class WithColumns(Stage):
     kind = "with_columns"
-    expressions: tuple[pl.Expr, ...]
+    expressions: tuple[pl.Expr, ...] = field(converter=tuple)
 
     def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
         return history.with_columns(
@@ -263,15 +267,11 @@ def with_columns(*exprs: pl.Expr, name: str = "with_columns") -> WithColumns:
     return WithColumns(name, exprs)
 
 
-@dataclass(frozen=True)
+@frozen
 class Outliers(Stage):
     kind = "outliers"
     detector: Detector
-    method: str
-
-    def __post_init__(self) -> None:
-        if self.method not in {"clip", "null", "replace", "mask"}:
-            raise ValueError("outliers method must be clip, replace, null or mask.")
+    method: str = field(validator=validators.in_(("clip", "null", "replace", "mask")))
 
     def apply(self, panel: Panel, history: pl.LazyFrame) -> pl.LazyFrame:
         bounds = self.detector.detect(panel.replace(frame=history))

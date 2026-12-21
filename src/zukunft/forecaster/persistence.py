@@ -16,8 +16,6 @@ import numpy as np
 import polars as pl
 import scipy
 
-from .legacy import class_path, legacy_spec
-
 _FORMAT = "2"
 
 
@@ -169,28 +167,12 @@ def restore(path: Path) -> Any:
     for key, installed in version_stamp().items():
         if key in ("polars", "zukunft") and stamp.get(key) != installed:
             raise ValueError(f"load needs {key}=={stamp.get(key)}. Installed {installed}")
-    legacy = "format" not in stamp
-    if not legacy and stamp["format"] != _FORMAT:
-        raise ValueError(f"Unknown saved model format {stamp['format']!r}")
+    saved_format = stamp.get("format")
+    if saved_format != _FORMAT:
+        raise ValueError(f"Unknown saved model format {saved_format!r}")
     cache: dict[str, Any] = {}
 
     class Reader(pickle.Unpickler):
-        def find_class(self, module: str, name: str) -> Any:
-            if module.startswith("zukunft."):
-                module, name = class_path(module, name)
-            cls = super().find_class(module, name)
-            if legacy and (module, name) in {
-                ("zukunft.adjustments", "Adjustment"),
-                ("zukunft.features", "Scope"),
-                ("zukunft.metrics", "Metric"),
-                ("zukunft.outliers", "Detector"),
-                ("zukunft.preprocessing", "Stage"),
-                ("zukunft.transforms", "Stage"),
-                ("zukunft.uncertainty", "Uncertainty"),
-            }:
-                return legacy_spec(module, cls)
-            return cls
-
         def persistent_load(self, ref: tuple) -> Any:
             kind, relative, *config = ref
             if relative not in cache:

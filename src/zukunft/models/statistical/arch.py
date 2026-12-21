@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
-from .base import Statistical
+from attrs import field, frozen
+
+from .base import Statistical, positive_integer
 
 
-@dataclass(frozen=True)
+@frozen
 class ARCH(Statistical):
     """Model conditional variance with lagged squared innovations.
 
@@ -37,13 +38,7 @@ class ARCH(Statistical):
     >>> model = models.ARCH(p=2)
     """
 
-    p: int = 1
-
-    def __post_init__(self) -> None:
-        """Check the ARCH order."""
-        super().__post_init__()
-        if type(self.p) is not int or self.p < 1:
-            raise ValueError("p requires a positive integer")
+    p: int = field(default=1, validator=positive_integer)
 
     def settings(self) -> dict[str, Any]:
         """Encode the ARCH and GARCH lag orders for the volatility kernel."""

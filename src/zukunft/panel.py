@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Any
 
 import polars as pl
 import polars.selectors as cs
+from attrs import evolve, field, frozen
 
 __all__ = ["Panel", "Roles"]
 
@@ -102,7 +102,7 @@ def reserved_names(name: str) -> bool:
     )
 
 
-@dataclass(frozen=True, eq=False)
+@frozen(eq=False)
 class Offsets(Mapping[str, int]):
     """Immutable offsets that also survive pickle serialization."""
 
@@ -121,7 +121,7 @@ class Offsets(Mapping[str, int]):
         raise KeyError(key)
 
 
-@dataclass(frozen=True)
+@frozen
 class Roles:
     """Column roles after selector resolution.
 
@@ -162,7 +162,7 @@ class Roles:
     weight: str | None = None
 
 
-@dataclass(frozen=True, init=False)
+@frozen(init=False, slots=False)
 class Panel:
     """Declare one regularly spaced target for each combination of keys.
 
@@ -206,7 +206,7 @@ class Panel:
     [2, None]
     """
 
-    frame: pl.LazyFrame
+    frame: pl.LazyFrame = field(eq=id)
     keys: tuple[str, ...]
     time: str
     freq: str
@@ -218,11 +218,11 @@ class Panel:
     lead: Mapping[str, int]
     delay: Mapping[str, int]
     cutoff: Cutoff
-    _hierarchy: Any = field(default=None, repr=False)
-    _omitted: tuple[str, ...] = field(default=(), repr=False)
-    _masked: pl.LazyFrame | None = field(default=None, init=False, repr=False, compare=False)
-    _starts: pl.DataFrame | None = field(default=None, init=False, repr=False, compare=False)
-    _eager_height: int | None = field(default=None, init=False, repr=False, compare=False)
+    _hierarchy: Any = field(default=None, repr=False, alias="_hierarchy")
+    _omitted: tuple[str, ...] = field(default=(), repr=False, alias="_omitted")
+    _masked: pl.LazyFrame | None = field(default=None, init=False, repr=False, eq=False)
+    _starts: pl.DataFrame | None = field(default=None, init=False, repr=False, eq=False)
+    _eager_height: int | None = field(default=None, init=False, repr=False, eq=False)
 
     def __init__(
         self,
@@ -246,28 +246,15 @@ class Panel:
             raise TypeError("Panel requires a Polars DataFrame or LazyFrame.")
         lf = frame.lazy()
         schema = lf.collect_schema()
-        attrs: dict[str, Any] = dict(
-            frame=lf,
-            time=time,
-            freq=freq,
-            target=target,
-            weight=weight,
-            cutoff=cutoff,
-            _hierarchy=_hierarchy,
-            _omitted=_omitted,
-            _eager_height=frame.height if isinstance(frame, pl.DataFrame) else None,
-        )
-        occupied = [time, target] + ([weight] if weight is not None else [])
-        for role, names in (
-            ("keys", keys),
-            ("static", static),
-            ("known", known),
-            ("observed", observed),
-        ):
-            attrs[role] = resolve_names(schema, names)
-            occupied.extend(attrs[role])
-        if not attrs["keys"]:
+        keys = resolve_names(schema, keys)
+        static = resolve_names(schema, static)
+        known = resolve_names(schema, known)
+        observed = resolve_names(schema, observed)
+        if not keys:
             raise ValueError("Panel needs at least one key column.")
+        occupied = [time, target, *keys, *static, *known, *observed]
+        if weight is not None:
+            occupied.append(weight)
         for name in occupied:
             if not isinstance(name, str) or name not in schema:
                 raise ValueError(
@@ -293,15 +280,35 @@ class Panel:
                 raise ValueError(f"Panel frequency {freq!r} is incompatible with {dtype}.")
         else:
             raise ValueError("Panel time must be a Date, Datetime or integer column.")
-        for opt, mapping, role in (("lead", lead, "known"), ("delay", delay, "observed")):
+
+        def offsets(
+            opt: str, mapping: Mapping[str, Length] | None, role: str, columns: tuple[str, ...]
+        ) -> Offsets:
             pairs = []
             for name, value in (mapping or {}).items():
-                if name not in attrs[role]:
+                if name not in columns:
                     raise ValueError(f"Panel {opt} for {name!r} requires a {role} column.")
                 pairs.append((name, steps(value, freq)))
-            attrs[opt] = Offsets(tuple(pairs))
-        for name, value in attrs.items():
-            object.__setattr__(self, name, value)
+            return Offsets(tuple(pairs))
+
+        self.__attrs_init__(
+            frame=lf,
+            keys=keys,
+            time=time,
+            freq=freq,
+            target=target,
+            static=static,
+            known=known,
+            observed=observed,
+            weight=weight,
+            lead=offsets("lead", lead, "known", known),
+            delay=offsets("delay", delay, "observed", observed),
+            cutoff=cutoff,
+            _hierarchy=_hierarchy,
+            _omitted=_omitted,
+        )
+        if isinstance(frame, pl.DataFrame):
+            object.__setattr__(self, "_eager_height", frame.height)
 
     @property
     def roles(self) -> Roles:
@@ -317,13 +324,17 @@ class Panel:
 
     def replace(self, **changes: Any) -> Panel:
         """Return a variant, resolving any new selectors and checking the schema."""
-        return replace(self, **changes)
+        return evolve(self, **changes)
 
     def __getstate__(self) -> dict[str, Any]:
         """Keep the public frame and discard the cached execution plan."""
         # A saved panel needs only its public frame, never a second copy of
         # the same data in the input's original row order.
         return {k: v for k, v in vars(self).items() if k not in ("_masked", "_starts")}
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        """Restore a saved panel without its transient execution plans."""
+        vars(self).update(_masked=None, _starts=None, **state)
 
     def cutoffs(self) -> pl.LazyFrame:
         """Resolve the last training timestamp for each series."""

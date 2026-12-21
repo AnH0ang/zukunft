@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from pathlib import Path
 from typing import Any, overload
 
 import polars as pl
+from attrs import evolve
 
 from .base.frames import Frame, collect, finish, identity
 from .evaluation import with_actual
@@ -62,7 +62,7 @@ def run_scenarios(
         if not models or set(models) - set(f.spec.models):
             raise ValueError("models must name fitted models")
         spec = f.spec.replace(models=f.spec.dependencies(models))
-        f = replace(f, spec=spec, _leaves={k: v for k, v in f._leaves.items() if k in spec.models})
+        f = evolve(f, spec=spec, _leaves={k: v for k, v in f._leaves.items() if k in spec.models})
     results = []
     for label, edits in s.items():
         edited = edit_panel(f, edits, horizon, models) if edits else None

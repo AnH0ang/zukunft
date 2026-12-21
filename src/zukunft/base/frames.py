@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, TypeVar, cast, overload
 from uuid import uuid4
 
 import polars as pl
+from attrs import cmp_using
 
 from .batches import series_batches
 
@@ -19,10 +20,13 @@ Frame = pl.DataFrame | pl.LazyFrame
 F = TypeVar("F", bound=Frame)
 Names = str | Sequence[str] | None
 
+# Polars overloads == to build a new expression, including in generated equality methods.
+expr_eq = cmp_using(eq=lambda a, b: a is b or a.meta.eq(b))
 
-def names(by: Names) -> list[str]:
-    """Normalize a single name or sequence to a list."""
-    return [by] if isinstance(by, str) else list(by or ())
+
+def name_tuple(by: Names) -> tuple[str, ...]:
+    """Keep a single column name intact when normalizing a sequence."""
+    return (by,) if isinstance(by, str) else tuple(by or ())
 
 
 def collect(source: F, result: pl.LazyFrame) -> F:

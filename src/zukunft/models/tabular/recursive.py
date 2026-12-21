@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import numpy as np
 import polars as pl
+from attrs import field, frozen, validators
 
 from ...base import Capabilities
 from ...features import RecursiveFeatures, featurize, lag_names
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from ...forecaster.paths import PathSampler
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True, slots=False)
 class Recursive(Tabular):
     """Feed each prediction back into the feature plan for the next step.
 
@@ -79,17 +79,11 @@ class Recursive(Tabular):
     """
 
     lookback: int | str | None = None
-    observed: str | None = None
+    observed: str | None = field(default=None, validator=validators.in_((None, "hold")))
 
     _capabilities = Capabilities(requires_h=False, sampling=True)
     _history_only = True
     _split_paths = False
-
-    def __post_init__(self) -> None:
-        """Check the treatment of observed inputs."""
-        super().__post_init__()
-        if self.observed not in (None, "hold"):
-            raise ValueError("Recursive observed must be 'hold' or None")
 
     def validate_roles(self, panel: Panel) -> None:
         """Check group keys and require a hold policy for lagged observations."""

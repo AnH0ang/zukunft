@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 
 import polars as pl
+from attrs import field, frozen
 
 from ..base.frames import qname, quantiles
-from .base import BaseDerivedMetric, Metric, custom
+from .base import BaseDerivedMetric, Metric, custom, metric_fields
 from .inputs import MetricInputs
 
 _actual = pl.col("actual")
@@ -23,20 +23,21 @@ def pinball_loss(levels: tuple[float, ...]) -> pl.Expr:
     return pl.mean_horizontal(losses)
 
 
-@dataclass(frozen=True)
+def _levels(q: float | Sequence[float] | None) -> tuple[float, ...]:
+    return quantiles([q] if isinstance(q, (int, float)) else q)
+
+
+@frozen(field_transformer=metric_fields)
 class Pinball(BaseDerivedMetric):
     """Score the requested quantiles or infer them from the forecast columns."""
 
     name: str = "pinball"
+    q: tuple[float, ...] = field(default=None, converter=_levels)
     infer_quantiles: bool = field(init=False)
-    q: float | Sequence[float] | None = None
 
-    def __post_init__(self) -> None:
-        """Normalize explicit probabilities and record whether to infer them."""
-        levels = quantiles([self.q] if isinstance(self.q, (int, float)) else self.q)
-        object.__setattr__(self, "q", levels)
-        object.__setattr__(self, "infer_quantiles", not levels)
-        super().__post_init__()
+    @infer_quantiles.default
+    def _infer_quantiles(self) -> bool:
+        return not self.q
 
     def score(self, inputs: MetricInputs | None) -> pl.Expr:
         """Average pinball loss over observations and quantile levels."""
@@ -44,7 +45,6 @@ class Pinball(BaseDerivedMetric):
             if inputs is None:
                 return pl.col("_zk_pinball").mean()
             return pinball_loss(inputs.levels(self.name)).mean()
-        assert isinstance(self.q, tuple)
         return pinball_loss(self.q).mean()
 
 
@@ -70,7 +70,7 @@ def pinball(q: float | Sequence[float] | None = None) -> Metric:
     return Pinball(q=q)
 
 
-@dataclass(frozen=True)
+@frozen(field_transformer=metric_fields)
 class CRPS(Pinball):
     """Approximate the continuous ranked probability score from forecast quantiles."""
 

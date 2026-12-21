@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import numpy as np
 import polars as pl
+from attrs import frozen
 
 from ...features import featurize
 from ...panel import Panel
@@ -15,7 +15,7 @@ from .fitted import FittedTabular
 from .frames import partition_groups, validate_finite
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True, slots=False)
 class MultiOutput(Tabular):
     """Fit a single regressor with a matrix of targets.
 
@@ -108,7 +108,7 @@ class MultiOutput(Tabular):
         )
         validate_finite(frame, fitted.names)
         times = future.select(*ids, "__step").collect()
-        for group, df in partition_groups(frame, self.by or (), fitted.merged).items():
+        for group, df in partition_groups(frame, self.by, fitted.merged).items():
             if (1, group) not in fitted.models:
                 raise ValueError(f"No fitted estimator for group {group}, refit the model")
             model = fitted.models[1, group]

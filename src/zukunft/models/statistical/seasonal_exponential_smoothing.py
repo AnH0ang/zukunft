@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import frozen
 
 from .simple_exponential_smoothing import SimpleExponentialSmoothing
 
 
-@dataclass(frozen=True)
+@frozen
 class SeasonalExponentialSmoothing(SimpleExponentialSmoothing):
     """Fit a separate exponential smoother for each seasonal position.
 

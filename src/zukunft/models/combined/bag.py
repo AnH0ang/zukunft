@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
+from attrs import field, frozen
 
 from ...base.batches import inputs
 from ...panel import Panel
 from .base import BaseNestedModel
 
 
-@dataclass(frozen=True)
+@frozen
 class Bag(BaseNestedModel):
     """Refit a stochastic model with several independent seeds.
 
@@ -39,7 +39,7 @@ class Bag(BaseNestedModel):
 
     model: Any
     seeds: int | tuple[int, ...] = 5
-    transforms: tuple = ()
+    transforms: tuple = field(default=(), converter=tuple)
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the columns used by each replica."""

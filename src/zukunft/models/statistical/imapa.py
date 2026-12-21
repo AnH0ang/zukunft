@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import frozen
 
 from .base import Statistical
 
 
-@dataclass(frozen=True)
+@frozen
 class IMAPA(Statistical):
     """Average intermittent demand forecasts over multiple aggregation levels.
 

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import field, frozen, validators
 
 from .base import Statistical
 
 
-@dataclass(frozen=True)
+@frozen
 class Theta(Statistical):
     """Combine the trend and smoothed theta lines.
 
@@ -31,12 +31,7 @@ class Theta(Statistical):
     >>> model = models.Theta(method="dynamic")
     """
 
-    method: str = "standard"
-
-    def __post_init__(self) -> None:
-        """Check the theta method."""
-        super().__post_init__()
-        if self.method not in ("standard", "optimized", "dynamic", "dynamic_optimized"):
-            raise ValueError(
-                "Theta method must be standard, optimized, dynamic or dynamic_optimized"
-            )
+    method: str = field(
+        default="standard",
+        validator=validators.in_(("standard", "optimized", "dynamic", "dynamic_optimized")),
+    )

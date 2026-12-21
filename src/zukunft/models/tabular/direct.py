@@ -3,9 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
 
 import polars as pl
+from attrs import converters, field, frozen
 
 from ...features import rolling_source
 from ...panel import Panel
@@ -15,7 +15,7 @@ from .fitted import FittedTabular
 from .frames import positive_steps, training_grid
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True, slots=False)
 class Direct(Tabular):
     """Fit one independent regressor per horizon step or block.
 
@@ -72,19 +72,19 @@ class Direct(Tabular):
     """
 
     block: int | str = 1
-    steps: Sequence[int | str] | None = None
+    steps: tuple[int | str, ...] | None = field(default=None, converter=converters.optional(tuple))
 
     # Horizon models consume whole matrices. Preserve column layout for
     # backends that accept it.
     _column_major = True
 
-    def __post_init__(self) -> None:
-        """Validate estimator options and normalize feature settings."""
-        super().__post_init__()
-        if self.steps is not None:
-            if self.block != 1 or not self.steps or len(set(self.steps)) != len(self.steps):
-                raise ValueError("Direct steps must be nonempty and unique, with no block")
-            object.__setattr__(self, "steps", tuple(self.steps))
+    def __attrs_post_init__(self) -> None:
+        """Check the selected steps and block width."""
+        super().__attrs_post_init__()
+        if self.steps is not None and (
+            self.block != 1 or not self.steps or len(set(self.steps)) != len(self.steps)
+        ):
+            raise ValueError("Direct steps must be nonempty and unique, with no block")
         if isinstance(self.block, int) and self.block < 1:
             raise ValueError("Direct block must be positive or 'all'")
 

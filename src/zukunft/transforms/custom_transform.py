@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from typing import Protocol
 
 import polars as pl
+from attrs import field, frozen
 
-from ..base.frames import names
+from ..base.frames import expr_eq
 from ..panel import Panel
 from .base import Stage
 
@@ -46,15 +46,15 @@ class Transform(Protocol):
         ...
 
 
-@dataclass(frozen=True)
+@frozen
 class CustomTransform(Stage):
     """Apply user-defined Polars expressions with fitted group parameters."""
 
     kind = "custom"
     _prefix_state = False
-    state: tuple[pl.Expr, ...]
-    forward: pl.Expr
-    inverse: pl.Expr
+    state: tuple[pl.Expr, ...] = field(converter=tuple)
+    forward: pl.Expr = field(eq=expr_eq, hash=False)
+    inverse: pl.Expr = field(eq=expr_eq, hash=False)
 
     def fit(self, panel: Panel) -> pl.LazyFrame:
         """Check state names for collisions and evaluate the supplied aggregations."""
@@ -116,9 +116,9 @@ def custom(
     """
     return CustomTransform(
         name,
-        by=tuple(names(by)),
+        by=by,
         on=apply.meta.output_name(),
-        state=tuple(state),
+        state=state,
         forward=apply,
         inverse=invert,
     )

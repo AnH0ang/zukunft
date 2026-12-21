@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import polars as pl
+from attrs import define, field
 
 from ...panel import Panel
 from .estimators import Encoder, adapter
@@ -17,7 +17,7 @@ if TYPE_CHECKING:
     from .base import Tabular
 
 
-@dataclass
+@define
 class EstimatorSet:
     """Store the encoder and estimators trained on one group's features."""
 
@@ -41,7 +41,7 @@ class EstimatorSet:
         return result
 
 
-@dataclass
+@define(eq=False)
 class FittedTabular:
     """Store fitted regressors by training step and group."""
 
@@ -51,10 +51,10 @@ class FittedTabular:
     plan: dict[int, list[int]]
     merged: set[tuple[Any, ...]]
     training: Panel = field(repr=False)
-    models: dict[tuple[int, tuple[Any, ...]], EstimatorSet] = field(default_factory=dict)
+    models: dict[tuple[int, tuple[Any, ...]], EstimatorSet] = field(factory=dict)
     history: pl.DataFrame | None = field(default=None, repr=False)
     tail: pl.DataFrame | None = field(default=None, repr=False)
-    future_rows: dict[int, pl.DataFrame] = field(default_factory=dict, repr=False)
+    future_rows: dict[int, pl.DataFrame] = field(factory=dict, repr=False)
     unseen: pl.DataFrame | None = None
 
     def insample(self) -> pl.DataFrame:
@@ -98,7 +98,7 @@ class FittedTabular:
         """Predict each group with its fitted estimator for the given step."""
         validate_finite(frame, self.names)
         rows = []
-        for group, df in partition_groups(frame, self.spec.by or (), self.merged).items():
+        for group, df in partition_groups(frame, self.spec.by, self.merged).items():
             if (clamp, group) not in self.models:
                 raise ValueError(f"No fitted estimator for group {group}, refit the model")
             model = self.models[clamp, group]
@@ -107,7 +107,7 @@ class FittedTabular:
 
     def prediction_columns(self, panel: Panel) -> list[str]:
         """List the identifiers, features and group labels needed for prediction."""
-        return list(dict.fromkeys([*panel.keys, panel.time, *self.names, *(self.spec.by or ())]))
+        return list(dict.fromkeys([*panel.keys, panel.time, *self.names, *self.spec.by]))
 
     def combine_predictions(self, panel: Panel, parts: list[pl.DataFrame]) -> pl.DataFrame:
         """Record unseen categories per series and sort predictions by key and time."""

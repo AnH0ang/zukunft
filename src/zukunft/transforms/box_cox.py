@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import polars as pl
+from attrs import frozen
 
 from ..base.expressions import numerical
-from ..base.frames import names
 from ..panel import Names, Panel
 from .base import BasePointTransform, state_prefix
 
 
-@dataclass(frozen=True)
+@frozen
 class BoxCox(BasePointTransform):
     """Transform positive values using a fixed or estimated power."""
 
@@ -74,4 +73,4 @@ def boxcox(
     --------
     >>> stage = boxcox(by="store")
     """
-    return BoxCox(name, lmbda, by=tuple(names(by)), on=on)
+    return BoxCox(name, lmbda, by=by, on=on)

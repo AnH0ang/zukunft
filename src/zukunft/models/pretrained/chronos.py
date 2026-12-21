@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from importlib import import_module
 from typing import Any
 
 import polars as pl
+from attrs import frozen
 
 from ...base import Capabilities
 from ...panel import Panel
@@ -15,7 +15,7 @@ from .base import _COVARIATES, _TARGET_ONLY, Pretrained, checkpoint_config, targ
 from .outputs import prediction_frame
 
 
-@dataclass(frozen=True)
+@frozen
 class Chronos(Pretrained):
     """Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint.
 
@@ -50,14 +50,14 @@ class Chronos(Pretrained):
         covariates = (
             pipeline in {"Chronos2Pipeline", "Chronos3Pipeline"}
             if pipeline
-            else any(f"chronos-{v}" in str(self.checkpoint).lower() for v in (2, 3))
+            else any(f"chronos-{v}" in self.checkpoint.lower() for v in (2, 3))
         )
         return _COVARIATES if covariates else _TARGET_ONLY
 
     def load_model(self, panel: Panel, h: int, context: int) -> Any:
         """Initialize Chronos for the configured checkpoint."""
         return import_module("chronos").BaseChronosPipeline.from_pretrained(
-            str(self.checkpoint), **self.revision_options
+            self.checkpoint, **self.revision_options
         )
 
     def predict_batch(

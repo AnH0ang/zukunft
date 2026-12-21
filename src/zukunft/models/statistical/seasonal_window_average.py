@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import frozen
 
 from .window_average import WindowAverage
 
 
-@dataclass(frozen=True)
+@frozen
 class SeasonalWindowAverage(WindowAverage):
     """Average the last window complete seasons by seasonal position.
 

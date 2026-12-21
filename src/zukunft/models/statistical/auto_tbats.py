@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import frozen
 
 from .tbats import TBATS
 
 
-@dataclass(frozen=True)
+@frozen
 class AutoTBATS(TBATS):
     """Search the Box-Cox, trend and damping options of TBATS.
 

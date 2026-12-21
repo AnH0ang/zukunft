@@ -1,6 +1,6 @@
 """Numerical parity against the optional packages using local miniature checkpoints."""
 
-from dataclasses import replace
+from copy import replace
 
 import numpy as np
 import polars as pl

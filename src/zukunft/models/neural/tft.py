@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from .base import NetworkShape, Neural
+from attrs import field, frozen
+
+from .base import NetworkShape, Neural, validate_heads
 
 if TYPE_CHECKING:
     from .network import Network
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class TFT(Neural):
     """Gated temporal fusion with recurrent and attention layers.
 
@@ -47,18 +48,12 @@ class TFT(Neural):
     >>> model = zk.models.TFT(context=24, max_updates=10)
     """
 
-    n_heads: int = 4
+    n_heads: int = field(default=4, validator=validate_heads)
     hidden_size: int = 128
     n_layers: int = 1
     dropout: float = 0.1
     scaler: str | None = "robust"
     _sample_windows = True
-
-    def __post_init__(self) -> None:
-        """Check that the hidden units split evenly across attention heads."""
-        super().__post_init__()
-        if self.n_heads < 1 or self.hidden_size % self.n_heads:
-            raise ValueError("hidden_size must be a multiple of n_heads")
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a fusion transformer for static, known and observed inputs."""

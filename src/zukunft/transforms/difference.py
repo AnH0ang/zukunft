@@ -2,16 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-
 import polars as pl
+from attrs import frozen
 
 from ..base.expressions import numerical
 from ..panel import Length, Panel, step_distance, steps
 from .base import Stage
 
 
-@dataclass(frozen=True)
+@frozen
 class Difference(Stage):
     """Subtract observations separated by a fixed lag."""
 
@@ -21,7 +20,7 @@ class Difference(Stage):
     season: Length
     max_diffs: int = 1
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         """Check that an integer lag is positive."""
         if isinstance(self.season, int) and self.season < 1:
             raise ValueError("diff needs a positive lag.")
@@ -131,13 +130,13 @@ def diff(k: Length = 1, *, name: str = "diff") -> Difference:
     return Difference(name, k)
 
 
-@dataclass(frozen=True)
+@frozen
 class AutoDifference(Difference):
     """Choose the differencing order separately for each series."""
 
     kind = "auto_diff"
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         """Validate the lag and the maximum number of differences."""
         if self.max_diffs < 1 or (isinstance(self.season, int) and self.season < 1):
             raise ValueError("auto_diff needs positive max_diffs and season.")

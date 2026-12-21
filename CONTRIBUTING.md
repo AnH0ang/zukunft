@@ -51,6 +51,11 @@ defines the `NBEATS` specification, its residual blocks and the `nbeats` search
 space. Import PyTorch and define the network inside `build_network` so users can
 configure the model without installing PyTorch.
 
+Use `@attrs.frozen` for specifications and `@attrs.define` for mutable fitted
+state. Put normalization and validation on fields so `.replace()` applies the
+same rules as construction. Use `__attrs_post_init__` for checks that depend
+on several settings.
+
 Time-series calculators live in public modules under `src/zukunft/ts/`, grouped
 by topic. For example, `zukunft.ts.summary.mean` is also available as
 `zukunft.ts.mean`. Export new calculators from `ts/__init__.py` and add them
@@ -59,14 +64,16 @@ to the relevant presets in `ts/presets.py`.
 For a metric that only needs forecast columns, return an aliased Polars
 aggregation with `custom`, as in `metrics/point.py`. For scores that need
 extra inputs, implement `BaseDerivedMetric.score` as in `metrics/relative.py`.
-That method supplies the formula for both `metric.expr` and `evaluate`.
+Use `@frozen(field_transformer=metric_fields)` to preserve the
+constructor argument order and build `metric.expr` after the inputs are set.
+The score method supplies the formula for both `metric.expr` and `evaluate`.
 Export the factory from `metrics/__init__.py`. Test the standalone expression
 and grouped evaluation, including a renamed score.
 
 Keep each reversible transform and its public constructor in the same
 module under `transforms/`. The pipeline applies stages in declaration order
-and inverts them in reverse order. Record changes to saved class paths in
-`forecaster/legacy.py` and test loading a saved fit.
+and inverts them in reverse order. Test that predictions survive saving
+and loading a fitted forecaster.
 
 ## Forecasting changes
 

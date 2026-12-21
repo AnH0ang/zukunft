@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from math import ceil
-from typing import TYPE_CHECKING, Any, ClassVar, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Sequence
 
 import numpy as np
 import polars as pl
+from attrs import evolve, field, frozen, validators
 
-from .base import Spec
-from .base.frames import Names, names, qname, quantiles
+from .base.frames import Names, name_tuple, qname, quantiles
 from .panel import Panel
 
 if TYPE_CHECKING:
@@ -40,8 +39,8 @@ def interval(*widths: float) -> list[float]:
     return list(quantiles([(1 + s * w) / 2 for w in widths for s in (-1, 1)]))
 
 
-@dataclass(frozen=True, kw_only=True)
-class Uncertainty(Spec):
+@frozen(kw_only=True)
+class Uncertainty:
     """Common behavior for interval strategies and point-only validation runs."""
 
     kind: ClassVar[str] = "_point"
@@ -50,6 +49,10 @@ class Uncertainty(Spec):
     _path_intervals: ClassVar[bool] = False
     n: int = 500
     seed: int = 0
+
+    def replace(self, **changes: Any) -> Self:
+        """Return the same interval strategy with updated settings."""
+        return evolve(self, **changes)
 
     def check_model(self, name: str, model: Any) -> None:
         """Validate model requirements that are independent of the panel."""
@@ -73,7 +76,7 @@ def point_only() -> Uncertainty:
     return Uncertainty()
 
 
-@dataclass(frozen=True)
+@frozen
 class Native(Uncertainty):
     kind = "native"
     _native = True
@@ -96,7 +99,7 @@ def native() -> Native:
     return Native()
 
 
-@dataclass(frozen=True)
+@frozen
 class QuantileRegression(Uncertainty):
     kind = "quantile_regression"
     _model_intervals = True
@@ -145,17 +148,13 @@ def series_scales(p: Panel) -> pl.DataFrame:
     )
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class Conformal(Uncertainty):
     kind = "conformal"
     cv: Any = 4
-    by: tuple[str, ...] = ()
-    method: str = "distribution"
+    by: tuple[str, ...] = field(default=(), converter=name_tuple)
+    method: str = field(default="distribution", validator=validators.in_(("distribution", "error")))
     transfer: Any = None
-
-    def __post_init__(self) -> None:
-        if self.method not in ("distribution", "error"):
-            raise ValueError("conformal method must be 'distribution' or 'error'")
 
     def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
         if h > fitted.h:
@@ -289,15 +288,15 @@ def conformal(
     >>> conformal(cv=5, by="region").by
     ('region',)
     """
-    return Conformal(cv=cv, by=tuple(names(by)), method=method, transfer=transfer)
+    return Conformal(cv=cv, by=by, method=method, transfer=transfer)
 
 
-@dataclass(frozen=True)
+@frozen
 class Bootstrap(Uncertainty):
     kind = "bootstrap"
     _path_intervals = True
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         if self.n < 1:
             raise ValueError("bootstrap requires n >= 1")
 
