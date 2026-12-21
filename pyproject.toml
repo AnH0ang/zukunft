@@ -31,6 +31,7 @@ timegpt = ["nixtla"]
 
 [dependency-groups]
 dev = [
+    "asv>=0.6.6",
     "maturin==1.16.0",
     "pytest>=8",
     "pytest-cov",
@@ -42,7 +43,6 @@ dev = [
     "import-linter",
     "validate-pyproject",
     "pytest-sugar>=1.1.1",
-    "psutil; sys_platform == 'win32'",
 ]
 docs = ["zensical==0.1.7", "mkdocs-jupyter", "mkdocstrings[python]", "griffe", "ipykernel"]
 reference = [
@@ -67,7 +67,6 @@ include = [
     { path = "src/conftest.py", format = "sdist" },
     { path = "tests/**/*.py", format = "sdist" },
     { path = "tests/reference/data/*", format = "sdist" },
-    { path = "benchmarks/**/*.py", format = "sdist" },
     { path = "tools/smoke.py", format = "sdist" },
     { path = "tools/reference/neural_fixture.py", format = "sdist" },
     { path = "tools/reference/volatility*.py", format = "sdist" },

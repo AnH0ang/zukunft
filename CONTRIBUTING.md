@@ -61,8 +61,9 @@ to the relevant presets in `ts/presets.py`.
   and NumPy versions. For SciPy 1.16 and later on Linux x86-64, use
   the same OpenBLAS kernel for generation and testing. The filename
   records the kernel loaded by SciPy.
-- Run the relevant benchmark suite with `just bench`. Record the host,
-  dataset, model, sample size, lock file and thread count with published results.
+- Run `just bench` to try the benchmarks on the current commit. The
+  [ASV guide](benchmarks/README.md) covers comparing commits and
+  updating the results in the documentation.
 
 ## Release verification
 
@@ -77,12 +78,6 @@ core and extras. When optional runtimes require separate environments,
 pass their coverage data files, including the source-only smoke run, as
 arguments to `just release-check`. The recipe combines their measurements
 with the main test run before checking the threshold.
-
-Follow the [benchmark protocol](benchmarks/README.md) to record the six
-suites. Run `just benchmark-check` to validate the report selected by
-`benchmarks/results/latest.txt` or pass a specific JSON file as an argument.
-The release recipe includes this check. Review the numerical diagnostics
-and the generated documentation before tagging a release.
 
 Run the Wheels and release workflow manually on the candidate revision
 with TestPyPI disabled. It builds all seven wheels, checks their ABI tags

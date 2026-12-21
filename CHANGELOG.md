@@ -4,7 +4,8 @@
 
 - Requires Python 3.13 or newer. The native extension uses the CPython 3.13
   stable ABI. Core dependencies start at Polars 2.2, NumPy 2.1 and SciPy 1.14.1.
-- Benchmark measurements, baselines and forecast diagnostics use JSON.
+- Added an interactive [ASV benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
+  comparing zukunft with StatsForecast, MLForecast, NeuralForecast and tsfresh.
 - Matched tsfresh 0.22.0 spectral kurtosis and absolute maxima. The efficient
   preset now has 784 expressions. Spectral summaries and Welch power
   estimates use fast Fourier transforms.
@@ -20,8 +21,8 @@
   Estimated damping follows the StatsForecast convention.
 - Added backtesting, scoring, calibration, path sampling, hierarchy
   reconciliation, scenarios, tuning, routing and Altair charts.
-- Added fitted model storage, reference fixtures, integration tests, a
-  benchmark harness and executable documentation.
+- Added fitted model storage, reference fixtures, integration tests and
+  executable documentation.
 - Stabilized TBATS initialization and inverse Box-Cox intervals across
   platforms. Matched native ARCH and GARCH variance calculations for
   both generations of SciPy's SLSQP solver.
@@ -30,6 +31,3 @@
   masked future rows.
 - Aligned training windows, scaling, losses and the NHITS, NBEATS,
   PatchTST and TFT training runs with NeuralForecast.
-
-The [benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
-compares runtime, memory use and forecast accuracy.

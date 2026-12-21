@@ -38,3 +38,8 @@ jobs:
 
       - name: Check reference parity
         run: uv run --no-sync python -m pytest -q tests/reference
+
+      - name: Smoke test the benchmark comparisons
+        run: |
+          uv run --no-sync asv machine --yes
+          uv run --no-sync asv run -E existing --quick

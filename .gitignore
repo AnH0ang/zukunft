@@ -1,4 +1,5 @@
 .venv/
+.asv/
 target/
 __pycache__/
 *.py[cod]

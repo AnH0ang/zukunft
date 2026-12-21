@@ -47,7 +47,7 @@ nav = [
       "reference/api/plots.md", "reference/api/testing.md",
     ] },
   ] },
-  { "Benchmarks" = "benchmarks/results.ipynb" },
+  { "Benchmarks" = "benchmarks/results.md" },
   { "Development" = "development/index.md" },
 ]
 
