@@ -27,21 +27,6 @@ holidays = ["holidays>=0.60"]
 chronos = ["chronos-forecasting"]
 # TimesFM's xreg extra adds CUDA to JAX. Its regression path also runs on CPU.
 timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
-# Moirai and Toto upstream distributions pin NumPy 1.x. Install the
-# inference runtime here and add the model code separately (see docs).
-moirai = [
-    "torch>=2.6", "lightning>=2.5", "gluonts>=0.16.2", "einops>=0.7",
-    "huggingface-hub", "safetensors", "hydra-core", "jaxtyping", "jax",
-    "orjson", "python-dotenv",
-]
-tirex = ["tirex-ts"]
-toto = [
-    "torch>=2.7", "lightning>=2.5", "gluonts>=0.16.2",
-    "huggingface-hub", "safetensors", "rotary-embedding-torch>=0.8.6",
-    "jaxtyping", "einops>=0.7",
-]
-ttm = ["granite-tsfm>=0.3.12"]
-flowstate = ["granite-tsfm>=0.3.12"]
 timegpt = ["nixtla"]
 
 [dependency-groups]

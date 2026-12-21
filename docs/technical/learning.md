@@ -342,17 +342,11 @@ seed.
 | --- | --- |
 | `Chronos` | Load a Chronos pipeline and call `predict_quantiles`. Chronos 2 and 3 can receive a dictionary with target, past known and observed covariates, and future known values. Other pipelines receive target tensors. |
 | `TimesFM` | Compile the 2.5 200M torch model for the chosen context and horizon. With JAX and scikit-learn available, static and known columns can use the covariate regression path. The adapter reads deciles and trims padded forecast patches. A longer request reloads the compiled configuration. |
-| `Moirai` | Build one forecast wrapper per series. Pass finite-value masks for the target, known plan and observed context. The first generation uses 128 samples for the mean and empirical quantiles. The second uses its median and trained quantile levels. |
-| `TiRex` | Load a hub model, a local checkpoint file or `model.ckpt` in a directory. Pass a list of target contexts and read the model's quantile grid. |
-| `Toto` | Build a masked tensor with target, observed history, known covariates and timestamps. Supply future known values separately. Quantile requests use 100 samples. |
-| `TTM` | Use exactly the trailing context length required by the Tiny Time Mixer revision. A short history or a horizon beyond the output head raises an error. Native intervals require a multi-quantile head. |
-| `FlowState` | Send a single target channel and the requested prediction length to the loaded model. Reshape the returned quantile grid into one row per step. |
 | `TimeGPT` | Create a Nixtla client during fit. Prediction calls the hosted service and verifies the returned series identifiers and timestamps before restoring panel keys. |
 
 For a local checkpoint with a fixed set of quantiles, `_values` sorts
 the probability axis and linearly interpolates between adjacent levels.
-An out-of-range request raises an error. For a point-only checkpoint,
-consider [conformal calibration](validation.md).
+An out-of-range request raises an error.
 
 **TimeGPT transmits data to Nixtla.** It sends temporary series identifiers,
 timestamps, target history, declared historical covariates and any known

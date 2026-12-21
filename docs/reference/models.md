@@ -99,11 +99,6 @@ Choose the extra matching the lowercase class name. Native quantiles can be inte
 | --- | --- | --- | --- |
 | [Chronos](api/models.md#zukunft.models.Chronos) | Checkpoint | Target, known and observed (Chronos-2 and Chronos-3) | Native |
 | [TimesFM](api/models.md#zukunft.models.TimesFM) | Checkpoint | Target, plus static and known with JAX and scikit-learn | Native |
-| [Moirai](api/models.md#zukunft.models.Moirai) | Checkpoint | Target, known and observed | Native |
-| [TiRex](api/models.md#zukunft.models.TiRex) | Checkpoint | Target | Native |
-| [Toto](api/models.md#zukunft.models.Toto) | Checkpoint | Target, known and observed | Native |
-| [TTM](api/models.md#zukunft.models.TTM) | Checkpoint | Target | Native with a multi-quantile head |
-| [FlowState](api/models.md#zukunft.models.FlowState) | Checkpoint | Target | Native |
 | [TimeGPT](api/models.md#zukunft.models.TimeGPT) | Hosted | Target, known and observed | Native |
 
 ## Combined models

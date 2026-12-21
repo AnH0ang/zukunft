@@ -38,7 +38,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        extra: [gbm, torch, tune, plots, holidays, chronos, timesfm, moirai, tirex, toto, ttm, flowstate, timegpt]
+        extra: [gbm, torch, tune, plots, holidays, chronos, timesfm, timegpt]
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
@@ -48,21 +48,6 @@ jobs:
       - run: uv sync --locked --extra ${{ matrix.extra }}
       - run: uv pip check
       - run: uv run --no-sync python tools/reference/volatility_host.py
-      - name: Load the upstream inference code with the tested Python 3.13 runtime
-        if: matrix.extra == 'moirai' || matrix.extra == 'toto'
-        env:
-          FAMILY: ${{ matrix.extra }}
-        run: |
-          if [[ "$FAMILY" == moirai ]]; then
-            package=uni2ts==2.0.0
-            probe='from uni2ts.model import moirai, moirai2'
-          else
-            package=toto-ts==0.2.0
-            probe='from toto.model.toto import Toto; from toto.inference.forecaster import TotoForecaster'
-          fi
-          uv pip install --no-deps --target "$RUNNER_TEMP/model" "$package"
-          PYTHONPATH="$RUNNER_TEMP/model" uv run --no-sync python -c "$probe"
-          echo "PYTHONPATH=$RUNNER_TEMP/model" >> "$GITHUB_ENV"
       - run: uv run --no-sync python -m pytest --cov=zukunft
       - run: mv .coverage coverage_data.${{ matrix.extra }}
       - uses: actions/upload-artifact@v6

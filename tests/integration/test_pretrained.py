@@ -141,17 +141,15 @@ def test_chronos_bolt_local_checkpoint(tmp_path):
     np.testing.assert_allclose(
         pred.select("q0.1", "q0.5", "q0.9").to_numpy(), expected.numpy().reshape(-1, 3), rtol=1e-5
     )
+    with pytest.raises(ValueError, match="forecast length"):
+        payload.predict(panel(), 3)
 
 
-def test_checkpoint_options_and_native_quantiles():
+def test_checkpoint_options():
     with pytest.raises(ValueError, match="checkpoint"):
         p.Chronos("")
     with pytest.raises(ValueError, match="context"):
-        p.TiRex("NX-AI/TiRex", context=0)
-    with pytest.raises(ValueError, match="no native quantiles"):
-        p.TTM("local").fit(panel(), 2, [0.25, 0.75])
-    with pytest.raises(ValueError, match="does not emit quantiles"):
-        p._values([9], None, (), [0.5])
+        p.TimesFM("local", context=0)
 
 
 @pytest.mark.parametrize("name", p.__all__)
@@ -161,10 +159,8 @@ def test_missing_optional_backend(monkeypatch, name):
 
     monkeypatch.setattr(p, "import_module", missing)
     spec = p.TimeGPT(api_key="test-key") if name == "TimeGPT" else getattr(p, name)("local")
-    with pytest.raises(ImportError, match=rf"zukunft\[{name.lower()}\]") as error:
+    with pytest.raises(ImportError, match=rf"zukunft\[{name.lower()}\]"):
         spec.fit(panel(), 2)
-    if name in {"Moirai", "Toto"}:
-        assert "moirai-and-toto" in str(error.value)
 
 
 @pytest.mark.parametrize("invalid", [False, True])
