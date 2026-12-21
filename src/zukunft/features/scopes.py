@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
-from typing import Any, ClassVar, Self
+from typing import ClassVar, Self
 
 import polars as pl
 from attrs import evolve, field, frozen
@@ -28,7 +28,7 @@ class Scope(ABC):
     full_history: ClassVar[bool] = False
     cross_series: ClassVar[bool] = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a feature scope with the selected settings changed."""
         return evolve(self, **changes)
 
@@ -166,7 +166,12 @@ def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = N
     return Across(expr, by=by)
 
 
-def iter_features(items: Sequence[Any]) -> Iterator[tuple[pl.Expr, Scope | None]]:
+# Sequence accepts lists of any one feature type, such as the output of lags.
+# Restrict recursive groups to lists and tuples so strings cannot nest as features.
+type Feature = pl.Expr | Scope | Sequence[pl.Expr | Scope] | list[Feature] | tuple[Feature, ...]
+
+
+def iter_features(items: Sequence[Feature]) -> Iterator[tuple[pl.Expr, Scope | None]]:
     """Yield expressions and their scopes in declaration order, flattening nested lists."""
     for item in items:
         if isinstance(item, pl.Expr):
@@ -180,11 +185,11 @@ def iter_features(items: Sequence[Any]) -> Iterator[tuple[pl.Expr, Scope | None]
             raise TypeError("features must contain Polars expressions, lists or scoped reductions.")
 
 
-def feature_names(features: Sequence[Any]) -> list[str]:
+def feature_names(features: Sequence[Feature]) -> list[str]:
     """Return the output column names in feature order."""
     return [expr.meta.output_name() for expr, _ in iter_features(features)]
 
 
-def has_across(features: Sequence[Any]) -> bool:
+def has_across(features: Sequence[Feature]) -> bool:
     """Return whether any reduction needs values from other series."""
     return any(s is not None and s.cross_series for _, s in iter_features(features))

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from statistics import NormalDist
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 import polars as pl
 from attrs import Attribute, asdict, evolve, field, filters, frozen
@@ -20,8 +20,11 @@ from ...panel import Length, Panel, steps
 if TYPE_CHECKING:
     from ...forecaster.engine import FittedModel
     from ...forecaster.paths import PathSampler
+    from ...transforms import TransformStage
 
 Lengths = Length | tuple[Length, ...]
+type Durations = dict[str, int | tuple[int, ...]]
+type Settings = dict[str, float | str | None | Sequence[float | str]]
 _KERNEL_FIELDS = filters.exclude("season", "transforms", "known")
 
 
@@ -30,19 +33,19 @@ def normalize_lengths(value: Length | Sequence[Length]) -> Lengths:
     return value if isinstance(value, (str, int)) else tuple(value)
 
 
-def positive_integer(_: Any, attribute: Attribute[int], value: int) -> None:
+def positive_integer(_: object, attribute: Attribute[int], value: int) -> None:
     """Require a positive integer order or count, excluding booleans."""
     if type(value) is not int or value < 1:
         raise ValueError(f"{attribute.name} requires a positive integer")
 
 
-def smoothing_weight(_: Any, attribute: Attribute, value: float | None) -> None:
+def smoothing_weight(_: object, attribute: Attribute, value: float | None) -> None:
     """Keep specified smoothing weights in the closed unit interval."""
     if value is not None and not 0 <= value <= 1:
         raise ValueError(f"{attribute.name} must be between 0 and 1")
 
 
-def kernel_expr(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.Expr:
+def kernel_expr(name: str, args: list[pl.Expr], settings: Settings) -> pl.Expr:
     """Register a grouped or batched expression for a statistical kernel."""
     batched = name.endswith("_batch")
     return register_plugin_function(
@@ -60,7 +63,7 @@ class Statistical:
     """Specify a local model. The same kernel runs for every group in the panel."""
 
     season: Lengths = field(default=1, converter=normalize_lengths)
-    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
     known: tuple[str, ...] = field(default=(), init=False)
     capabilities: ClassVar[Capabilities] = Capabilities(
         local=True,
@@ -78,7 +81,7 @@ class Statistical:
     _components: ClassVar[bool] = False
     _supports_batch: ClassVar[bool] = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return the same statistical model with updated parameters."""
         return evolve(self, **changes)
 
@@ -103,16 +106,16 @@ class Statistical:
         changes = self.durations(freq)
         return self.replace(**changes) if changes else self
 
-    def durations(self, freq: str) -> dict[str, Any]:
+    def durations(self, freq: str) -> Durations:
         """Resolve seasonal durations to integer steps at the panel frequency."""
-        changes: dict[str, Any] = {}
+        changes: Durations = {}
         if isinstance(self.season, str):
             changes["season"] = steps(self.season, freq)
         elif isinstance(self.season, tuple):
             changes["season"] = tuple(steps(value, freq) for value in self.season)
         return changes
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """Encode model parameters for the Rust kernel."""
         args = asdict(self, recurse=False, filter=_KERNEL_FIELDS)
         args["kind"] = type(self).__name__

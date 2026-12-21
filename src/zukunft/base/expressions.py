@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Self, TypedDict, Unpack
 
 import polars as pl
 from attrs import evolve, field, frozen
@@ -13,32 +13,57 @@ from .contracts import Capabilities
 
 if TYPE_CHECKING:
     from ..panel import Panel
+    from ..transforms import TransformStage
 
 # The compiled extension is installed alongside the top-level package initializer.
 PLUGIN_PATH = Path(__file__).resolve().parents[1]
 
 
-def numerical(expr: pl.Expr, function: str, *, scalar: bool = True, **kwargs: Any) -> pl.Expr:
+class KernelArgs(TypedDict, total=False):
+    """Keyword arguments accepted by the numerical kernels."""
+
+    kind: str
+    params: str
+    max_diffs: int
+    season: int
+
+
+def numerical(
+    expr: pl.Expr, function: str, *, scalar: bool = True, **kwargs: Unpack[KernelArgs]
+) -> pl.Expr:
     """Build a Polars expression backed by a compiled numerical kernel."""
     return pl.plugins.register_plugin_function(
         plugin_path=PLUGIN_PATH,
         function_name=function,
         args=expr.cast(pl.Float64),
-        kwargs=kwargs or None,
+        kwargs=dict(kwargs) if kwargs else None,
         returns_scalar=scalar,
     )
+
+
+FitExpr = Callable[[pl.Expr, list[pl.Expr] | None], pl.Expr]
+PredictExpr = Callable[[pl.Expr, int, list[pl.Expr] | None], pl.Expr]
+
+
+class KernelChanges(TypedDict, total=False):
+    """Operations and settings that can be replaced on a kernel."""
+
+    fit: FitExpr
+    predict: PredictExpr
+    capabilities: Capabilities
+    transforms: Sequence[TransformStage]
 
 
 @frozen
 class Kernel:
     """Fit and predict one series per group using Polars expressions."""
 
-    fit: Callable[..., pl.Expr]
-    predict: Callable[..., pl.Expr]
+    fit: FitExpr
+    predict: PredictExpr
     capabilities: Capabilities
-    transforms: tuple = field(default=(), converter=tuple)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: Unpack[KernelChanges]) -> Self:
         """Return a kernel with the selected operations or settings changed."""
         return evolve(self, **changes)
 
@@ -61,9 +86,7 @@ class Kernel:
         return future.select(*panel.keys, panel.time).hstack(out)
 
 
-def kernel(
-    *, fit: Callable[..., pl.Expr], predict: Callable[..., pl.Expr], capabilities: Capabilities
-) -> Kernel:
+def kernel(*, fit: FitExpr, predict: PredictExpr, capabilities: Capabilities) -> Kernel:
     """Register grouped fit and list-valued prediction expressions.
 
     Parameters

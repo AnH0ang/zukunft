@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from typing import Any
+from typing import TYPE_CHECKING, Literal, get_args
 
 import numpy as np
 import polars as pl
@@ -15,8 +15,15 @@ from ..models.combined import BaseNamedModel
 from ..panel import Panel
 from . import engine
 
+if TYPE_CHECKING:
+    from .fitted import Fitted
 
-def path_quantiles(pred: pl.DataFrame, paths: pl.DataFrame, q: tuple) -> pl.DataFrame:
+
+Dependence = Literal["joint", "independent"]
+ErrorDistribution = Literal["bootstrap", "normal", "t", "laplace", "skew_normal", "ged"]
+
+
+def path_quantiles(pred: pl.DataFrame, paths: pl.DataFrame, q: tuple[float, ...]) -> pl.DataFrame:
     """Attach empirical quantiles from the simulated paths to each forecast."""
     on = identity(pred)
     dist = paths.group_by(on).agg(
@@ -25,7 +32,7 @@ def path_quantiles(pred: pl.DataFrame, paths: pl.DataFrame, q: tuple) -> pl.Data
     return pred.join(dist, on=on, how="left", nulls_equal=True)
 
 
-def draw_errors(x: np.ndarray, kind: str, uniform: np.ndarray) -> np.ndarray:
+def draw_errors(x: np.ndarray, kind: ErrorDistribution, uniform: np.ndarray) -> np.ndarray:
     """Turn uniform draws into errors sampled from the fitted distribution."""
     if not len(x):
         raise ValueError("sample needs residuals. Provide more history or use conformal")
@@ -83,14 +90,14 @@ class PathSampler:
     """One model's random stream and residual pools, reused across series batches."""
 
     name: str
-    fitted: Any
+    fitted: Fitted
     panel: Panel
-    errors: str
+    errors: ErrorDistribution
     update: bool
     joint: bool
     common: np.ndarray
     rng: np.random.Generator
-    residuals: dict[int, dict] = field(factory=dict)
+    residuals: dict[int, dict[tuple[object, ...], pl.DataFrame]] = field(factory=dict)
 
     @property
     def n(self) -> int:
@@ -152,14 +159,21 @@ class PathSampler:
 
 
 def sample(
-    f: Any, p: Panel, n: int, h: int, seed: int | None, dependence: str, errors: str, update: bool
+    f: Fitted,
+    p: Panel,
+    n: int,
+    h: int,
+    seed: int | None,
+    dependence: Dependence,
+    errors: ErrorDistribution,
+    update: bool,
 ) -> Iterator[pl.DataFrame]:
     """Yield forecast trajectories in bounded batches."""
-    if n < 1 or dependence not in ("joint", "independent"):
+    if n < 1 or dependence not in get_args(Dependence):
         raise ValueError("sample requires positive n and joint or independent dependence")
     if p.roles != f.panel.roles or p.freq != f.panel.freq:
         raise ValueError("sample data must have the fitted panel roles and frequency")
-    if errors not in ("bootstrap", "normal", "t", "laplace", "skew_normal", "ged") or (
+    if errors not in get_args(ErrorDistribution) or (
         errors != "bootstrap"
         and any(
             not getattr(fit.model, "_parametric_errors", False)
@@ -216,7 +230,7 @@ def sample(
 
 
 def simulate_batch(
-    f: Any,
+    f: Fitted,
     p: Panel,
     point: pl.DataFrame,
     samplers: dict[str, PathSampler],

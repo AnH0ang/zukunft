@@ -3,19 +3,26 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, ClassVar, Literal, Protocol, Self, TypedDict, Unpack, get_args
 
 import numpy as np
 import polars as pl
 from attrs import evolve, field, frozen
 
-from .base.frames import F, collect, name_tuple, qcols
+from .base.frames import F, Names, collect, name_tuple, qcols
 from .panel import Panel
 
 if TYPE_CHECKING:
     from scipy.sparse import csr_array
 
 __all__ = ["Hierarchy"]
+
+Reduction = Literal["sum", "mean", "max", "min", "first", "last", "median"]
+Aggregation = Reduction | pl.Expr
+ReconciliationMethod = Literal[
+    "bottom_up", "top_down", "middle_out", "ols", "wls_struct", "wls_var", "mint_shrink"
+]
+Shares = Literal["historical", "forecast"]
 
 
 def level_label(level: Sequence[str]) -> str:
@@ -136,7 +143,10 @@ class Hierarchy:
         )
 
     def aggregate_panel(
-        self, panel: Panel, method: str = "sum", covariates: Mapping[str, Any] | None = None
+        self,
+        panel: Panel,
+        method: Aggregation = "sum",
+        covariates: Mapping[str, Aggregation] | None = None,
     ) -> Panel:
         """Build grouping sets as a lazy concatenation of reductions."""
         if self.levels[-1] != panel.keys or not set(self.dimensions) <= set(
@@ -180,10 +190,10 @@ class Hierarchy:
         )
 
 
-def reduce_values(name: str, rule: Any) -> pl.Expr:
+def reduce_values(name: str, rule: Aggregation) -> pl.Expr:
     if isinstance(rule, pl.Expr):
         return rule.alias(name)
-    if rule not in {"sum", "mean", "max", "min", "first", "last", "median"}:
+    if rule not in get_args(Reduction):
         raise ValueError(f"Unknown aggregation {rule} for {name}")
     col = pl.col(name)
     expr = getattr(col, rule)()
@@ -248,37 +258,44 @@ def project_forecasts(
     return values[leaves] - weighted[:, leaves].T @ corrections
 
 
+class Fitted(Protocol):
+    panel: Panel
+    _history: Panel
+
+    def residuals(self) -> pl.DataFrame: ...
+
+
+class ReconciliationChanges(TypedDict, total=False):
+    hier: Hierarchy
+    method: ReconciliationMethod
+    nonnegative: bool
+    shares: Shares
+    level: Names
+
+
 @frozen
 class Reconciliation:
     hier: Hierarchy
-    method: str
+    method: ReconciliationMethod
     nonnegative: bool
-    shares: str
+    shares: Shares
     level: tuple[str, ...] = field(converter=name_tuple)
     kind = "reconcile"
     _constraint = True
-    reconciles = True
+    reconciles: ClassVar[Literal[True]] = True
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: Unpack[ReconciliationChanges]) -> Self:
         """Return a reconciliation with the new settings checked against its hierarchy."""
         return evolve(self, **changes)
 
-    def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Any) -> pl.DataFrame:
+    def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
         """Apply the fitted reconciliation to each forecast group."""
         return self.apply(frame, fitted=fitted)
 
     def __attrs_post_init__(self) -> None:
-        if self.method not in {
-            "bottom_up",
-            "top_down",
-            "middle_out",
-            "ols",
-            "wls_struct",
-            "wls_var",
-            "mint_shrink",
-        }:
+        if self.method not in get_args(ReconciliationMethod):
             raise ValueError("Unknown reconciliation method")
-        if self.shares not in {"historical", "forecast"}:
+        if self.shares not in get_args(Shares):
             raise ValueError("Reconciliation shares must be historical or forecast")
         if self.method in {"top_down", "middle_out"}:
             levels = self.hier.levels
@@ -289,7 +306,7 @@ class Reconciliation:
             if self.method == "middle_out" and self.level not in levels[1:-1]:
                 raise ValueError("middle_out requires an intermediate level")
 
-    def apply(self, pred: F, *, fitted: Any = None) -> F:
+    def apply(self, pred: F, *, fitted: Fitted | None = None) -> F:
         """Project each model and cutoff independently onto coherent forecasts."""
         if fitted is None and self.method not in ("bottom_up", "ols", "wls_struct"):
             raise ValueError(f"{self.method} needs fitted history or residuals")
@@ -360,7 +377,11 @@ class Reconciliation:
         from scipy.sparse import csr_array
 
         data = pred.lazy().collect().with_row_index("_row")
-        residuals = fitted.residuals() if self.method in ("wls_var", "mint_shrink") else None
+        residuals = (
+            fitted.residuals()
+            if fitted is not None and self.method in ("wls_var", "mint_shrink")
+            else None
+        )
         hist = None
         if (
             fitted is not None
@@ -429,7 +450,7 @@ class Reconciliation:
                         bottoms = distribute(bottoms, members, values[children])
                         parents = children
             else:
-                if residuals is not None:
+                if residuals is not None and fitted is not None:
                     errors = residuals.filter(pl.col("model") == block["model"][0]).join(
                         nodes, on=keys, nulls_equal=True
                     )

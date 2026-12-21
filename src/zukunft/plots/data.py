@@ -3,14 +3,43 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Literal, TypedDict
 
 import polars as pl
 
 from .. import metrics
-from ..base.frames import name_tuple
+from ..base.frames import Frame, Names, name_tuple
 from ..evaluation import evaluate
 from ..panel import Panel
+
+if TYPE_CHECKING:
+    from ..forecaster import Fitted
+    from ..tuning import Routes
+
+type ForecastData = Frame | Fitted | Routes
+
+
+class Selection(TypedDict, total=False):
+    """Filter series and identify the observation columns in a frame."""
+
+    where: pl.Expr | None
+    n: int | None
+    worst: metrics.Metric | bool | int
+    time: str | None
+    target: str | None
+    keys: Names
+
+
+class PlotOptions(Selection, total=False):
+    """Group selected observations by the specified columns."""
+
+    by: Names
+
+
+class PathOptions(PlotOptions, total=False):
+    """Choose how many paths to draw from a fitted model."""
+
+    samples: int
 
 
 def require(df: pl.DataFrame, *columns: str) -> None:
@@ -21,20 +50,22 @@ def require(df: pl.DataFrame, *columns: str) -> None:
 
 
 def plot_data(
-    data: Any,
+    data: Panel | ForecastData,
     *,
     where: pl.Expr | None = None,
     n: int | None = None,
     worst: metrics.Metric | bool | int = False,
-    by: Any = None,
+    by: Names = None,
     time: str | None = None,
     target: str | None = None,
-    keys: Any = None,
-    source: str = "predict",
+    keys: Names = None,
+    source: Literal[
+        "predict", "sample", "insample", "residuals", "importance", "components"
+    ] = "predict",
     samples: int = 50,
 ) -> pl.DataFrame:
     """Select series and label groups and individual lines for plotting."""
-    panel = data if isinstance(data, Panel) else getattr(data, "panel", None)
+    panel: Panel | None = data if isinstance(data, Panel) else getattr(data, "panel", None)
     if panel is not None:
         keys = list(panel.keys)
         time = panel.time
@@ -44,11 +75,11 @@ def plot_data(
     elif panel is not None:
         get_frame = getattr(data, source)
         data = get_frame(samples) if source == "sample" else get_frame()
+    if not isinstance(data, Frame):
+        raise TypeError("Pass a Panel, a Fitted object or a Polars frame")
     if where is not None:
         data = data.filter(where)
     df = data.collect() if isinstance(data, pl.LazyFrame) else data
-    if not isinstance(df, pl.DataFrame):
-        raise TypeError("Pass a Panel, a Fitted object or a Polars frame")
     if target is not None and target in df and target != "actual":
         df = df.rename({target: "actual"})
     if time is None:

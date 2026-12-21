@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 import polars as pl
@@ -13,6 +13,9 @@ from torch.utils.data import DataLoader, TensorDataset
 
 from ...panel import Panel, Roles
 from . import Neural
+
+# Non-numeric Polars columns supply opaque values for replace_strict.
+type CategoryLevels = Mapping[str, Sequence[object]]
 
 
 @define(eq=False)
@@ -44,7 +47,7 @@ def prepare_frames(m: Neural, p: Panel, h: int, train: bool) -> tuple[pl.DataFra
     return frame.select(*p.keys, p.time, p.target, *cols, "_zk_flag", "__step").collect(), cols
 
 
-def encode_column(group: pl.DataFrame, name: str, levels: dict[str, list[Any]]) -> np.ndarray:
+def encode_column(group: pl.DataFrame, name: str, levels: CategoryLevels) -> np.ndarray:
     """Apply training category codes and replace missing inputs with zero."""
     values = group[name]
     if name in levels:
@@ -62,7 +65,7 @@ def input_limits(p: Panel, c: int, h: int, cols: list[str]) -> tuple[int, ...]:
 
 
 def collect_series(
-    frame: pl.DataFrame, p: Panel, cols: list[str], levels: dict[str, list[Any]], h: int
+    frame: pl.DataFrame, p: Panel, cols: list[str], levels: CategoryLevels, h: int
 ) -> TensorDataset:
     """Right-align unequal histories and reserve room for partially observed horizons."""
     groups = frame.partition_by(p.keys, maintain_order=True)
@@ -104,7 +107,7 @@ def make_windows(
     p: Roles,
     frame: pl.DataFrame,
     cols: list[str],
-    levels: dict[str, list[Any]],
+    levels: CategoryLevels,
     c: int,
     h: int,
     train: bool,

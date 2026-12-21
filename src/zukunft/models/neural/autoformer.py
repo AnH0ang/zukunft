@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -85,7 +87,7 @@ class Autoformer(Neural):
         return AutoformerNetwork(self)
 
 
-def autoformer(trial: Any) -> Autoformer:
+def autoformer(trial: BaseTrial) -> Autoformer:
     """Search context, width, dropout and learning rate for Autoformer.
 
     Parameters

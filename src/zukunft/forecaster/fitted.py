@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, overload
 
 import polars as pl
 from attrs import define, field
@@ -20,6 +20,8 @@ from .origin import future_grid, horizon, missing, prepare
 from .reports import fit_report
 
 if TYPE_CHECKING:
+    from ..models.tabular.adapter import Predictor
+    from .paths import Dependence, ErrorDistribution
     from .procedure import Forecaster
 
 
@@ -63,7 +65,7 @@ class Fitted:
     state: dict[str, pl.DataFrame] = field(factory=dict)
     _fits: dict[str, list[engine.FittedModel]] = field(factory=dict, alias="_fits")
     _reports: list[pl.DataFrame] = field(factory=list, alias="_reports")
-    _meta: dict[str, Any] = field(factory=dict, alias="_meta")
+    _meta: dict[str, Predictor] = field(factory=dict, alias="_meta")
 
     def _record(self, name: str, fit: engine.FittedModel, keys: pl.DataFrame) -> None:
         self._fits[name].append(fit)
@@ -117,7 +119,7 @@ class Fitted:
         self,
         p: Panel,
         n: int,
-        q: tuple,
+        q: tuple[float, ...],
         update: bool = False,
         components: bool = False,
         where: pl.Expr | None = None,
@@ -297,8 +299,8 @@ class Fitted:
         n: int,
         h: Length | None = None,
         seed: int | None = None,
-        dependence: str = "joint",
-        errors: str = "bootstrap",
+        dependence: Dependence = "joint",
+        errors: ErrorDistribution = "bootstrap",
         where: pl.Expr | None = None,
         sink: None = None,
         *,
@@ -310,8 +312,8 @@ class Fitted:
         n: int,
         h: Length | None = None,
         seed: int | None = None,
-        dependence: str = "joint",
-        errors: str = "bootstrap",
+        dependence: Dependence = "joint",
+        errors: ErrorDistribution = "bootstrap",
         where: pl.Expr | None = None,
         sink: str | Path | None = None,
         *,
@@ -322,8 +324,8 @@ class Fitted:
         n: int,
         h: Length | None = None,
         seed: int | None = None,
-        dependence: str = "joint",
-        errors: str = "bootstrap",
+        dependence: Dependence = "joint",
+        errors: ErrorDistribution = "bootstrap",
         where: pl.Expr | None = None,
         sink: str | Path | None = None,
         *,

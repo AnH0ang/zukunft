@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import polars as pl
 from attrs import define
@@ -11,7 +10,7 @@ from attrs import define
 from ..panel import Panel
 from .lagging import lag_names, ordered_lag
 from .scaling import rolling_source
-from .scopes import feature_names, iter_features
+from .scopes import Feature, feature_names, iter_features
 
 _TAIL_OPTIONS = pl.QueryOptFlags.none()
 
@@ -34,7 +33,7 @@ class RecursiveFeatures:
         cls,
         panel: Panel,
         grid: pl.DataFrame,
-        features: Sequence[Any],
+        features: Sequence[Feature],
         h: int,
         lookback: int | None = None,
     ) -> RecursiveFeatures | None:

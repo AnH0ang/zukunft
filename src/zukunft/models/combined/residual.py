@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import polars as pl
 from attrs import field, frozen
@@ -10,6 +10,11 @@ from attrs import field, frozen
 from ...base.batches import inputs
 from ...panel import Panel
 from .base import BaseNestedModel
+
+if TYPE_CHECKING:
+    from ...forecaster import Fitted
+    from ...forecaster.engine import Trainable
+    from ...transforms import TransformStage
 
 
 @frozen
@@ -38,12 +43,12 @@ class Residual(BaseNestedModel):
     >>> pair = zk.models.Residual(zk.models.Naive(), correction)
     """
 
-    base: Any
-    model: Any
-    transforms: tuple = field(default=(), converter=tuple)
+    base: Trainable
+    model: Trainable
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
 
     @staticmethod
-    def residual_panel(p: Panel, base: Any) -> Panel:
+    def residual_panel(p: Panel, base: Fitted) -> Panel:
         """Replace the target with the base model’s one-step residuals."""
         residuals = base.residuals().select(*p.keys, p.time, "residual")
         return p.replace(
@@ -61,7 +66,7 @@ class Residual(BaseNestedModel):
         """Resolve inputs of both the base model and its correction."""
         return tuple(dict.fromkeys((*inputs(self.base, panel), *inputs(self.model, panel))))
 
-    def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:
+    def fit_members(self, panel: Panel, h: int, q: tuple[float, ...]) -> tuple[Fitted, ...]:
         """Fit the base model and then train the correction on its residuals."""
         from ...forecaster import Forecaster
 
@@ -69,7 +74,7 @@ class Residual(BaseNestedModel):
         residuals = self.residual_panel(panel, base)
         return base, Forecaster({"inner": self.model}).fit(residuals, h, q)
 
-    def panels(self, panel: Panel, fits: tuple) -> tuple[Panel, Panel]:
+    def panels(self, panel: Panel, fits: tuple[Fitted, ...]) -> tuple[Panel, Panel]:
         """Supply the original panel and its residuals to the respective models."""
         return panel, self.residual_panel(panel, fits[0])
 

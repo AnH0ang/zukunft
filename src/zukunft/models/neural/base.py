@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from attrs import Attribute, evolve, field, frozen
 
@@ -12,6 +12,8 @@ from ...base import Capabilities
 from ...panel import Panel, steps
 
 if TYPE_CHECKING:
+    from ...splits import Split
+    from ...transforms import TransformStage
     from .network import Network
     from .training import FittedNetwork
 
@@ -53,11 +55,11 @@ class Neural(ABC):
     series_batch_size: int = 32
     num_lr_decays: int = 0
     learning_rate: float = 1e-3
-    early_stopping: Any = None
+    early_stopping: Split | None = None
     refit_full: bool = True
     seed: int = 0
     device: str = "auto"
-    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
     hidden_size: int = 64
     n_layers: int = 2
     dropout: float = 0.0
@@ -65,7 +67,7 @@ class Neural(ABC):
     covariates: ClassVar[bool] = True
     _sample_windows: ClassVar[bool] = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a network specification with updated architecture or training settings."""
         return evolve(self, **changes)
 

@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Any
 
 import polars as pl
 
 from ..panel import Length, Panel, reserved_names, steps
 from .lagging import lag_frame, lag_names
-from .scopes import Scope, iter_features
+from .scopes import Feature, Scope, iter_features
 
 
 def featurize(
     panel: Panel,
-    features: Sequence[Any],
+    features: Sequence[Feature],
     step: Length = 1,
     observed_step: Length | None = None,
     *,

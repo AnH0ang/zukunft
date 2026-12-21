@@ -2,9 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from itertools import product
-from typing import Any
 
 import polars as pl
 
@@ -54,7 +53,7 @@ from .distribution import (
     symmetry_looking,
     variance_larger_than_standard_deviation,
 )
-from .expressions import Column, Params
+from .expressions import Column, ParamValue
 from .locations import (
     energy_ratio_by_chunks,
     first_location_of_maximum,
@@ -211,7 +210,10 @@ def efficient(x: Column) -> list[pl.Expr]:
     """
     out = [fn(x) for fn in _BASE if fn is not sample_entropy]
 
-    def add(calculator: Callable[[Column, Params], pl.Expr | list[pl.Expr]], **grid: Any) -> None:
+    def add[V: ParamValue](
+        calculator: Callable[[Column, Sequence[Mapping[str, V]]], pl.Expr | list[pl.Expr]],
+        **grid: Sequence[V],
+    ) -> None:
         params = [dict(zip(grid, values, strict=True)) for values in product(*grid.values())]
         expressions = calculator(x, params)
         assert isinstance(expressions, list)

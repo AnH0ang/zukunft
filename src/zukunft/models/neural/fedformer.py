@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -78,7 +80,7 @@ class FEDformer(Neural):
         return FEDformerNetwork(self)
 
 
-def fedformer(trial: Any) -> FEDformer:
+def fedformer(trial: BaseTrial) -> FEDformer:
     """Search context, width, dropout and learning rate for FEDformer.
 
     Parameters

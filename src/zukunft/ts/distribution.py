@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
 
 import polars as pl
 
@@ -160,7 +159,9 @@ def skewness(x: Column) -> pl.Expr:
     return (y.skew(bias=False)).alias(feature_alias(x, "skewness"))
 
 
-def symmetry_looking(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def symmetry_looking(
+    x: Column, param: Params[float] = None, **kwargs: float
+) -> pl.Expr | list[pl.Expr]:
     """Test whether the mean and median differ by less than a fraction of the range.
 
     The comparison uses the absolute gap and a strict inequality. A constant series
@@ -192,7 +193,7 @@ def symmetry_looking(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
     """
     y = input_expr(x)
 
-    def one(opts: Mapping[str, Any]) -> pl.Expr:
+    def one(opts: Mapping[str, float]) -> pl.Expr:
         args = {**kwargs, **opts}
         expr = (y.mean() - y.median()).abs() < args["r"] * (y.max() - y.min())
         return expr.alias(feature_alias(x, "symmetry_looking", **args))

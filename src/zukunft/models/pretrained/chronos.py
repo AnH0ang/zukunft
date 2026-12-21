@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from importlib import import_module
-from typing import Any
+from typing import TYPE_CHECKING, Protocol
 
 import polars as pl
 from attrs import frozen
@@ -12,11 +12,29 @@ from attrs import frozen
 from ...base import Capabilities
 from ...panel import Panel
 from .base import _COVARIATES, _TARGET_ONLY, Pretrained, checkpoint_config, target_values
-from .outputs import prediction_frame
+from .outputs import ForecastArray, prediction_frame
+
+if TYPE_CHECKING:
+    import numpy as np
+    from torch import Tensor
+
+
+class Pipeline(Protocol):
+    """Chronos pipeline for point and quantile forecasts."""
+
+    def predict_quantiles(
+        self,
+        inputs: Sequence[Tensor | dict[str, np.ndarray | dict[str, np.ndarray]]],
+        *,
+        prediction_length: int,
+        quantile_levels: list[float],
+    ) -> tuple[ForecastArray, ForecastArray]:
+        """Return quantile forecasts followed by point forecasts."""
+        ...
 
 
 @frozen
-class Chronos(Pretrained):
+class Chronos(Pretrained[Pipeline]):
     """Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint.
 
     Parameters
@@ -54,14 +72,19 @@ class Chronos(Pretrained):
         )
         return _COVARIATES if covariates else _TARGET_ONLY
 
-    def load_model(self, panel: Panel, h: int, context: int) -> Any:
+    def load_model(self, panel: Panel, h: int, context: int) -> Pipeline:
         """Initialize Chronos for the configured checkpoint."""
         return import_module("chronos").BaseChronosPipeline.from_pretrained(
             self.checkpoint, **self.revision_options
         )
 
     def predict_batch(
-        self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
+        self,
+        model: Pipeline,
+        panel: Panel,
+        groups: list[pl.DataFrame],
+        h: int,
+        qs: Sequence[float],
     ) -> pl.DataFrame:
         """Convert the panel batch to Chronos inputs and return aligned forecasts."""
         import torch

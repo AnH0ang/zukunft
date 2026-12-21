@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import converters, field, frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -128,7 +130,7 @@ class NHITS(Neural):
         return NHITSNetwork(self)
 
 
-def nhits(trial: Any) -> NHITS:
+def nhits(trial: BaseTrial) -> NHITS:
     """Search context, width, dropout and learning rate for NHITS.
 
     Parameters

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any
+from collections.abc import Hashable, Sequence
 
 import numpy as np
 import polars as pl
 
 from ...panel import Panel, steps
+
+type GroupKey = tuple[Hashable, ...]
 
 
 def positive_steps(value: int | str, freq: str) -> int:
@@ -20,8 +21,8 @@ def positive_steps(value: int | str, freq: str) -> int:
 
 
 def partition_groups(
-    df: pl.DataFrame, by: Sequence[str], merged: set[tuple[Any, ...]]
-) -> dict[tuple[Any, ...], pl.DataFrame]:
+    df: pl.DataFrame, by: Sequence[str], merged: set[GroupKey]
+) -> dict[GroupKey, pl.DataFrame]:
     """Split rows by estimator group and pool the undersized groups."""
     if not by:
         return {(): df}

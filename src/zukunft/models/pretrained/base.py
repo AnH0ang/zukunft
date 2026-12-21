@@ -7,7 +7,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 import numpy as np
 import polars as pl
@@ -16,13 +16,16 @@ from attrs import define, evolve, field, frozen
 from ...base import Capabilities
 from ...panel import Panel, steps
 
+if TYPE_CHECKING:
+    from ...transforms import TransformStage
+
 _TARGET_ONLY = Capabilities(
     static=False, known=False, observed=False, quantiles=True, requires_h=False
 )
 _COVARIATES = _TARGET_ONLY.replace(known=True, observed=True)
 
 
-def checkpoint_config(checkpoint: str | Path) -> dict[str, Any]:
+def checkpoint_config(checkpoint: str | Path) -> dict[str, object]:
     """Local checkpoints may be renamed without changing their architecture."""
     path = Path(checkpoint) / "config.json"
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
@@ -36,18 +39,18 @@ def checkpoint_name(value: str | Path) -> str:
 
 
 @frozen(kw_only=True)
-class Pretrained(ABC):
+class Pretrained[Backend](ABC):
     """Common checkpoint, revision, context and role declaration."""
 
     checkpoint: str = field(kw_only=False, converter=checkpoint_name)
     context: int | str = 512
     revision: str | None = None
-    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
     seed: int = 0
 
     _compiled_horizon: ClassVar[bool] = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a checkpoint specification with updated inference settings."""
         return evolve(self, **changes)
 
@@ -67,16 +70,16 @@ class Pretrained(ABC):
         return {"revision": self.revision} if self.revision else {}
 
     @abstractmethod
-    def load_model(self, panel: Panel, h: int, context: int) -> Any:
+    def load_model(self, panel: Panel, h: int, context: int) -> Backend:
         """Initialize the backend for the requested context and horizon."""
 
     @abstractmethod
     def predict_batch(
-        self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
+        self, model: Backend, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
     ) -> pl.DataFrame:
         """Forecast a batch of series with the loaded backend."""
 
-    def load_checkpoint(self, panel: Panel, h: int, context: int) -> Any:
+    def load_checkpoint(self, panel: Panel, h: int, context: int) -> Backend:
         """Load the checkpoint and identify any missing optional dependency."""
         try:
             return self.load_model(panel, h, context)
@@ -103,7 +106,7 @@ class Pretrained(ABC):
 
     def fit(
         self, panel: Panel, h: int, quantiles: Sequence[float] | None = None
-    ) -> FittedPretrained:
+    ) -> FittedPretrained[Backend]:
         """Load a pinned model without updating its weights."""
         context = steps(self.context, panel.freq)
         data = context_frame(panel, self, context, 0)
@@ -127,16 +130,16 @@ def context_frame(p: Panel, m: Pretrained, context: int, h: int) -> pl.DataFrame
 
 
 @define(eq=False, slots=False)
-class FittedPretrained:
+class FittedPretrained[Backend]:
     """A loaded checkpoint and its resolved context and forecast length."""
 
-    spec: Pretrained
-    model: Any
+    spec: Pretrained[Backend]
+    model: Backend | None
     history: pl.DataFrame
     context: int
     h: int
 
-    def __getstate__(self) -> dict[str, Any]:
+    def __getstate__(self) -> dict[str, object]:
         """Omit the loaded model so prediction reloads it from the checkpoint."""
         return {**vars(self), "model": None}
 

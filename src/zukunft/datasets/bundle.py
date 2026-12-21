@@ -2,13 +2,29 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TypedDict, Unpack
 
 import polars as pl
 from attrs import field, frozen
 
 from .. import metrics
 from ..panel import Panel, offset
+
+
+class Metadata(TypedDict, total=False):
+    """Optional details supplied by a dataset loader."""
+
+    source: str
+    group: str
+    frequency: str
+    seed: int
+    matrix: pl.DataFrame
+
+
+class DatasetInfo(Metadata):
+    """Dataset name and available metadata."""
+
+    name: str
 
 
 @frozen
@@ -50,7 +66,7 @@ class Dataset:
     h: int
     season: int
     metrics: tuple[metrics.Metric, ...]
-    info: dict[str, Any]
+    info: DatasetInfo
 
 
 def make_bundle(
@@ -59,7 +75,7 @@ def make_bundle(
     h: int,
     season: int,
     freq: str = "1i",
-    **metadata: Any,
+    **metadata: Unpack[Metadata],
 ) -> Dataset:
     """Hold out the final h steps and attach seasonal scoring rules and metadata."""
     if h < 1 or season < 1:

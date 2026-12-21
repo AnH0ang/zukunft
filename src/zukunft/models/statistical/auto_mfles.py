@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from attrs import field, frozen
 
-from .base import positive_integer
+from .base import Settings, positive_integer
 from .mfles import MFLES
 
 
@@ -38,7 +36,7 @@ class AutoMFLES(MFLES):
 
     test_size: int = field(default=6, validator=positive_integer)
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """Use the holdout length as the kernel’s validation horizon."""
         args = super().settings()
         args["horizon"] = args.pop("test_size")

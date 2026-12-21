@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
-from typing import Any, Protocol, Self
+from collections.abc import Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Protocol, Self
 
 import polars as pl
 from attrs import evolve, frozen
@@ -55,12 +55,24 @@ class Capabilities:
     requires_h: bool = True
     requires_quantiles: bool = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: bool) -> Self:
         """Return a copy with the named settings changed."""
         return evolve(self, **changes)
 
 
-class LocalModel(Protocol):
+class HasCapabilities(Protocol):
+    """Models may provide capabilities through a field or a property."""
+
+    # Do not install a descriptor on subclasses that set the field in __init__.
+    if TYPE_CHECKING:
+
+        @property
+        def capabilities(self) -> Capabilities:
+            """Return the model's declared capabilities."""
+            ...
+
+
+class LocalModel[State: Mapping[str, object] = dict[str, object]](HasCapabilities, Protocol):
     """One dictionary of Polars-compatible state per series.
 
     Both methods receive the horizon `h` in steps and the requested `quantiles`
@@ -70,7 +82,7 @@ class LocalModel(Protocol):
     Examples
     --------
     >>> import zukunft as zk
-    >>> class Last(zk.LocalModel):
+    >>> class Last(zk.LocalModel[dict[str, float]]):
     ...     capabilities = zk.Capabilities(local=True)
     ...     def fit(self, y, X, *, h, quantiles):
     ...         return {'last': y[-1]}
@@ -79,11 +91,9 @@ class LocalModel(Protocol):
     >>> zk.testing.check_model(Last())
     """
 
-    capabilities: Capabilities
-
     def fit(
-        self, y: pl.Series, X: pl.DataFrame | None, *, h: int, quantiles: Sequence[float] | None
-    ) -> dict[str, Any]:
+        self, y: pl.Series, X: pl.DataFrame | None, /, *, h: int, quantiles: Sequence[float] | None
+    ) -> State:
         """Fit the target history `y` and covariates `X` for one series.
 
         Return a state dictionary whose names do not overlap the series keys.
@@ -92,8 +102,9 @@ class LocalModel(Protocol):
 
     def predict(
         self,
-        state: dict[str, Any],
+        state: State,
         X: pl.DataFrame | None,
+        /,
         *,
         h: int,
         quantiles: Sequence[float] | None,
@@ -105,7 +116,7 @@ class LocalModel(Protocol):
         ...
 
 
-class GlobalModel(Protocol):
+class GlobalModel[State = object](HasCapabilities, Protocol):
     """A model trained on batches of complete series.
 
     Both methods receive the horizon `h` in steps and the requested `quantiles`
@@ -114,7 +125,7 @@ class GlobalModel(Protocol):
     Examples
     --------
     >>> import zukunft as zk
-    >>> class Average(zk.GlobalModel):
+    >>> class Average(zk.GlobalModel[float]):
     ...     capabilities = zk.Capabilities()
     ...     def fit(self, batches, *, h, quantiles):
     ...         return pl.concat([b.frame[b.roles.target] for b in batches]).mean()
@@ -124,14 +135,14 @@ class GlobalModel(Protocol):
     >>> zk.testing.check_model(Average())
     """
 
-    capabilities: Capabilities
-
-    def fit(self, batches: Iterator[Batch], *, h: int, quantiles: Sequence[float] | None) -> Any:
+    def fit(
+        self, batches: Iterator[Batch], /, *, h: int, quantiles: Sequence[float] | None
+    ) -> State:
         """Iterate over training `batches` and return a shared fitted state."""
         ...
 
     def predict(
-        self, state: Any, batch: Batch, *, h: int, quantiles: Sequence[float] | None
+        self, state: State, batch: Batch, /, *, h: int, quantiles: Sequence[float] | None
     ) -> pl.DataFrame:
         """Predict from the fitted `state` and a `batch` of history and future rows.
 

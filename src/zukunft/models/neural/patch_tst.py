@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 from math import gcd
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import Converter, field, frozen, validators
 
 from .base import NetworkShape, Neural, validate_heads
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
-def _heads(value: int | None, model: Any) -> int:
+def _heads(value: int | None, model: Neural) -> int:
     """Default to the largest power of two up to 16 that divides the hidden width."""
     return gcd(16, model.hidden_size) if value is None else value
 
@@ -148,7 +150,7 @@ class PatchTST(Neural):
         return PatchEncoder(self)
 
 
-def patchtst(trial: Any) -> PatchTST:
+def patchtst(trial: BaseTrial) -> PatchTST:
     """Search context, width, dropout and learning rate for PatchTST.
 
     Parameters

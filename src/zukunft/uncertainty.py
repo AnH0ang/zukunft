@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from math import ceil
-from typing import TYPE_CHECKING, Any, ClassVar, Self, Sequence
+from typing import TYPE_CHECKING, ClassVar, Literal, Self, Sequence
 
 import numpy as np
 import polars as pl
@@ -14,6 +14,8 @@ from .panel import Panel
 
 if TYPE_CHECKING:
     from .forecaster import Fitted, Forecaster
+    from .forecaster.engine import Trainable
+    from .splits import Split
 
 __all__ = ["native", "conformal", "bootstrap", "quantile_regression"]
 
@@ -50,20 +52,20 @@ class Uncertainty:
     n: int = 500
     seed: int = 0
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return the same interval strategy with updated settings."""
         return evolve(self, **changes)
 
-    def check_model(self, name: str, model: Any) -> None:
+    def check_model(self, name: str, model: Trainable) -> None:
         """Validate model requirements that are independent of the panel."""
 
-    def check_fit(self, q: tuple) -> None:
+    def check_fit(self, q: tuple[float, ...]) -> None:
         """Validate quantiles that have to be fixed before fitting."""
 
-    def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
+    def check_request(self, fitted: Fitted, h: int, q: tuple[float, ...]) -> None:
         """Validate prediction options against the fitted procedure."""
 
-    def model_quantiles(self, q: tuple) -> tuple:
+    def model_quantiles(self, q: tuple[float, ...]) -> tuple[float, ...]:
         return q if self._model_intervals else ()
 
     def intervals(
@@ -104,18 +106,18 @@ class QuantileRegression(Uncertainty):
     kind = "quantile_regression"
     _model_intervals = True
 
-    def check_model(self, name: str, model: Any) -> None:
+    def check_model(self, name: str, model: Trainable) -> None:
         from .models.tabular import Direct
 
         if not isinstance(model, Direct):
             raise ValueError(f"{name} quantile_regression requires Direct")
         model.check_quantile(0.5)
 
-    def check_fit(self, q: tuple) -> None:
+    def check_fit(self, q: tuple[float, ...]) -> None:
         if not q:
             raise ValueError("quantile_regression requires quantiles= at fit")
 
-    def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
+    def check_request(self, fitted: Fitted, h: int, q: tuple[float, ...]) -> None:
         if not set(q) <= set(fitted.quantiles):
             raise ValueError("fit the requested quantiles first")
 
@@ -151,12 +153,14 @@ def series_scales(p: Panel) -> pl.DataFrame:
 @frozen(kw_only=True)
 class Conformal(Uncertainty):
     kind = "conformal"
-    cv: Any = 4
+    cv: int | Split = 4
     by: tuple[str, ...] = field(default=(), converter=name_tuple)
-    method: str = field(default="distribution", validator=validators.in_(("distribution", "error")))
-    transfer: Any = None
+    method: Literal["distribution", "error"] = field(
+        default="distribution", validator=validators.in_(("distribution", "error"))
+    )
+    transfer: bool | None = None
 
-    def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
+    def check_request(self, fitted: Fitted, h: int, q: tuple[float, ...]) -> None:
         if h > fitted.h:
             raise ValueError("conformal calibration needs a larger fit horizon")
 
@@ -262,7 +266,10 @@ class Conformal(Uncertainty):
 
 
 def conformal(
-    cv: Any = 4, method: str = "distribution", by: Names = None, transfer: Any = None
+    cv: int | Split = 4,
+    method: Literal["distribution", "error"] = "distribution",
+    by: Names = None,
+    transfer: bool | None = None,
 ) -> Conformal:
     """Calibrate per-step intervals using inner backtest residuals.
 
@@ -300,7 +307,7 @@ class Bootstrap(Uncertainty):
         if self.n < 1:
             raise ValueError("bootstrap requires n >= 1")
 
-    def check_model(self, name: str, model: Any) -> None:
+    def check_model(self, name: str, model: Trainable) -> None:
         from .forecaster.local import local
         from .models.tabular import Recursive
 

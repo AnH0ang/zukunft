@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -87,7 +89,7 @@ class TimeMixer(Neural):
         return TimeMixerNetwork(self)
 
 
-def timemixer(trial: Any) -> TimeMixer:
+def timemixer(trial: BaseTrial) -> TimeMixer:
     """Search context, width, dropout and learning rate for TimeMixer.
 
     Parameters

@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
 
 import polars as pl
 from attrs import field, frozen, validators
 
 from ..panel import Names, Panel
 from .base import Stage
+from .pipeline import TransformStage
 
 
 @frozen
@@ -67,7 +67,7 @@ def log1p(*, bias: str | None = None, on: Names | None = None, name: str = "log1
 
 def smearing(
     states: dict[str, pl.DataFrame],
-    stages: Sequence[Any],
+    stages: Sequence[TransformStage],
     p: Panel,
     insample: Callable[[Panel], pl.DataFrame],
 ) -> None:

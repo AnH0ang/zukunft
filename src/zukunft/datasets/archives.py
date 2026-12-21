@@ -6,9 +6,8 @@ import hashlib
 import os
 import shutil
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from pathlib import Path
-from typing import Any
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -19,7 +18,7 @@ from .sources import SOURCES
 Cache = Path | str | None
 
 
-def lookup_dataset(name: str, groups: dict[str, Any]) -> str:
+def lookup_dataset(name: str, groups: Collection[str]) -> str:
     """Resolve the group name to its spelling in the archive."""
     for key in groups:
         if name.lower() == key.lower():
