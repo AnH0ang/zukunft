@@ -73,7 +73,6 @@ include = [
     { path = "CHANGELOG.md", format = "sdist" },
     { path = "CONTRIBUTING.md", format = "sdist" },
     { path = "rust-toolchain.toml", format = "sdist" },
-    { path = "src/conftest.py", format = "sdist" },
     { path = "tests/**/*.py", format = "sdist" },
     { path = "tests/reference/data/*", format = "sdist" },
     { path = "tools/smoke.py", format = "sdist" },
