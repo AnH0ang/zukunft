@@ -1,0 +1,23 @@
+[package]
+name = "zukunft-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+nalgebra = { version = "0.33", default-features = false, features = ["std"] }
+pxfm = "0.2.2"
+serde = { version = "1", features = ["derive"] }
+statrs = { version = "0.18", default-features = false }
+anofox-forecast = { version = "0.23", default-features = false, features = ["serde"] }
+bincode = "1.3"
+chrono = { version = "0.4", default-features = false }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+slsqp-rssl = "0.1.0"
+rand_mt = { version = "6.1.0", default-features = false }
+
+[dev-dependencies]
+proptest = { version = "1.12", default-features = false, features = ["std"] }

@@ -1,0 +1,117 @@
+[build-system]
+requires = ["maturin>=1.16,<2"]
+build-backend = "maturin"
+
+[project]
+name = "zukunft"
+dynamic = ["version"]
+description = "Panel forecasting for Polars"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = ["polars>=2.2", "numpy>=2.1.0", "scipy>=1.14.1"]
+
+[project.urls]
+Documentation = "https://anh0ang.github.io/zukunft/"
+Repository = "https://github.com/AnH0ang/zukunft"
+Issues = "https://github.com/AnH0ang/zukunft/issues"
+Changelog = "https://github.com/AnH0ang/zukunft/blob/main/CHANGELOG.md"
+
+[project.optional-dependencies]
+gbm = ["scikit-learn>=1.6", "lightgbm>=4", "xgboost>=2", "catboost>=1.2"]
+torch = ["torch>=2.5", "lightning>=2.5", "transformers>=4.45"]
+tune = ["optuna>=4"]
+plots = ["altair>=5"]
+holidays = ["holidays>=0.60"]
+chronos = ["chronos-forecasting"]
+# TimesFM's xreg extra adds CUDA to JAX. Its regression path also runs on CPU.
+timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
+# Moirai and Toto upstream distributions pin NumPy 1.x. Install the
+# inference runtime here and add the model code separately (see docs).
+moirai = [
+    "torch>=2.6", "lightning>=2.5", "gluonts>=0.16.2", "einops>=0.7",
+    "huggingface-hub", "safetensors", "hydra-core", "jaxtyping", "jax",
+    "orjson", "python-dotenv",
+]
+tirex = ["tirex-ts"]
+toto = [
+    "torch>=2.7", "lightning>=2.5", "gluonts>=0.16.2",
+    "huggingface-hub", "safetensors", "rotary-embedding-torch>=0.8.6",
+    "jaxtyping", "einops>=0.7",
+]
+ttm = ["granite-tsfm>=0.3.12"]
+flowstate = ["granite-tsfm>=0.3.12"]
+timegpt = ["nixtla"]
+
+[dependency-groups]
+dev = [
+    "maturin==1.16.0",
+    "pytest>=8",
+    "pytest-cov",
+    "hypothesis",
+    "ruff",
+    "pyrefly",
+    "ty",
+    "import-linter",
+    "validate-pyproject",
+    "pytest-sugar>=1.1.1",
+    "psutil; sys_platform == 'win32'",
+]
+docs = ["zensical==0.1.7", "mkdocs-jupyter", "mkdocstrings[python]", "griffe", "ipykernel"]
+reference = [
+    "statsforecast",
+    "supersmoother==0.4",
+    "mlforecast",
+    "hierarchicalforecast",
+    "statsmodels",
+    "tsfresh",
+    "utilsforecast",
+    "neuralforecast",
+]
+
+[tool.maturin]
+python-source = "src"
+module-name = "zukunft._kernels"
+manifest-path = "crates/zukunft-plugin/Cargo.toml"
+include = [
+    { path = "CHANGELOG.md", format = "sdist" },
+    { path = "CONTRIBUTING.md", format = "sdist" },
+    { path = "rust-toolchain.toml", format = "sdist" },
+    { path = "src/conftest.py", format = "sdist" },
+    { path = "tests/**/*.py", format = "sdist" },
+    { path = "tests/reference/data/*", format = "sdist" },
+    { path = "benchmarks/**/*.py", format = "sdist" },
+    { path = "docs/development/verification.md", format = "sdist" },
+    { path = "tools/smoke.py", format = "sdist" },
+    { path = "tools/reference/neural_fixture.py", format = "sdist" },
+    { path = "tools/reference/volatility*.py", format = "sdist" },
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "."]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --import-mode=importlib"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "T20", "TID251"]
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"pandas" = { msg = "Use Polars for frame operations." }
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.pyrefly]
+project-includes = ["src"]
+search-path = ["src"]
+
+[tool.importlinter]
+root_package = "zukunft"
+[[tool.importlinter.contracts]]
+name = "The panel layer does not invoke models"
+type = "forbidden"
+source_modules = ["zukunft.panel", "zukunft.features"]
+forbidden_modules = ["zukunft.forecaster", "zukunft.models"]

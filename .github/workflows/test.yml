@@ -1,0 +1,118 @@
+name: Tests
+on: [push, pull_request]
+permissions:
+  contents: read
+env:
+  HF_HUB_OFFLINE: '1'
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+jobs:
+  test:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        python: ['3.13', '3.15']
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: Swatinem/rust-cache@v2
+      - run: uv sync --locked
+      - name: Generate the volatility reference for any new host
+        run: uv run --no-sync python tools/reference/volatility_host.py
+      - uses: actions/upload-artifact@v6
+        if: runner.os == 'Windows'
+        with:
+          name: volatility-windows-${{ matrix.python }}
+          path: tests/reference/data/volatility_windows_*.parquet
+          if-no-files-found: error
+      - run: uv run --no-sync cargo test --workspace --locked
+      - run: uv run --no-sync python -m pytest --cov=zukunft --cov-report=xml
+      - run: uv run --no-sync python -I tools/smoke.py
+  extras:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        extra: [gbm, torch, tune, plots, holidays, chronos, timesfm, moirai, tirex, toto, ttm, flowstate, timegpt]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - run: uv sync --locked --extra ${{ matrix.extra }}
+      - run: uv pip check
+      - name: Load the upstream inference code with the tested Python 3.13 runtime
+        if: matrix.extra == 'moirai' || matrix.extra == 'toto'
+        env:
+          FAMILY: ${{ matrix.extra }}
+        run: |
+          if [[ "$FAMILY" == moirai ]]; then
+            package=uni2ts==2.0.0
+            probe='from uni2ts.model import moirai, moirai2'
+          else
+            package=toto-ts==0.2.0
+            probe='from toto.model.toto import Toto; from toto.inference.forecaster import TotoForecaster'
+          fi
+          uv pip install --no-deps --target "$RUNNER_TEMP/model" "$package"
+          PYTHONPATH="$RUNNER_TEMP/model" uv run --no-sync python -c "$probe"
+          echo "PYTHONPATH=$RUNNER_TEMP/model" >> "$GITHUB_ENV"
+      - run: uv run --no-sync python -m pytest --cov=zukunft
+      - run: mv .coverage coverage_data.${{ matrix.extra }}
+      - uses: actions/upload-artifact@v6
+        with:
+          name: coverage-${{ matrix.extra }}
+          path: coverage_data.*
+          if-no-files-found: error
+  python-coverage:
+    runs-on: ubuntu-latest
+    needs: extras
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - run: uv sync --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+          path: reports
+      - run: uv run --no-sync python -m pytest -q tests --doctest-modules src/zukunft --cov=zukunft
+      - name: Smoke test directly from source without installed metadata
+        env:
+          PYTHONPATH: src
+          COVERAGE_FILE: reports/coverage_data.source
+        run: uv run --no-project --isolated --with coverage --with polars==2.2.0 --with numpy --with scipy python -m coverage run --source=zukunft tools/smoke.py
+      - run: uv run --no-sync coverage combine --append reports/coverage_data.*
+      - run: uv run --no-sync coverage report --show-missing --fail-under=100
+  minimum:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - run: uv sync --locked
+      - run: uv pip install numpy==2.1.0 scipy==1.14.1 polars==2.2.0
+      - run: uv pip check
+      - run: uv run --no-sync python -m pytest
+  rust-coverage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - run: rustup component add llvm-tools-preview
+      - run: cargo install cargo-llvm-cov --version 0.9.4 --locked
+      - run: uv sync --locked --no-install-project
+      - run: uv run --no-sync bash tools/rust_coverage.sh

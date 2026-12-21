@@ -1,0 +1,83 @@
+name: Reference parity
+on:
+  schedule:
+    - cron: '40 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  HF_HUB_OFFLINE: '1'
+  OMP_NUM_THREADS: '1'
+  OPENBLAS_NUM_THREADS: '1'
+  MKL_NUM_THREADS: '1'
+jobs:
+  reference:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: '3.13'
+      - uses: Swatinem/rust-cache@v2
+      - run: uv sync --group reference --extra gbm --extra torch --extra timegpt --upgrade
+      - run: uv pip install --upgrade --prerelease disallow polars
+      - run: uv pip check
+      - run: uv run --no-sync python tools/reference/generate.py
+      - run: uv run --no-sync python tools/reference/volatility.py
+      - run: uv run --no-sync python tools/reference/tbats.py
+      - run: uv run --no-sync python tools/reference/mfles.py
+      - run: uv run --no-sync python tools/reference/tensors.py
+      - run: uv run --no-sync python tools/reference/neural_windows.py
+      - run: uv run --no-sync python -m tools.reference.timegpt
+      - run: uv run --no-sync python tools/reference/tabular.py
+      - run: uv run --no-sync python tools/reference/metrics.py
+      - run: uv run --no-sync python tools/reference/ts.py
+      - run: uv run --no-sync python tools/reference/ts_extra.py
+      - id: fixtures
+        run: uv run --no-sync python tools/reference/hierarchy.py
+      - name: Run the suite on the newest stable Polars
+        run: |
+          uv run --no-sync python -c 'import nixtla, polars; print(polars.__version__)'
+          uv run --no-sync python -m pytest
+      - name: Find the newest supported Polars prerelease
+        id: preview
+        if: "!cancelled() && steps.fixtures.outcome == 'success'"
+        run: |
+          uv run --no-sync python - <<'PY'
+          import json
+          import os
+          import platform
+          from urllib.request import urlopen
+          from packaging.specifiers import SpecifierSet
+          from packaging.tags import sys_tags
+          from packaging.utils import parse_wheel_filename
+          from packaging.version import Version
+
+          with urlopen("https://pypi.org/pypi/polars/json", timeout=30) as response:
+              releases = json.load(response)["releases"]
+          tags = set(sys_tags())
+          versions = [
+              Version(tag) for tag, files in releases.items()
+              if Version(tag).is_prerelease and Version(tag) >= Version("2.2")
+              and any(
+                  not file["yanked"] and file["packagetype"] == "bdist_wheel"
+                  and platform.python_version() in SpecifierSet(file["requires_python"] or "")
+                  and tags.intersection(parse_wheel_filename(file["filename"])[3])
+                  for file in files
+              )
+          ]
+          if versions:
+              with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+                  print(f"version={max(versions)}", file=output)
+          else:
+              print("::notice::No supported Polars prerelease has been published.")
+          PY
+      - name: Run the suite on the newest Polars prerelease
+        if: "!cancelled() && steps.preview.outputs.version != ''"
+        env:
+          PREVIEW: ${{ steps.preview.outputs.version }}
+        run: |
+          uv pip install --prerelease allow "polars==$PREVIEW"
+          uv pip check
+          uv run --no-sync python -c 'import polars; print(polars.__version__)'
+          uv run --no-sync python -m pytest

@@ -1,0 +1,15 @@
+[default]
+# ETS component choices are none, additive and multiplicative.
+extend-ignore-re = ['b"NAM"', '"id": "[0-9a-f]{8}"']
+
+[default.extend-words]
+certifi = "certifi"
+# Forecasting metrics, Optuna's sampler, and the original design filename.
+mape = "mape"
+TPE = "TPE"
+IMPLEMENATION = "IMPLEMENATION"
+
+[default.extend-identifiers]
+sse_lik = "sse_lik"
+# NumPy's ndarray.flags.writeable attribute.
+writeable = "writeable"

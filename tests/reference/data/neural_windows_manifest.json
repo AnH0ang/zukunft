@@ -1,0 +1,11 @@
+{
+  "torch": "2.16.0",
+  "neuralforecast": "3.4.1",
+  "seed": 23,
+  "input_seed": 42,
+  "context": 12,
+  "h": 4,
+  "max_updates": 5,
+  "series_batch_size": 3,
+  "batch_size": 5
+}
