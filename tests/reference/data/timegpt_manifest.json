@@ -1,9 +1,0 @@
-{
-  "source": "https://raw.githubusercontent.com/Nixtla/nixtla/07e6c03d89297d2d4a1309fb45538a2e2339b931/nbs/docs/tutorials/10_uncertainty_quantification_with_quantile_forecasts.ipynb",
-  "sha256": "336fd6064c22276e47a77e8f6ea98182167de1db57f10a0e1ca00c128f7e823c",
-  "cell": 15,
-  "model": "timegpt-1",
-  "dataset": "AirPassengers",
-  "requested_horizon": 12,
-  "reported_rows": 5
-}

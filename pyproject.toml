@@ -27,7 +27,6 @@ holidays = ["holidays>=0.60"]
 chronos = ["chronos-forecasting"]
 # TimesFM's xreg extra adds CUDA to JAX. Its regression path also runs on CPU.
 timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
-timegpt = ["nixtla"]
 
 [dependency-groups]
 dev = [

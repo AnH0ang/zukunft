@@ -2,8 +2,8 @@
 
 A tabular estimator receives a matrix with named feature columns. A neural
 network receives ordered windows and tensors with an explicit horizon axis.
-A pretrained adapter selects recent context and calls a checkpoint or a
-hosted service. The [model catalogue](../reference/models.md) lists the
+A pretrained adapter selects recent context and runs inference locally.
+The [model catalogue](../reference/models.md) lists the
 column roles supported by each class. The [installation guide](../reference/dependencies.md)
 covers the optional packages and their Python requirements.
 
@@ -326,8 +326,7 @@ extreme levels can be noisy.
 Each adapter in `pretrained/` declares its capabilities, loads its
 checkpoint and converts a batch into forecasts. Capabilities can depend
 on installed packages and the local checkpoint configuration. You can
-check the inputs before loading weights or sending a request. Each fit
-keeps its own runtime client or loaded weights.
+check the inputs before loading weights. Each fit keeps its own loaded model.
 
 ```python
 import zukunft as zk
@@ -349,19 +348,13 @@ seed.
 | --- | --- |
 | `Chronos` | Load a Chronos pipeline and call `predict_quantiles`. Chronos 2 and 3 can receive a dictionary with target, past known and observed covariates, and future known values. Other pipelines receive target tensors. |
 | `TimesFM` | Compile the 2.5 200M torch model for the chosen context and horizon. With JAX and scikit-learn available, static and known columns can use the covariate regression path. The adapter reads deciles and trims padded forecast patches. A longer request reloads the compiled configuration. |
-| `TimeGPT` | Create a Nixtla client during fit. Prediction calls the hosted service and verifies the returned series identifiers and timestamps before restoring panel keys. |
 
 For a local checkpoint with a fixed set of quantiles, `prediction_frame` sorts
 the probability axis and linearly interpolates between adjacent levels.
 An out-of-range request raises an error.
 
-**TimeGPT transmits data to Nixtla.** It sends temporary series identifiers,
-timestamps, target history, declared historical covariates and any known
-future plan. It drops the original key columns. Review the values and
-column names before requesting a forecast. Credentials come from `api_key`
-or `NIXTLA_API_KEY`. The saved specification omits the key, and saved
-pretrained state omits live model objects. After loading, ensure the
-checkpoint revision or service credentials are still available.
+Saved pretrained state omits the loaded model. Keep the checkpoint revision
+available so the adapter can reload it on the next prediction.
 
 The [pretrained tutorial](../tutorials/pretrained.ipynb) shows how to inspect
-model inputs before loading a checkpoint or calling a hosted service.
+model inputs before loading a checkpoint.

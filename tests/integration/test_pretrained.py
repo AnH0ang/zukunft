@@ -1,4 +1,4 @@
-"""Adapter tests without downloading weights or transmitting data."""
+"""Adapter tests without downloading weights."""
 
 import pickle
 import sys
@@ -20,7 +20,6 @@ def panel():
                 "id": ["B"] * 10 + ["A"] * 10,
                 "day": list(range(10)) * 2,
                 "y": list(range(10)) * 2,
-                "secret": ["private"] * 20,
             }
         ),
         keys="id",
@@ -37,42 +36,8 @@ def test_interpolation_and_limits():
         prediction_frame([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.95])
 
 
-def test_timegpt(monkeypatch):
-    class Service:
-        def __init__(self, api_key):
-            assert api_key == "unit-test-key"
-
-        def forecast(self, df, id_col, h, quantiles, **kwargs):
-            assert df.columns == ["day", "y", id_col]
-            assert df.height == 8
-            assert h == 2
-            assert quantiles == [0.1]
-            return pl.DataFrame(
-                {
-                    id_col: ["1", "1", "0", "0"],
-                    "day": [8, 9, 8, 9],
-                    "TimeGPT": [1, 2, 3, 4],
-                    "TimeGPT-q-10": [0, 1, 2, 3],
-                }
-            )
-
-    monkeypatch.setitem(sys.modules, "nixtla", SimpleNamespace(NixtlaClient=Service))
-    spec = p.TimeGPT(context=4, api_key="unit-test-key")
-    fitted = zk.Forecaster({"hosted": spec}).fit(panel(), 2, [0.1])
-    out = fitted.predict()
-    assert out["pred"].to_list() == [3, 4, 1, 2]
-    assert out["q0.1"].to_list() == [2, 3, 0, 1]
-    assert "unit-test-key" not in repr(spec)
-    assert b"unit-test-key" not in pickle.dumps(fitted)
-
-
-def test_timegpt_missing_key(monkeypatch):
-    monkeypatch.delenv("NIXTLA_API_KEY", raising=False)
-    with pytest.raises(ValueError, match="NIXTLA_API_KEY"):
-        p.TimeGPT().fit(panel(), 2)
-
-
-def test_timesfm_compiled_horizon_is_per_fit(monkeypatch):
+@pytest.fixture
+def timesfm_checkpoint(monkeypatch):
     pytest.importorskip("torch")
     horizons = []
 
@@ -93,7 +58,11 @@ def test_timesfm_compiled_horizon_is_per_fit(monkeypatch):
 
     backend = SimpleNamespace(TimesFM_2p5_200M_torch=Checkpoint, ForecastConfig=SimpleNamespace)
     monkeypatch.setitem(sys.modules, "timesfm", backend)
-    spec = p.TimesFM("local", context=3, revision="pinned")
+    return p.TimesFM("local", context=3, revision="pinned"), horizons
+
+
+def test_timesfm_compiled_horizon_is_per_fit(timesfm_checkpoint):
+    spec, horizons = timesfm_checkpoint
     data = panel()
     short = spec.fit(data, 1)
     long = spec.fit(data, 2)
@@ -102,6 +71,16 @@ def test_timesfm_compiled_horizon_is_per_fit(monkeypatch):
     assert short.predict(data, 2).height == 4
     assert short.predict(data, 1).height == 2
     assert horizons == [1, 2, 2]
+
+
+def test_saved_forecaster_reloads_checkpoint_on_prediction(timesfm_checkpoint):
+    spec, horizons = timesfm_checkpoint
+    fitted = zk.Forecaster({"timesfm": spec}).fit(panel(), 2)
+    restored = pickle.loads(pickle.dumps(fitted))
+    assert restored.report()["revision"].unique().to_list() == ["pinned"]
+    assert horizons == [2]
+    assert restored.predict()["pred"].to_list() == [1.0] * 4
+    assert horizons == [2, 2]
 
 
 def test_chronos_bolt_local_checkpoint(tmp_path):
@@ -159,53 +138,7 @@ def test_missing_optional_backend(monkeypatch, name):
     def missing(module):
         raise ImportError(module)
 
-    spec = p.TimeGPT(api_key="test-key") if name == "TimeGPT" else getattr(p, name)("local")
+    spec = getattr(p, name)("local")
     monkeypatch.setattr(sys.modules[type(spec).__module__], "import_module", missing)
     with pytest.raises(ImportError, match=rf"zukunft\[{name.lower()}\]"):
         spec.fit(panel(), 2)
-
-
-@pytest.mark.parametrize("invalid", [False, True])
-def test_timegpt_roles_and_reply_alignment(monkeypatch, invalid):
-    calls = []
-
-    class Service:
-        def __init__(self, api_key):
-            assert api_key == "offline"
-
-        def forecast(self, df, id_col, model, freq, X_df, hist_exog_list, **kwargs):
-            calls.append(1)
-            assert freq == 1
-            assert model == "pinned"
-            assert hist_exog_list == ["observed"]
-            assert df.columns == ["day", "y", "known", "observed", id_col]
-            assert df["day"].min() == 5
-            assert df["day"].max() == 7
-            assert X_df.columns == [id_col, "day", "known"]
-            assert X_df["known"].to_list() == [18, 19, 18, 19]
-            return X_df.reverse().with_columns(
-                pl.col("known").alias("TimeGPT"),
-                (pl.col("day") + int(invalid)).alias("day"),
-            )
-
-    monkeypatch.setitem(sys.modules, "nixtla", SimpleNamespace(NixtlaClient=Service))
-    monkeypatch.setenv("NIXTLA_API_KEY", "offline")
-    data = panel()
-    data = data.replace(
-        frame=data.frame.with_columns(
-            (pl.col("day") + 10).alias("known"), pl.col("day").alias("observed")
-        ),
-        known="known",
-        observed="observed",
-    )
-    spec = p.TimeGPT(revision="pinned", context=3)
-    state = zk.Forecaster({"service": spec}).fit(data, 2)
-    assert not calls
-    assert state.report()["revision"].unique().to_list() == ["pinned"]
-    if invalid:
-        with pytest.raises(ValueError, match="timestamps"):
-            state.predict()
-    else:
-        copy = pickle.loads(pickle.dumps(state))
-        assert copy.predict()["pred"].to_list() == [18.0, 19.0, 18.0, 19.0]
-    assert len(calls) == 1

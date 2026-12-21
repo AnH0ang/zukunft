@@ -40,7 +40,7 @@ from .neural import (
     iTransformer,
     xLSTM,
 )
-from .pretrained import Chronos, TimeGPT, TimesFM
+from .pretrained import Chronos, TimesFM
 from .statistical import (
     ADIDA,
     ARCH,
@@ -140,7 +140,6 @@ __all__ = [
     "TSMixerx",
     "Theta",
     "TiDE",
-    "TimeGPT",
     "TimeLLM",
     "TimeMixer",
     "TimeXer",

@@ -29,7 +29,7 @@ All model constructors and their settings appear in the [model API](api/models.m
 | Choose baselines, smoothing, ARIMA, intermittent demand, seasonal or volatility models | [Statistical forecasts](../tutorials/statistical.ipynb) | [Statistical algorithms](../technical/models.md) |
 | Train recursive, direct, blocked or multi-output regressors | [Tabular models](../tutorials/tabular.ipynb) | [Estimator execution](../technical/learning.md) |
 | Choose and train a network with a loss, scaler and validation schedule | [Neural networks](../tutorials/neural.ipynb) | [Network options](api/models.md) |
-| Load checkpoints or configure hosted inference | [Pretrained adapters](../tutorials/pretrained.ipynb) | [Backend requirements](dependencies.md#checkpoint-and-hosted-models) |
+| Load a pretrained checkpoint | [Pretrained adapters](../tutorials/pretrained.ipynb) | [Backend requirements](dependencies.md#pretrained-models) |
 | Inspect model inputs, training frames, in-sample predictions, residuals, components, importance and fallback | [Model diagnostics](../how-to/diagnostics.ipynb) | [Model reports](api/zukunft.md#zukunft.Fitted.report) |
 | Choose quantiles, calibrate intervals and simulate independent or joint paths | [Intervals and paths](../tutorials/intervals.ipynb) | [Uncertainty](api/uncertainty.md), [sample](api/zukunft.md#zukunft.Fitted.sample) |
 | Compare future inputs with the base forecast | [Scenarios](../tutorials/scenarios.ipynb) | [Scenario operations](api/scenarios.md) |
