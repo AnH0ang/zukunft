@@ -33,8 +33,9 @@ series attributes as `static`. Use `panel.as_of(cutoff)` to hold out a period.
 
 ## Installation and optional features
 
-The core requires Python 3.13+, Polars 2.2+, NumPy 2.1+ and SciPy 1.14.1+. A source build
-compiles the Rust expression plugin with maturin. Enable individual extras
+The core requires Python 3.13+, Polars 2.2+, NumPy 2.1+, SciPy 1.14.1+,
+attrs 25.4+ and cattrs 25.3+. A source build compiles the Rust expression
+plugin with maturin. Enable individual extras
 with `uv sync --extra gbm --extra tune` or install a built wheel with pip.
 Available extras include `gbm`, `torch`, `tune`, `plots` and `holidays`.
 For [pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies/#pretrained-models),

@@ -3,23 +3,43 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, fields
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import polars as pl
+from attrs import Attribute, asdict, evolve, field, filters, frozen
 from polars.plugins import register_plugin_function
 
-from ...base import Capabilities, Spec
+from ...base import Capabilities
 from ...base.batches import history, restrict
 from ...base.expressions import PLUGIN_PATH
-from ...base.frames import qname
+from ...base.frames import name_tuple, qname
 from ...base.frames import quantiles as normalize_quantiles
 from ...panel import Length, Panel, steps
 
 if TYPE_CHECKING:
     from ...forecaster.engine import Leaf
     from ...forecaster.paths import PathSampler
+
+Lengths = Length | tuple[Length, ...]
+_KERNEL_FIELDS = filters.exclude("season", "transforms", "known")
+
+
+def normalize_lengths(value: Length | Sequence[Length]) -> Lengths:
+    """Freeze explicit periods while retaining scalar orders and durations."""
+    return value if isinstance(value, (str, int)) else tuple(value)
+
+
+def positive_integer(_: Any, attribute: Attribute[int], value: int) -> None:
+    """Require a positive integer order or count, excluding booleans."""
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{attribute.name} requires a positive integer")
+
+
+def smoothing_weight(_: Any, attribute: Attribute, value: float | None) -> None:
+    """Keep specified smoothing weights in the closed unit interval."""
+    if value is not None and not 0 <= value <= 1:
+        raise ValueError(f"{attribute.name} must be between 0 and 1")
 
 
 def kernel_expr(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.Expr:
@@ -35,13 +55,13 @@ def kernel_expr(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.
     )
 
 
-@dataclass(frozen=True, kw_only=True)
-class Statistical(Spec):
+@frozen(kw_only=True)
+class Statistical:
     """Specify a local model. The same kernel runs for every group in the panel."""
 
-    season: Length | Sequence[Length] = 1
-    transforms: Sequence[Any] = ()
-    known: Sequence[str] = field(default=(), init=False)
+    season: Lengths = field(default=1, converter=normalize_lengths)
+    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    known: tuple[str, ...] = field(default=(), init=False)
     capabilities: ClassVar[Capabilities] = Capabilities(
         local=True,
         static=False,
@@ -58,29 +78,25 @@ class Statistical(Spec):
     _components: ClassVar[bool] = False
     _supports_batch: ClassVar[bool] = False
 
-    def __post_init__(self) -> None:
-        """Validate the model settings and normalize sequences."""
-        if not isinstance(self.season, (str, int)):
-            if not self._multiple_seasons:
-                raise ValueError(f"{type(self).__name__} requires an integer season")
-            object.__setattr__(self, "season", tuple(self.season))
-        periods = [self.season] if isinstance(self.season, (str, int)) else list(self.season)
+    def replace(self, **changes: Any) -> Self:
+        """Return the same statistical model with updated parameters."""
+        return evolve(self, **changes)
+
+    @season.validator
+    def _validate_season(self, _: Attribute, season: Lengths) -> None:
+        if isinstance(season, tuple) and not self._multiple_seasons:
+            raise ValueError(f"{type(self).__name__} requires an integer season")
+        periods = season if isinstance(season, tuple) else (season,)
         if not periods or any(steps(x, x if isinstance(x, str) else "1i") < 1 for x in periods):
             raise ValueError("season requires positive integer periods")
         if len(set(periods)) != len(periods):
             raise ValueError("season requires distinct periods")
-        object.__setattr__(self, "transforms", tuple(self.transforms))
-        if isinstance(self.known, str):
-            object.__setattr__(self, "known", (self.known,))
-        else:
-            object.__setattr__(self, "known", tuple(self.known))
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the target and validate the model's known regressors."""
-        known = tuple(self.known or ())
-        if set(known) - set(panel.known):
+        if set(self.known) - set(panel.known):
             raise ValueError(f"{type(self).__name__} known= must be declared in panel.known")
-        return (panel.target, *known)
+        return (panel.target, *self.known)
 
     def bind(self, freq: str) -> Self:
         """Resolve calendar durations against a panel frequency."""
@@ -92,22 +108,16 @@ class Statistical(Spec):
         changes: dict[str, Any] = {}
         if isinstance(self.season, str):
             changes["season"] = steps(self.season, freq)
-        elif not isinstance(self.season, int):
+        elif isinstance(self.season, tuple):
             changes["season"] = tuple(steps(value, freq) for value in self.season)
         return changes
 
     def settings(self) -> dict[str, Any]:
         """Encode model parameters for the Rust kernel."""
-        args = {
-            f.name: getattr(self, f.name)
-            for f in fields(self)
-            if f.name not in ("transforms", "season", "known")
-        }
+        args = asdict(self, recurse=False, filter=_KERNEL_FIELDS)
         args["kind"] = type(self).__name__
         args["differenced"] = any(getattr(stage, "differenced", False) for stage in self.transforms)
-        args["periods"] = (
-            [self.season] if isinstance(self.season, (str, int)) else list(self.season)
-        )
+        args["periods"] = list(self.season) if isinstance(self.season, tuple) else [self.season]
         return args
 
     def fit_frame(
@@ -342,11 +352,11 @@ class Statistical(Spec):
         )
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class BaseRegression(Statistical):
     """Statistical model that accepts known regressors."""
 
-    known: Sequence[str] = ()
+    known: tuple[str, ...] = field(default=(), converter=name_tuple)
     capabilities: ClassVar[Capabilities] = Statistical.capabilities.replace(known=True)
 
     _components = True

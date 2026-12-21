@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import polars as pl
 
 from .. import metrics
-from ..base.frames import names
+from ..base.frames import name_tuple
 from ..evaluation import evaluate
 from ..panel import Panel
 
@@ -56,7 +57,7 @@ def plot_data(
             time = df.columns[df.columns.index(barrier) - 1]
     if keys is None and time is not None and time in df:
         keys = df.columns[: df.columns.index(time)]
-    group = [c for c in names(keys) if c in df]
+    group = [c for c in name_tuple(keys) if c in df]
     if where is not None and df.is_empty():
         raise ValueError("No rows selected, change where")
     if group and (n is not None or worst):
@@ -76,10 +77,10 @@ def plot_data(
     if by is None:
         split = group + [s for s in ("model", "scenario") if s in df and s not in group]
     else:
-        split = names(by)
+        split = name_tuple(by)
         require(df, *split)
 
-    def label(cols: list[str]) -> pl.Expr:
+    def label(cols: Sequence[str]) -> pl.Expr:
         if not cols:
             return pl.lit("Series")
         parts = [pl.col(c).cast(pl.String).fill_null("∅") for c in cols]

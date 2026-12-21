@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from attrs import field, frozen
+
+from .base import positive_integer
 from .mfles import MFLES
 
 
-@dataclass(frozen=True)
+@frozen
 class AutoMFLES(MFLES):
     """Choose the boosting configuration on a temporal validation window.
 
@@ -34,13 +36,7 @@ class AutoMFLES(MFLES):
     >>> model = models.AutoMFLES(season=[7, 30])
     """
 
-    test_size: int = 6
-
-    def __post_init__(self) -> None:
-        """Check the validation horizon."""
-        super().__post_init__()
-        if type(self.test_size) is not int or self.test_size < 1:
-            raise ValueError("test_size requires a positive integer")
+    test_size: int = field(default=6, validator=positive_integer)
 
     def settings(self) -> dict[str, Any]:
         """Use the holdout length as the kernel’s validation horizon."""

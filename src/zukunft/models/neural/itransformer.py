@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from .base import NetworkShape, Neural
+from attrs import field, frozen
+
+from .base import NetworkShape, Neural, validate_heads
 
 if TYPE_CHECKING:
     from .network import Network
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class iTransformer(Neural):
     """Cross-channel attention with one token for each series.
 
@@ -44,13 +45,7 @@ class iTransformer(Neural):
     """
 
     multivariate: ClassVar[bool] = True
-    n_heads: int = 4
-
-    def __post_init__(self) -> None:
-        """Check that the hidden units split evenly across attention heads."""
-        super().__post_init__()
-        if self.n_heads < 1 or self.hidden_size % self.n_heads:
-            raise ValueError("hidden_size must be a multiple of n_heads")
+    n_heads: int = field(default=4, validator=validate_heads)
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a transformer with one token per series."""

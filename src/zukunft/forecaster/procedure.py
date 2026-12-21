@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, overload
+from typing import Any, Self, overload
 
 import polars as pl
+from attrs import evolve, field, frozen
 
 from .. import uncertainty as unc
-from ..base import Spec
 from ..base.batches import inputs as model_inputs
 from ..base.frames import Frame, subset
 from ..base.frames import quantiles as levels
@@ -31,8 +30,10 @@ from .planning import Calibrated, FitPlan, inner_fits
 from .reports import fit_report
 
 
-def order_models(models: Mapping[str, Any]) -> dict[str, Any]:
+def order_models(models: Mapping[str, Any]) -> Mapping[str, Any]:
     """Keep declaration order except where a member must precede its ensemble."""
+    if not models or not all(isinstance(n, str) and n for n in models):
+        raise ValueError("Forecaster needs at least one named model")
     ordered = {}
     visiting = set()
 
@@ -51,11 +52,11 @@ def order_models(models: Mapping[str, Any]) -> dict[str, Any]:
 
     for name in models:
         visit(name)
-    return ordered
+    return MappingProxyType(ordered)
 
 
-@dataclass(frozen=True)
-class Forecaster(Spec):
+@frozen(kw_only=True, slots=False)
+class Forecaster:
     """Describe the named models and stages for an immutable forecast procedure.
 
     Parameters
@@ -86,22 +87,20 @@ class Forecaster(Spec):
     ['last']
     """
 
-    models: Mapping[str, Any]
-    preprocessing: Sequence[Any] = field(default=(), kw_only=True)
-    uncertainty: unc.Uncertainty = field(default_factory=unc.native, kw_only=True)
-    adjustments: Sequence[Any] = field(default=(), kw_only=True)
-    fallback: Any = field(default=None, kw_only=True)
-    min_history: Length | None = field(default=None, kw_only=True)
+    models: Mapping[str, Any] = field(converter=order_models, kw_only=False)
+    preprocessing: tuple[Any, ...] = field(default=(), converter=tuple)
+    uncertainty: unc.Uncertainty = field(factory=unc.native)
+    adjustments: tuple[Any, ...] = field(default=(), converter=tuple)
+    fallback: Any = None
+    min_history: Length | None = None
 
-    def __post_init__(self) -> None:
-        """Check model dependencies and normalize immutable stage sequences."""
-        if not self.models or not all(isinstance(n, str) and n for n in self.models):
-            raise ValueError("Forecaster needs at least one named model")
-        models = order_models(self.models)
-        object.__setattr__(self, "models", MappingProxyType(models))
-        object.__setattr__(self, "preprocessing", tuple(self.preprocessing))
-        object.__setattr__(self, "adjustments", tuple(self.adjustments))
-        for name, m in models.items():
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return evolve(self, **changes)
+
+    def __attrs_post_init__(self) -> None:
+        """Check that the models and stages can run together."""
+        for name, m in self.models.items():
             stages = transforms(m)
             if len({s.name for s in stages}) != len(stages):
                 raise ValueError(
@@ -123,9 +122,7 @@ class Forecaster(Spec):
 
     def __setstate__(self, state: dict) -> None:
         """Restore immutable model bindings and validate dependencies."""
-        for k, v in state.items():
-            object.__setattr__(self, k, v)
-        self.__post_init__()
+        self.__init__(**state)
 
     @property
     def is_local(self) -> bool:

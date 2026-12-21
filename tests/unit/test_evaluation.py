@@ -4,6 +4,8 @@ import pytest
 from zukunft import evaluation as ev
 from zukunft import metrics as m
 from zukunft import splits
+from zukunft.metrics.probabilistic import CRPS, Pinball
+from zukunft.metrics.relative import MASE, RMSSE, Skill
 from zukunft.panel import Panel
 
 
@@ -156,6 +158,22 @@ def test_custom_metrics_can_share_a_column_name_with_different_scales(by):
     rows = rows.with_columns(scale=pl.lit(99.0))
     result = ev.evaluate(rows.lazy(), metrics, by=by, panel=panel).collect()
     assert result.select("one", "mae", "two").row(0) == (1.0, 2.0, 0.5)
+
+
+def test_derived_metric_positional_arguments_and_expression_replacement():
+    for metric in (MASE, RMSSE):
+        score = metric("weekly", True, 7)
+        assert score.season == 7
+        assert score.expr.meta.output_name() == "weekly"
+    assert Skill("relative", False, vs="last").direction == "maximize"
+    for metric in (Pinball, CRPS):
+        score = metric("loss", True, None, None, [0.9, 0.1])
+        assert score.q == (0.1, 0.9)
+        assert score.expr.meta.output_name() == "loss"
+        custom = score.replace(expr=pl.col("pred").max())
+        assert type(custom) is m.Metric
+        assert custom.name == "loss"
+        assert not custom.infer_quantiles
 
 
 def test_quantile_metrics_use_their_own_levels_after_replacement():

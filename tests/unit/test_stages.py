@@ -132,6 +132,18 @@ def test_replaced_stages_keep_their_behavior_and_independent_state():
     assert original.fit(p).collect()["center"].to_list() == [3.0, 6.0]
 
 
+def test_replacing_a_group_or_sequence_normalizes_the_new_value():
+    from zukunft import transforms as tr
+
+    original = tr.scale(by="store")
+    assert original.replace(by="region").by == ("region",)
+    assert original.by == ("store",)
+    levels = [0.1, 0.9]
+    detector = outliers.model(None).replace(quantiles=levels)
+    levels.clear()
+    assert detector.quantiles == (0.1, 0.9)
+
+
 def test_replaced_stage_settings_are_validated():
     from zukunft import transforms as tr
 

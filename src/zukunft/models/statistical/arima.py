@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from attrs import Attribute, field, frozen, validators
 
 from .base import BaseRegression
 
 
-@dataclass(frozen=True)
+@frozen
 class ARIMA(BaseRegression):
     """Fit an ARIMA(p, d, q) model with optional seasonal terms and regressors.
 
@@ -40,19 +40,17 @@ class ARIMA(BaseRegression):
     >>> model = models.ARIMA(order=(1, 1, 1))
     """
 
-    order: tuple[int, int, int] = (0, 0, 0)
-    seasonal_order: tuple[int, int, int] = (0, 0, 0)
-    method: str = field(default="css-ml", kw_only=True)
+    order: tuple[int, int, int] = field(default=(0, 0, 0), converter=tuple)
+    seasonal_order: tuple[int, int, int] = field(default=(0, 0, 0), converter=tuple)
+    method: str = field(default="css-ml", kw_only=True, validator=validators.in_(("css-ml", "ml")))
 
-    def __post_init__(self) -> None:
-        """Validate the estimation method and normalize the orders."""
-        super().__post_init__()
-        if self.method not in ("css-ml", "ml"):
-            raise ValueError("ARIMA method must be css-ml or ml")
-        for name in ("order", "seasonal_order"):
-            values = tuple(getattr(self, name))
-            if len(values) != 3 or any(type(x) is not int or x < 0 for x in values):
-                raise ValueError(f"{name} requires three non-negative integers")
-            object.__setattr__(self, name, values)
+    @order.validator
+    @seasonal_order.validator
+    def _validate_order(self, attribute: Attribute, values: tuple[int, ...]) -> None:
+        if len(values) != 3 or any(type(x) is not int or x < 0 for x in values):
+            raise ValueError(f"{attribute.name} requires three non-negative integers")
+
+    def __attrs_post_init__(self) -> None:
+        """Check that the seasonal terms have a period."""
         if any(self.seasonal_order) and self.season == 1:
             raise ValueError("ARIMA requires season > 1 with a seasonal order")

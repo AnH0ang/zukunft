@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
+from attrs import Attribute, field, frozen
+
 from ...panel import Length, steps
-from .base import Statistical
+from .base import Statistical, positive_integer
 
 
-@dataclass(frozen=True)
+@frozen
 class WindowAverage(Statistical):
     """Average the last window observations.
 
@@ -33,17 +34,16 @@ class WindowAverage(Statistical):
     >>> model = models.WindowAverage(window=5)
     """
 
-    window: Length = 1
+    window: Length = field(default=1)
 
     _supports_batch = True
 
-    def __post_init__(self) -> None:
-        """Check the window length."""
-        super().__post_init__()
-        if isinstance(self.window, str):
-            steps(self.window, self.window)
-        elif type(self.window) is not int or self.window < 1:
-            raise ValueError("window requires a positive integer")
+    @window.validator
+    def _validate_window(self, attribute: Attribute, window: Length) -> None:
+        if isinstance(window, str):
+            steps(window, window)
+        else:
+            positive_integer(self, attribute, window)
 
     def durations(self, freq: str) -> dict[str, Any]:
         """Resolve the averaging window and season to panel steps."""

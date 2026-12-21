@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+from attrs import frozen
 
 from .base import NetworkShape, Neural
 
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from .network import Network
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class RNN(Neural):
     """Elman recurrent encoder.
 

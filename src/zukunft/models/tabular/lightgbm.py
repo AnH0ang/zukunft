@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
+from attrs import frozen
 
 from .adapter import HoldoutAdapter, Params
 
@@ -14,7 +14,7 @@ if TYPE_CHECKING:
     from .estimators import Encoder
 
 
-@dataclass(frozen=True)
+@frozen
 class LightGBMPoint:
     """A fitted native booster with the attributes used by a tabular model."""
 

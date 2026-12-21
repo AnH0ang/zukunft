@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import deepcopy
-from dataclasses import dataclass
 from typing import Any
 
 import lightning.pytorch as L
 import polars as pl
 import torch
+from attrs import define
 from torch import Tensor
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
@@ -38,7 +38,7 @@ class BestCheckpoint(L.Callback):
             self.state = deepcopy(pl_module.state_dict())
 
 
-@dataclass
+@define(eq=False)
 class FittedNetwork:
     """Trained weights, feature encoding and one-step fitted values."""
 
@@ -50,22 +50,6 @@ class FittedNetwork:
     history: pl.DataFrame
     roles: Roles
     cols: list[str]
-
-    def __setstate__(self, state: dict[str, Any]) -> None:
-        """Rebuild obsolete encoders embedded in saved combinations from their weights."""
-        vars(self).update(state)
-        old = self.network
-        # The legacy reader uses a plain Module to retain the old encoder's tensors.
-        if type(old.net) is torch.nn.Module:
-            self.network = ForecastModule.from_weights(
-                old.spec,
-                self.c,
-                self.h,
-                len(self.ids) if old.spec.multivariate else 1,
-                old.role_sizes,
-                old.limits,
-                old.state_dict(),
-            )
 
     @torch.inference_mode()
     def insample(self) -> pl.DataFrame:

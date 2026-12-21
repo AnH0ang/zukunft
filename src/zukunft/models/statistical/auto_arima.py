@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import field, frozen
 
-from .base import BaseRegression
+from .base import BaseRegression, positive_integer
 
 
-@dataclass(frozen=True)
+@frozen
 class AutoARIMA(BaseRegression):
     """Select seasonal ARIMA orders through a stepwise search.
 
@@ -33,10 +33,4 @@ class AutoARIMA(BaseRegression):
     >>> model = models.AutoARIMA(season=7, known=["price"])
     """
 
-    max_models: int = 94
-
-    def __post_init__(self) -> None:
-        """Check the model search limit."""
-        super().__post_init__()
-        if type(self.max_models) is not int or self.max_models < 1:
-            raise ValueError("max_models requires a positive integer")
+    max_models: int = field(default=94, validator=positive_integer)

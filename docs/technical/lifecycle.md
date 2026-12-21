@@ -159,10 +159,8 @@ fit to save back to its own directory after reading the previous scans.
 The replacements occur file by file. Use a fresh directory per version
 if other processes can read the fit during a save.
 
-New saves use format 2. When `zk.load` opens an older directory without a
-format number, it converts the stored settings into the corresponding
-model and stage classes in memory. Loading leaves the original files
-unchanged. Saving the restored fit writes the current format.
+`zk.load` requires format 2 in `versions.json`. All saved classes must
+be importable from their original module paths.
 
 | File or directory | Data and restoration behavior |
 | --- | --- |

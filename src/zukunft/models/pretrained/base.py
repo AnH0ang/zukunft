@@ -6,14 +6,14 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import numpy as np
 import polars as pl
+from attrs import define, evolve, field, frozen
 
-from ...base import Capabilities, Spec
+from ...base import Capabilities
 from ...panel import Panel, steps
 
 _TARGET_ONLY = Capabilities(
@@ -28,26 +28,33 @@ def checkpoint_config(checkpoint: str | Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
 
-@dataclass(frozen=True)
-class Pretrained(Spec, ABC):
+def checkpoint_name(value: str | Path) -> str:
+    """Normalize a local path or model hub ID to a checkpoint name."""
+    if not value:
+        raise ValueError("Provide a model hub ID or checkpoint path")
+    return str(value)
+
+
+@frozen(kw_only=True)
+class Pretrained(ABC):
     """Common checkpoint, revision, context and role declaration."""
 
-    checkpoint: str | Path
-    context: int | str = field(default=512, kw_only=True)
-    revision: str | None = field(default=None, kw_only=True)
-    transforms: Sequence[Any] = field(default=(), kw_only=True)
-    seed: int = field(default=0, kw_only=True)
+    checkpoint: str = field(kw_only=False, converter=checkpoint_name)
+    context: int | str = 512
+    revision: str | None = None
+    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    seed: int = 0
 
     _compiled_horizon: ClassVar[bool] = False
 
-    def __post_init__(self) -> None:
-        """Check context length and normalize the transform sequence."""
-        if not self.checkpoint:
-            raise ValueError("Provide a model hub ID or checkpoint path")
+    def replace(self, **changes: Any) -> Self:
+        """Return a checkpoint specification with updated inference settings."""
+        return evolve(self, **changes)
+
+    def __attrs_post_init__(self) -> None:
+        """Check context length."""
         if isinstance(self.context, int) and self.context < 1:
             raise ValueError("context must be positive")
-        object.__setattr__(self, "transforms", tuple(self.transforms))
-        object.__setattr__(self, "checkpoint", str(self.checkpoint))
 
     @property
     @abstractmethod
@@ -119,7 +126,7 @@ def context_frame(p: Panel, m: Pretrained, context: int, h: int) -> pl.DataFrame
     )
 
 
-@dataclass
+@define(eq=False, slots=False)
 class FittedPretrained:
     """A loaded checkpoint and its resolved context and forecast length."""
 

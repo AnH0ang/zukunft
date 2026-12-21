@@ -1,7 +1,5 @@
 """Contract checks for bind errors, custom cutoffs, calibration and extensions."""
 
-from dataclasses import dataclass
-
 import numpy as np
 import polars as pl
 import pytest
@@ -15,7 +13,6 @@ def p():
     return zk.datasets.synthetic(3, length=40, h=2, freq="1i").panel
 
 
-@dataclass
 class Last:
     capabilities = zk.Capabilities(local=True, requires_h=False)
 
@@ -26,6 +23,41 @@ class Last:
 
     def predict(self, state, X, **kwargs):
         return pl.DataFrame({"pred": [state["value"]] * kwargs["h"]})
+
+
+@pytest.mark.parametrize(
+    "original, field, value",
+    [
+        (zk.adjustments.clip(lower=0), "lower", 1),
+        (zk.adjustments.reconcile(zk.Hierarchy([], ["id"])), "nonnegative", True),
+        (zk.splits.holdout(2), "gap", 1),
+        (
+            zk.Tuned(lambda trial: zk.Forecaster({"last": Last()}), 2, zk.metrics.mae()),
+            "n_trials",
+            2,
+        ),
+        (zk.models.Bag(zk.models.MLP()), "seeds", (3, 5)),
+        (zk.models.Chronos("checkpoint"), "context", 32),
+    ],
+)
+def test_replace_preserves_type_and_leaves_original_unchanged(original, field, value):
+    previous = getattr(original, field)
+    updated = original.replace(**{field: value})
+    assert type(updated) is type(original)
+    assert getattr(updated, field) == value
+    assert getattr(original, field) == previous
+
+
+def test_comparing_forecast_inputs_returns_booleans(p):
+    batch = zk.Batch(p.frame.collect(), p.roles)
+    assert (batch == zk.Batch(batch.frame, p.roles)) is True
+    assert (p == p.replace()) is True
+    assert (p == p.replace(frame=p.frame.head(1))) is False
+    assert (zk.models.Ensemble("a") == zk.models.Ensemble("a")) is True
+    assert (zk.metrics.pinball(0.1) == zk.metrics.pinball(0.9)) is False
+    censored = zk.preprocessing.censor(when=pl.col("y") < 0)
+    assert (censored == censored.replace(when=pl.col("y") < 0)) is True
+    assert (censored == censored.replace(when=pl.col("y") > 0)) is False
 
 
 def test_per_series_failure_is_isolated(p):

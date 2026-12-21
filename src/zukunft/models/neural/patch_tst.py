@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from math import gcd
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from .base import NetworkShape, Neural
+from attrs import Converter, field, frozen, validators
+
+from .base import NetworkShape, Neural, validate_heads
 
 if TYPE_CHECKING:
     from .network import Network
 
 
-@dataclass(frozen=True, kw_only=True)
+def _heads(value: int | None, model: Any) -> int:
+    """Default to the largest power of two up to 16 that divides the hidden width."""
+    return gcd(16, model.hidden_size) if value is None else value
+
+
+@frozen(kw_only=True)
 class PatchTST(Neural):
     """Channel-independent attention on temporal patches.
 
@@ -54,28 +61,18 @@ class PatchTST(Neural):
     """
 
     covariates: ClassVar[bool] = False
-    n_heads: int | None = None
-    patch_len: int = 16
-    stride: int = 8
     hidden_size: int = 128
-    linear_hidden_size: int = 256
+    n_heads: int = field(
+        default=None, converter=Converter(_heads, takes_self=True), validator=validate_heads
+    )
+    patch_len: int = field(default=16, validator=validators.gt(0))
+    stride: int = field(default=8, validator=validators.gt(0))
+    linear_hidden_size: int = field(default=256, validator=validators.gt(0))
     n_layers: int = 3
     learning_rate: float = 1e-4
     dropout: float = 0.2
     scaler: str | None = None
     _sample_windows = True
-
-    def __post_init__(self) -> None:
-        """Choose a compatible head count and validate patch dimensions."""
-        if self.n_heads is None:
-            object.__setattr__(
-                self, "n_heads", next(i for i in (16, 8, 4, 2, 1) if self.hidden_size % i == 0)
-            )
-        super().__post_init__()
-        if self.n_heads is None or self.n_heads < 1 or self.hidden_size % self.n_heads:
-            raise ValueError("hidden_size must be a multiple of n_heads")
-        if min(self.patch_len, self.stride, self.linear_hidden_size) <= 0:
-            raise ValueError("patch_len, stride and linear_hidden_size must be positive")
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a transformer over overlapping patches of each series."""
@@ -91,7 +88,7 @@ class PatchTST(Neural):
             def __init__(self, m: PatchTST):
                 super().__init__()
                 w = m.hidden_size
-                self.heads = m.n_heads or 1
+                self.heads = m.n_heads
                 self.maps = nn.ModuleList(nn.Linear(w, w) for _ in range(3))
                 self.factor = nn.Parameter(
                     torch.tensor((w // self.heads) ** -0.5), requires_grad=False

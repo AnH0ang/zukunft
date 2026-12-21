@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+from attrs import field, frozen, validators
 
 from .base import NetworkShape, Neural
 
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from .network import Network
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class TiDE(Neural):
     """Residual dense encoder with a temporal decoder.
 
@@ -55,28 +56,14 @@ class TiDE(Neural):
     >>> model = zk.models.TiDE(context=24, max_updates=10)
     """
 
-    decoder_size: int = 32
-    decoder_layers: int = 1
-    temporal_decoder_size: int = 128
-    temporal_width: int = 4
+    decoder_size: int = field(default=32, validator=validators.ge(1))
+    decoder_layers: int = field(default=1, validator=validators.ge(1))
+    temporal_decoder_size: int = field(default=128, validator=validators.ge(1))
+    temporal_width: int = field(default=4, validator=validators.ge(1))
     layernorm: bool = True
     n_layers: int = 1
     dropout: float = 0.3
     _sample_windows = True
-
-    def __post_init__(self) -> None:
-        """Check decoder dimensions and temporal projection widths."""
-        super().__post_init__()
-        if (
-            min(
-                self.decoder_size,
-                self.decoder_layers,
-                self.temporal_decoder_size,
-                self.temporal_width,
-            )
-            < 1
-        ):
-            raise ValueError("TiDE decoder and temporal dimensions must be positive")
 
     def build_network(self, shape: NetworkShape) -> Network:
         """Build a residual encoder with a temporal decoder shared across steps."""

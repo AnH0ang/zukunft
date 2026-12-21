@@ -2,17 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import polars as pl
+from attrs import field, frozen
 
 from ...base.batches import inputs
 from ...panel import Panel
 from .base import BaseNestedModel
 
 
-@dataclass(frozen=True)
+@frozen
 class Residual(BaseNestedModel):
     """Model the one-step errors left by the base model.
 
@@ -40,7 +40,7 @@ class Residual(BaseNestedModel):
 
     base: Any
     model: Any
-    transforms: tuple = ()
+    transforms: tuple = field(default=(), converter=tuple)
 
     @staticmethod
     def residual_panel(p: Panel, base: Any) -> Panel:

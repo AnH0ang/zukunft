@@ -2,18 +2,17 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-
 import polars as pl
+from attrs import field, frozen
 
-from .base import BaseDerivedMetric, Metric
+from .base import BaseDerivedMetric, Metric, metric_fields
 from .inputs import MetricInputs
 
 _actual = pl.col("actual")
 _error = _actual - pl.col("pred")
 
 
-@dataclass(frozen=True)
+@frozen(field_transformer=metric_fields)
 class MASE(BaseDerivedMetric):
     """Measure absolute errors relative to seasonal changes in the training data."""
 
@@ -48,7 +47,7 @@ def mase(season: int | str = 1) -> Metric:
     return MASE(season=season)
 
 
-@dataclass(frozen=True)
+@frozen(field_transformer=metric_fields)
 class RMSSE(BaseDerivedMetric):
     """Measure squared errors relative to seasonal changes in the training data."""
 
@@ -85,7 +84,7 @@ def rmsse(season: int | str = 1) -> Metric:
     return RMSSE(season=season)
 
 
-@dataclass(frozen=True)
+@frozen(field_transformer=metric_fields)
 class Skill(BaseDerivedMetric):
     """Measure improvement in mean absolute error over a reference model."""
 

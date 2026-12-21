@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
 from math import isfinite
 
+from attrs import field, frozen
+
+from .base import smoothing_weight
 from .simple_exponential_smoothing import SimpleExponentialSmoothing
 
 
-@dataclass(frozen=True)
+@frozen
 class Holt(SimpleExponentialSmoothing):
     """Estimate a local level and linear trend with optional damping.
 
@@ -43,20 +45,15 @@ class Holt(SimpleExponentialSmoothing):
     >>> model = models.Holt(alpha=0.35, beta=0.1)
     """
 
-    beta: float | None = None
-    phi: float | None = None
+    beta: float | None = field(default=None, validator=smoothing_weight)
+    phi: float | None = field(default=None, validator=smoothing_weight)
     initial_level: float | None = field(default=None, kw_only=True)
     initial_trend: float | None = field(default=None, kw_only=True)
 
     _components = True
 
-    def __post_init__(self) -> None:
-        """Check trend smoothing, damping and initial values."""
-        super().__post_init__()
-        if self.beta is not None and not 0 <= self.beta <= 1:
-            raise ValueError("beta must be between 0 and 1")
-        if self.phi is not None and not 0 <= self.phi <= 1:
-            raise ValueError("phi must be between 0 and 1")
+    def __attrs_post_init__(self) -> None:
+        """Check the initial trend and level."""
         if (self.initial_level is None) != (self.initial_trend is None):
             raise ValueError("set both initial_level and initial_trend or leave both unset")
         for value in (self.initial_level, self.initial_trend):

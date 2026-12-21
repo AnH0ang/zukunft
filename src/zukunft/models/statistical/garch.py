@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import Attribute, field, frozen
 
 from .arch import ARCH
 
 
-@dataclass(frozen=True)
+@frozen
 class GARCH(ARCH):
     """Model conditional variance with lagged squared innovations and variances.
 
@@ -38,10 +38,9 @@ class GARCH(ARCH):
     >>> model = models.GARCH(p=1, q=1)
     """
 
-    q: int = 1
+    q: int = field(default=1)
 
-    def __post_init__(self) -> None:
-        """Check the GARCH order."""
-        super().__post_init__()
-        if type(self.q) is not int or self.q < 0:
+    @q.validator
+    def _validate_q(self, _: Attribute, value: int) -> None:
+        if type(value) is not int or value < 0:
             raise ValueError("q requires a non-negative integer")

@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 import polars as pl
+from attrs import define, field, frozen
 
 from ...panel import Panel
 from ..tabular import Direct
 from .base import BaseNestedModel
 
 
-@dataclass(frozen=True)
+@frozen
 class Hurdle(BaseNestedModel):
     """Multiply the probability of nonzero demand by conditional positive demand.
 
@@ -43,8 +43,8 @@ class Hurdle(BaseNestedModel):
 
     classifier: Any
     regressor: Any
-    features: tuple = ()
-    transforms: tuple = ()
+    features: tuple = field(default=(), converter=tuple)
+    transforms: tuple = field(default=(), converter=tuple)
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the shared inputs of the probability and size models."""
@@ -67,7 +67,7 @@ class Hurdle(BaseNestedModel):
         return values.product()
 
 
-@dataclass
+@define
 class PositiveRegressor:
     """Estimate the target conditional on a positive observation."""
 
@@ -88,7 +88,7 @@ class PositiveRegressor:
         return np.zeros(len(X)) if self.estimator is None else self.estimator.predict(X)
 
 
-@dataclass
+@define
 class ProbabilityRegressor:
     """Estimate the probability of observing a positive target."""
 

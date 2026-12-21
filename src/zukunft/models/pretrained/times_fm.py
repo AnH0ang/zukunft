@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from importlib import import_module
 from importlib.util import find_spec
 from typing import Any
 
 import polars as pl
+from attrs import frozen
 
 from ...base import Capabilities
 from ...panel import Panel
@@ -18,7 +18,7 @@ from .outputs import as_array, prediction_frame
 _DECILES = [i / 10 for i in range(1, 10)]
 
 
-@dataclass(frozen=True)
+@frozen
 class TimesFM(Pretrained):
     """Load a TimesFM 2.5 PyTorch checkpoint.
 
@@ -61,7 +61,7 @@ class TimesFM(Pretrained):
         """Initialize TimesFM for the configured checkpoint."""
         package = import_module("timesfm")
         model = package.TimesFM_2p5_200M_torch.from_pretrained(
-            str(self.checkpoint), torch_compile=False, revision=self.revision
+            self.checkpoint, torch_compile=False, revision=self.revision
         )
         model.compile(
             package.ForecastConfig(

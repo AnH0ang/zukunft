@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from attrs import frozen
 
 from .base import Statistical
 
 
-@dataclass(frozen=True)
+@frozen
 class ADIDA(Statistical):
     """Aggregate intermittent demand into buckets before smoothing.
 

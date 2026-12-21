@@ -1,8 +1,8 @@
 # Installation and optional dependencies
 
 The distribution name and import name are both `zukunft`. Its runtime
-dependencies are Polars 2.2 or newer, NumPy 2.1 or newer and SciPy 1.14.1
-or newer. CPython 3.13 is the minimum version. The Rust plugin is included
+dependencies are Polars 2.2+, NumPy 2.1+, SciPy 1.14.1+, attrs 25.4+ and
+cattrs 25.3+. CPython 3.13 is the minimum version. The Rust plugin is included
 in the platform wheel. Building from source needs the repository's Rust
 toolchain and maturin.
 

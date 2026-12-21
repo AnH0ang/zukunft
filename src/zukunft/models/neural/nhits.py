@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
+
+from attrs import converters, field, frozen
 
 from .base import NetworkShape, Neural
 
@@ -11,7 +12,7 @@ if TYPE_CHECKING:
     from .network import Network
 
 
-@dataclass(frozen=True, kw_only=True)
+@frozen(kw_only=True)
 class NHITS(Neural):
     """Hierarchical interpolation with multiresolution residual stacks.
 
@@ -50,17 +51,17 @@ class NHITS(Neural):
     >>> model = zk.models.NHITS(context=24, max_updates=10)
     """
 
-    pool_sizes: tuple[int, ...] = (2, 2, 1)
-    downsample: tuple[int, ...] | None = None
+    pool_sizes: tuple[int, ...] = field(default=(2, 2, 1), converter=tuple)
+    downsample: tuple[int, ...] | None = field(default=None, converter=converters.optional(tuple))
     hidden_size: int = 512
     n_layers: int = 3
     scaler: str | None = None
     num_lr_decays: int = 3
     _sample_windows = True
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         """Validate the pooling widths and the corresponding horizon reductions."""
-        super().__post_init__()
+        super().__attrs_post_init__()
         if not self.pool_sizes or min(self.pool_sizes) < 1:
             raise ValueError("pool_sizes must be non-empty with positive widths")
         if self.downsample is not None and (

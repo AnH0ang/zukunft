@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
 import polars as pl
+from attrs import define, field
 
 from ..base.batches import batch_size
 from ..base.frames import Frame, finish, qcols, qname, sink_batches, subset
@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from .procedure import Forecaster
 
 
-@dataclass
+@define
 class Fitted:
     """Trained models, parameter frames, and the original forecast specification.
 
@@ -57,13 +57,13 @@ class Fitted:
 
     spec: Forecaster
     panel: Panel
-    _history: Panel
+    _history: Panel = field(alias="_history")
     h: int
     quantiles: tuple[float, ...]
-    state: dict[str, pl.DataFrame] = field(default_factory=dict)
-    _leaves: dict[str, list[engine.Leaf]] = field(default_factory=dict)
-    _reports: list[pl.DataFrame] = field(default_factory=list)
-    _meta: dict[str, Any] = field(default_factory=dict)
+    state: dict[str, pl.DataFrame] = field(factory=dict)
+    _leaves: dict[str, list[engine.Leaf]] = field(factory=dict, alias="_leaves")
+    _reports: list[pl.DataFrame] = field(factory=list, alias="_reports")
+    _meta: dict[str, Any] = field(factory=dict, alias="_meta")
 
     def _record(self, name: str, leaf: engine.Leaf, keys: pl.DataFrame) -> None:
         self._leaves[name].append(leaf)

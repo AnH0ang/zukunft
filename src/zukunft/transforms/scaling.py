@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 
 import polars as pl
+from attrs import frozen
 
-from ..base.frames import names
 from ..features import rolling_scale
 from ..panel import Length, Names, Panel, steps
 from .base import BasePointTransform, state_prefix
 
 
-@dataclass(frozen=True)
+@frozen
 class Scale(BasePointTransform):
     """Center and rescale numeric inputs with fixed or rolling statistics."""
 
@@ -22,7 +21,7 @@ class Scale(BasePointTransform):
     method: str
     window: Length | None
 
-    def __post_init__(self) -> None:
+    def __attrs_post_init__(self) -> None:
         """Validate the scaling method and any trailing window."""
         if self.method not in {"standard", "minmax", "robust", "robust_mad", "mean_abs"}:
             raise ValueError(
@@ -150,4 +149,4 @@ def scale(
     --------
     >>> stage = scale("robust", by=["store", "sku"])
     """
-    return Scale(name, method, window, by=tuple(names(by)), on=on)
+    return Scale(name, method, window, by=by, on=on)
