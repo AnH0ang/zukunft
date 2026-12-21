@@ -32,7 +32,7 @@ AirPassengers is the monthly airline passenger series from the R datasets
 package (Box and Jenkins, Time Series Analysis, Forecasting and Control).
 M3 and M4 reference samples originate from the Makridakis forecasting
 competitions, distributed via the Monash Time Series Forecasting Repository.
-The archive URLs and checksum pins are recorded in src/zukunft/sources.py.
+The archive URLs and checksum pins are recorded in src/zukunft/datasets/sources.py.
 These data sets remain subject to their respective publishers' terms.
 
 statsmodels license

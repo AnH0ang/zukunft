@@ -1,8 +1,11 @@
 """Published benchmark files with SHA-256 integrity pins.
 
 Monash TSF metadata from Monash-University/monash_tsf (9ce215ae).
-AirPassengers observations from the R datasets package via Rdatasets.
 """
+
+from __future__ import annotations
+
+import polars as pl
 
 SOURCES = {
     "m1_yearly": (
@@ -206,149 +209,37 @@ SOURCES = {
         "36a8c8cce2a99a8372ff8f82450b50dcc1b5eff653820c7a828d56730fe325fb",
     ),
 }
-AIR = (
-    112,
-    118,
-    132,
-    129,
-    121,
-    135,
-    148,
-    148,
-    136,
-    119,
-    104,
-    118,
-    115,
-    126,
-    141,
-    135,
-    125,
-    149,
-    170,
-    170,
-    158,
-    133,
-    114,
-    140,
-    145,
-    150,
-    178,
-    163,
-    172,
-    178,
-    199,
-    199,
-    184,
-    162,
-    146,
-    166,
-    171,
-    180,
-    193,
-    181,
-    183,
-    218,
-    230,
-    242,
-    209,
-    191,
-    172,
-    194,
-    196,
-    196,
-    236,
-    235,
-    229,
-    243,
-    264,
-    272,
-    237,
-    211,
-    180,
-    201,
-    204,
-    188,
-    235,
-    227,
-    234,
-    264,
-    302,
-    293,
-    259,
-    229,
-    203,
-    229,
-    242,
-    233,
-    267,
-    269,
-    270,
-    315,
-    364,
-    347,
-    312,
-    274,
-    237,
-    278,
-    284,
-    277,
-    317,
-    313,
-    318,
-    374,
-    413,
-    405,
-    355,
-    306,
-    271,
-    306,
-    315,
-    301,
-    356,
-    348,
-    355,
-    422,
-    465,
-    467,
-    404,
-    347,
-    305,
-    336,
-    340,
-    318,
-    362,
-    348,
-    363,
-    435,
-    491,
-    505,
-    404,
-    359,
-    310,
-    337,
-    360,
-    342,
-    406,
-    396,
-    420,
-    472,
-    548,
-    559,
-    463,
-    407,
-    362,
-    405,
-    417,
-    391,
-    419,
-    461,
-    472,
-    535,
-    622,
-    606,
-    508,
-    461,
-    390,
-    432,
-)
+
+
+def catalog() -> pl.DataFrame:
+    """List dataset identifiers, origins and file checksums.
+
+    Parameters
+    ----------
+    None
+
+    Returns
+    -------
+    pl.DataFrame
+        Catalogue metadata without downloading any datasets.
+
+    Examples
+    --------
+    >>> "synthetic" in catalog()["name"]
+    True
+    """
+    rows: list[tuple[str, str, str | None]] = [
+        ("synthetic", "generated", None),
+        ("air_passengers", "R datasets", None),
+    ]
+    aliases = {
+        "long": "long_horizon",
+        "hierarchy": "hierarchical",
+        "vn1-forecasting-competition": "vn1",
+        "vn2-inventory-competition": "vn2",
+    }
+    for name, (url, digest) in SOURCES.items():
+        rows.append((aliases.get(name, name), url, digest))
+    return pl.DataFrame(
+        rows, schema={"name": pl.String, "source": pl.String, "sha256": pl.String}, orient="row"
+    ).sort("name")

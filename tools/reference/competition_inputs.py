@@ -6,7 +6,7 @@ from pathlib import Path
 import polars as pl
 
 from zukunft import datasets
-from zukunft.sources import SOURCES
+from zukunft.datasets.sources import SOURCES
 
 PATH = Path(__file__).resolve().parents[2] / "tests/reference/data/competition_inputs.json"
 

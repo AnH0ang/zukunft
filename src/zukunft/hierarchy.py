@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import polars as pl
 
+from .base import Spec
+from .base.frames import F, collect, qcols
 from .panel import Panel
-from .utils import F, Spec, collect, qcols
 
 if TYPE_CHECKING:
     from scipy.sparse import csr_array

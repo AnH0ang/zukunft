@@ -11,8 +11,8 @@ import polars as pl
 from .base import Statistical
 
 if TYPE_CHECKING:
-    from ...engine import Leaf
-    from ...paths import PathSampler
+    from ...forecaster.engine import Leaf
+    from ...forecaster.paths import PathSampler
 
 
 @dataclass(frozen=True)

@@ -8,7 +8,7 @@ from typing import Any
 
 import polars as pl
 
-from ..utils import qcols
+from ..base.frames import qcols
 from .data import require
 
 

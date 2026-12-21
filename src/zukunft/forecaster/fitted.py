@@ -9,17 +9,18 @@ from typing import TYPE_CHECKING, Any, overload
 
 import polars as pl
 
+from ..base.batches import batch_size
+from ..base.frames import Frame, finish, qcols, qname, sink_batches, subset
+from ..base.frames import quantiles as levels
+from ..evaluation import with_actual, with_static
+from ..models.combined import BaseNamedModel
+from ..panel import Length, Panel, offset
 from . import engine
-from .evaluation import with_actual, with_static
-from .models.combined import BaseNamedModel
 from .origin import future_grid, horizon, missing, prepare
-from .panel import Length, Panel, offset
 from .reports import fit_report
-from .utils import Frame, batch_size, finish, qcols, qname, sink_batches, subset
-from .utils import quantiles as levels
 
 if TYPE_CHECKING:
-    from .forecaster import Forecaster
+    from .procedure import Forecaster
 
 
 @dataclass

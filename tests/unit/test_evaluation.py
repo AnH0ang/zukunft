@@ -57,7 +57,7 @@ def test_scores_and_origins():
 def test_draw_rejects_empty_innovation_pool():
     import numpy as np
 
-    from zukunft.paths import draw_errors
+    from zukunft.forecaster.paths import draw_errors
 
     with pytest.raises(ValueError, match="residuals"):
         draw_errors(np.array([]), "normal", np.array([0.5]))

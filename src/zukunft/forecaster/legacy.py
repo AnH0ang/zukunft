@@ -6,11 +6,14 @@ import sys
 from dataclasses import fields
 from typing import Any
 
-# Most modules and classes simply lost a leading underscore. Only the
-# exceptions need an explicit translation.
+# Old spec files store import paths. Keep those names out of the live API.
 MODULES = {
-    "models._training": "models.neural.training",
-    "models._estimators": "models.tabular.estimators",
+    "engine": "forecaster.engine",
+    "fitted": "forecaster.fitted",
+    "paths": "forecaster.paths",
+    "utils": "base",
+    "models.training": "models.neural.training",
+    "models.estimators": "models.tabular.estimators",
 }
 CLASSES = {
     "_Custom": "CustomTransform",
@@ -42,13 +45,13 @@ def class_path(module: str, name: str) -> tuple[str, str]:
         path = "transforms"
     if name == "_Fitted":
         name = "FittedPretrained" if "pretrained" in path else "FittedTabular"
-    path = MODULES.get(path, path.removeprefix("_").replace("._", "."))
-    return f"zukunft.{path}", CLASSES.get(name, name.removeprefix("_"))
+    path = path.removeprefix("_").replace("._", ".")
+    return f"zukunft.{MODULES.get(path, path)}", CLASSES.get(name, name.removeprefix("_"))
 
 
 def legacy_metric(state: dict[str, Any]) -> Any:
     """Recover the formula and display name of a score saved in format 1."""
-    from . import metrics
+    from .. import metrics
 
     # Old scores stored the actual expression, even after a user renamed it.
     # Match that expression so a custom score can still use a built-in name.
@@ -65,7 +68,7 @@ def legacy_metric(state: dict[str, Any]) -> Any:
 
 def legacy_spec(module: str, base: type) -> type:
     """Reconstruct a typed specification from a format 1 state dictionary."""
-    from .metrics import Metric
+    from ..metrics import Metric
 
     # Format 1 recorded the family namespace. Its variants may now live in
     # separate files, so look them up through the original import path.

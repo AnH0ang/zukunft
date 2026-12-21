@@ -201,7 +201,7 @@ def test_sink_cleans_failed_partial_runs(tmp_path):
 @pytest.mark.parametrize("dependence", ["joint", "independent"])
 @pytest.mark.parametrize("calibrate", [False, True])
 def test_sample_batches_preserve_realizations(monkeypatch, tmp_path, dependence, calibrate):
-    from zukunft import paths
+    from zukunft.forecaster import paths
 
     p = zk.datasets.synthetic(n_series=5, length=40, h=2).train
     method = zk.uncertainty.conformal(cv=4) if calibrate else zk.uncertainty.native()

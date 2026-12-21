@@ -7,9 +7,9 @@ from typing import Any
 import polars as pl
 
 from .. import metrics
+from ..base.frames import names
 from ..evaluation import evaluate
 from ..panel import Panel
-from ..utils import names
 
 
 def require(df: pl.DataFrame, *columns: str) -> None:

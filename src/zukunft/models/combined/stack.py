@@ -9,9 +9,9 @@ from typing import Any, Self
 import numpy as np
 import polars as pl
 
+from ...base.frames import identity, qcols
 from ...evaluation import with_actual
 from ...panel import Panel
-from ...utils import identity, qcols
 from .base import BaseNamedModel
 
 

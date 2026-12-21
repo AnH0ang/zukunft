@@ -14,8 +14,8 @@ from torch import Tensor
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
+from ...base.frames import qname
 from ...panel import Panel, Roles, steps
-from ...utils import qname
 from .base import _DIST, Neural
 from .module import ForecastModule
 from .windows import collect_series, input_limits, make_windows, prepare_frames

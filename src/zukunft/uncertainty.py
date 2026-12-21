@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 import numpy as np
 import polars as pl
 
+from .base import Spec
+from .base.frames import Names, names, qname, quantiles
 from .panel import Panel
-from .utils import Names, Spec, names, qname, quantiles
 
 if TYPE_CHECKING:
     from .forecaster import Fitted, Forecaster
@@ -234,7 +235,7 @@ class Conformal(Uncertainty):
         rng: np.random.Generator,
         joint: bool,
     ) -> pl.DataFrame:
-        from .paths import sample_frame
+        from .forecaster.paths import sample_frame
 
         scores = f.state[self.kind]
 
@@ -309,7 +310,7 @@ class Bootstrap(Uncertainty):
             raise ValueError("bootstrap requires n >= 1")
 
     def check_model(self, name: str, model: Any) -> None:
-        from .local import local
+        from .forecaster.local import local
         from .models.tabular import Recursive
 
         if not (local(model) or isinstance(model, Recursive)):

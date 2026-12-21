@@ -299,7 +299,7 @@ def test_competition_inputs() -> None:
     """The offline panel must preserve every history, period and held-out value."""
     import json
 
-    from zukunft.sources import SOURCES
+    from zukunft.datasets.sources import SOURCES
 
     inputs = json.loads((DATA / "competition_inputs.json").read_text())
     actual = pl.read_parquet(DATA / "advanced.parquet").filter(

@@ -1,28 +1,23 @@
-"""Operations shared by the public frame functions."""
+"""Forecast columns, series filters and ordered frame output."""
 
 from __future__ import annotations
 
-import dataclasses
-import os
 import re
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Sequence
 from pathlib import Path
-from typing import Any, Self, TypeVar, cast, overload
+from typing import TYPE_CHECKING, TypeVar, cast, overload
 from uuid import uuid4
 
 import polars as pl
 
+from .batches import series_batches
+
+if TYPE_CHECKING:
+    from ..panel import Panel
+
 Frame = pl.DataFrame | pl.LazyFrame
 F = TypeVar("F", bound=Frame)
 Names = str | Sequence[str] | None
-
-
-class Spec:
-    """Immutable specification mixin."""
-
-    def replace(self, **changes: Any) -> Self:
-        """Return a copy with the named settings changed."""
-        return dataclasses.replace(cast(Any, self), **changes)
 
 
 def names(by: Names) -> list[str]:
@@ -63,10 +58,10 @@ def identity(frame: Frame) -> list[str]:
 
 
 @overload
-def finish(frame: pl.DataFrame, panel: Any, sink: None = None) -> pl.DataFrame: ...
+def finish(frame: pl.DataFrame, panel: Panel, sink: None = None) -> pl.DataFrame: ...
 @overload
-def finish(frame: pl.DataFrame, panel: Any, sink: str | Path | None = None) -> Frame: ...
-def finish(frame: pl.DataFrame, panel: Any, sink: str | Path | None = None) -> Frame:
+def finish(frame: pl.DataFrame, panel: Panel, sink: str | Path | None = None) -> Frame: ...
+def finish(frame: pl.DataFrame, panel: Panel, sink: str | Path | None = None) -> Frame:
     """Sort forecast rows and optionally write them as Parquet batches."""
     order = [*panel.keys, "model", "cutoff", panel.time, "fold", "sample", "scenario"]
     result = frame.sort([k for k in order if k in frame])
@@ -75,24 +70,7 @@ def finish(frame: pl.DataFrame, panel: Any, sink: str | Path | None = None) -> F
     return sink_batches([result], panel, sink)
 
 
-def batch_size() -> int:
-    """Read the maximum number of series to process together."""
-    n = int(os.getenv("ZUKUNFT_BATCH_SIZE", "4096"))
-    if n < 1:
-        raise ValueError("ZUKUNFT_BATCH_SIZE must be a positive number of series")
-    return n
-
-
-def series_batches(frame: pl.DataFrame, panel: Any) -> Iterator[pl.DataFrame]:
-    """Split a sorted frame at key boundaries, keeping each series together."""
-    size = batch_size()
-    starts = frame.select(pl.struct(*panel.keys).is_first_distinct().arg_true()).to_series()
-    cuts = [0, *starts[size::size].to_list(), len(frame)]
-    for start, end in zip(cuts, cuts[1:], strict=False):
-        yield frame.slice(start, end - start)
-
-
-def sink_batches(frames: Iterable[pl.DataFrame], panel: Any, sink: str | Path) -> pl.LazyFrame:
+def sink_batches(frames: Iterable[pl.DataFrame], panel: Panel, sink: str | Path) -> pl.LazyFrame:
     """Flush each batch before requesting the next, preserving older scans."""
     directory = Path(sink)
     directory.mkdir(exist_ok=True, parents=True)
@@ -113,7 +91,7 @@ def sink_batches(frames: Iterable[pl.DataFrame], panel: Any, sink: str | Path) -
         raise
 
 
-def subset(panel: Any, where: pl.Expr | None) -> Any:
+def subset(panel: Panel, where: pl.Expr | None) -> Panel:
     """Filter complete series by key or static columns."""
     if where is None:
         return panel

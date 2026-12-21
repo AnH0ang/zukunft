@@ -6,13 +6,13 @@ from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
 
 import polars as pl
 
+from ..panel import Length, Panel, steps
+from ..splits import Split
 from .origin import horizon
-from .panel import Length, Panel, steps
-from .splits import Split, expanding
 
 if TYPE_CHECKING:
-    from .forecaster import Forecaster
-    from .tuning import Routed, Tuned
+    from ..tuning import Routed, Tuned
+    from .procedure import Forecaster
 
 
 @runtime_checkable
@@ -44,11 +44,6 @@ def inner_fits(child: Forecaster, panel: Panel, schedule: Split, source: str) ->
             else:
                 fits.append((name, fold, f"{source}[{i}].{stage}"))
     return fits
-
-
-def cv_split(cv: Any, h: int) -> Split:
-    """Resolve a fold count to an expanding split or reuse the supplied schedule."""
-    return expanding(h, cv) if isinstance(cv, int) else cv
 
 
 def explain(

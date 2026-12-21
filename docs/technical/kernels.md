@@ -44,7 +44,7 @@ A   5   5  ─┘
 
 | Stage | Implementation | Responsibility |
 | --- | --- | --- |
-| Bind | `src/zukunft/engine.py`, `Leaf.train` | Restrict routed keys, resolve model durations against the frequency, fit transforms and select training rows through each cutoff. |
+| Bind | `src/zukunft/forecaster/engine.py`, `Leaf.train` | Restrict routed keys, resolve model durations against the frequency, fit transforms and select training rows through each cutoff. |
 | Build expressions | `src/zukunft/models/statistical/base.py`, `Statistical.settings` and `kernel_expr` | Convert periods and options to Polars plugin arguments. The known regressor names determine the order of the input expressions. |
 | Convert data | `crates/zukunft-plugin/src/lib.rs`, `export_model!` | Declare output schemas, unpack Polars series, deserialize the Rust `Spec` and convert numeric results to typed Polars fields. |
 | Fit or forecast | `crates/zukunft-core/src/model.rs`, `Model` implemented by `Spec` | Validate one numeric series and its regressors, dispatch to the [model family](models.md) and construct a `Fit` or `Forecast`. |
@@ -80,7 +80,7 @@ returns one struct for each input list. `predict_batch` takes one encoded
 state and one horizon per key.
 
 If every series has the same horizon, the key order matches and the request
-contains only points, `predict_local` in `local.py` can place the exploded predictions
+contains only points, `predict_local` in `forecaster/local.py` can place the exploded predictions
 beside the existing grid. A subset, quantile request or component request
 can require the general alignment path. The model equations stay the same.
 
@@ -153,7 +153,7 @@ scale**. A nonlinear inverse transform need not preserve an additive
 decomposition. The trend column can contain the level, drift and other
 unassigned effects.
 
-For residual sampling, `src/zukunft/paths.py` builds innovations in
+For residual sampling, `src/zukunft/forecaster/paths.py` builds innovations in
 training units. The `propagate` expression orders them by sample and time
 inside each series. `crates/zukunft-core/src/model.rs` treats each
 contiguous block of `h` values as a new path. For example, with seasonal

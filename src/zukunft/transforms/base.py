@@ -9,8 +9,9 @@ from typing import ClassVar
 
 import polars as pl
 
+from ..base import Spec
+from ..base.frames import qcols
 from ..panel import Names, Panel, resolve_names
-from ..utils import Spec, qcols
 
 
 def training_history(p: Panel) -> pl.LazyFrame:

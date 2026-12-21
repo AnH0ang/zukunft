@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 from .. import metrics as mt
+from ..base.frames import F, Names, collect, names
 from ..metrics.inputs import MetricInputs
-from ..utils import F, Names, collect, names
 
 if TYPE_CHECKING:
     from ..panel import Panel

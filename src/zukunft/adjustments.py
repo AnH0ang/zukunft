@@ -8,9 +8,10 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import polars as pl
 
+from .base import Spec
+from .base.frames import F, Names, collect, names, qcols
 from .evaluation import with_static
 from .panel import Panel
-from .utils import F, Names, Spec, collect, names, qcols
 
 if TYPE_CHECKING:
     from .forecaster import Fitted, Forecaster

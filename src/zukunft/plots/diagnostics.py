@@ -7,8 +7,8 @@ from typing import Any
 import polars as pl
 
 from .. import metrics
+from ..base.frames import qcols
 from ..evaluation import evaluate
-from ..utils import qcols
 from .charts import altair, bars, chart, line
 from .data import plot_data, require
 

@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 
 import polars as pl
 
-from ..utils import qname, quantiles
+from ..base.frames import qname, quantiles
 from .base import BaseDerivedMetric, Metric, custom
 from .inputs import MetricInputs
 

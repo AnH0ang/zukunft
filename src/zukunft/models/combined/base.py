@@ -9,10 +9,10 @@ from typing import TYPE_CHECKING, Any
 import polars as pl
 
 from ... import uncertainty
+from ...base import Spec
+from ...base.frames import qcols
 from ...panel import Panel
-from ...planning import cv_split
-from ...splits import Split
-from ...utils import Spec, qcols
+from ...splits import Split, cv_split
 
 if TYPE_CHECKING:
     from ...forecaster import Forecaster

@@ -10,13 +10,15 @@ from typing import Any, Literal
 import numpy as np
 import polars as pl
 
-from .batches import restrict
+from .base import Spec
+from .base.batches import restrict
+from .base.frames import Frame, finish
 from .evaluation import evaluate, iter_folds
 from .forecaster import Fitted, Forecaster
+from .forecaster.planning import FitPlan, inner_fits
 from .metrics import Metric
 from .panel import Length, Panel, steps
-from .planning import FitPlan, cv_split, inner_fits
-from .utils import Frame, Spec, finish
+from .splits import cv_split
 
 __all__ = ["objective", "tune", "Tuned", "Routed", "Result"]
 

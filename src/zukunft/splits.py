@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from .utils import Spec
+from .base import Spec
 
 if TYPE_CHECKING:
     from .panel import Panel
@@ -103,6 +103,11 @@ class Split(Spec):
         return values.unpivot(value_name="cutoff").select(
             pl.int_range(pl.len(), dtype=pl.UInt32).alias("fold"), "cutoff"
         )
+
+
+def cv_split(cv: int | Split, h: int) -> Split:
+    """Resolve a fold count to an expanding split or reuse the supplied schedule."""
+    return expanding(h, cv) if isinstance(cv, int) else cv
 
 
 def expanding(h: Length, folds: int, stride: Length | None = None, gap: Length = 0) -> Split:

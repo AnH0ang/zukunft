@@ -1,20 +1,23 @@
-"""Extension points for third-party forecasting models."""
+"""Immutable specifications and interfaces for third-party forecasting models."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Sequence
+import dataclasses
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import Any, Protocol, Self, cast
 
-import numpy as np
 import polars as pl
 
-from .utils import Spec
+from .batches import Batch
 
-if TYPE_CHECKING:
-    from .panel import Panel, Roles
 
-__all__ = ["Batch", "Capabilities", "LocalModel", "GlobalModel", "kernel"]
+class Spec:
+    """Immutable specification mixin."""
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return dataclasses.replace(cast(Any, self), **changes)
 
 
 @dataclass(frozen=True)
@@ -60,49 +63,6 @@ class Capabilities(Spec):
     sampling: bool = False
     requires_h: bool = True
     requires_quantiles: bool = False
-
-
-@dataclass(frozen=True)
-class Batch:
-    """One complete set of series with their column declaration.
-
-    Parameters
-    ----------
-    frame
-        Rows for one or more complete series.
-    roles
-        Resolved column names from the panel.
-
-    Returns
-    -------
-    Batch
-        A training or inference batch.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> batch = zk.Batch(d.panel.frame.collect(), d.panel.roles)
-    >>> batch.windows(12, 1)[0].shape
-    (132, 12)
-    """
-
-    frame: pl.DataFrame
-    roles: Roles
-
-    def windows(self, context: int, h: int) -> tuple[np.ndarray, np.ndarray]:
-        """Return past and future target windows without crossing series boundaries."""
-        if min(context, h) < 1:
-            raise ValueError("windows requires positive context and h")
-        r = self.roles
-        data = self.frame.sort([*r.keys, r.time])
-        chunks = [
-            np.lib.stride_tricks.sliding_window_view(g[r.target].to_numpy(), context + h)
-            for g in data.partition_by(r.keys)
-            if len(g) >= context + h
-        ]
-        w = np.concatenate(chunks) if chunks else np.empty((0, context + h))
-        return w[:, :context], w[:, context:]
 
 
 class LocalModel(Protocol):
@@ -199,83 +159,3 @@ class GlobalModel(Protocol):
     ) -> pl.DataFrame:
         """Return forecasts with key and timestamp columns for each series."""
         ...
-
-
-@dataclass(frozen=True)
-class Kernel(Spec):
-    fit: Callable[..., pl.Expr]
-    predict: Callable[..., pl.Expr]
-    capabilities: Capabilities
-    transforms: tuple = ()
-
-    def fit_groups(self, data: pl.DataFrame, panel: Panel, cols: tuple[str, ...]) -> pl.DataFrame:
-        """Fit the expression kernel once per series."""
-        x = [pl.col(c) for c in cols if c != panel.target]
-        return data.group_by(panel.keys).agg(
-            self.fit(pl.col(panel.target), x or None).alias("state")
-        )
-
-    def predict_groups(
-        self, state: pl.DataFrame, future: pl.DataFrame, panel: Panel, cols: tuple[str, ...], h: int
-    ) -> pl.DataFrame:
-        """Apply the expression kernel to each series and its future inputs."""
-        x = [c for c in cols if c != panel.target]
-        by_series = future.group_by(panel.keys).agg(pl.col(c).sort_by(panel.time) for c in x)
-        state = state.join(by_series, on=panel.keys, nulls_equal=True)
-        expr = self.predict(pl.col("state"), h, [pl.col(c) for c in x] or None)
-        out = state.sort(panel.keys).select(expr.alias("pred")).explode("pred")
-        return future.select(*panel.keys, panel.time).hstack(out)
-
-
-def kernel(
-    *, fit: Callable[..., pl.Expr], predict: Callable[..., pl.Expr], capabilities: Capabilities
-) -> Kernel:
-    """Register grouped fit and list-valued prediction expressions.
-
-    Parameters
-    ----------
-    fit
-        Aggregation expression that learns one state per series.
-    predict
-        Expression that expands a state into a list of predictions.
-    capabilities
-        Declaration of supported inputs and outputs.
-
-    Returns
-    -------
-    Kernel
-        A model specification for the compiled expression path.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> m = zk.models.kernel(fit=lambda y, x: y.last(),
-    ...     predict=lambda state, h, x: pl.concat_list([state] * h),
-    ...     capabilities=zk.Capabilities(local=True))
-    >>> zk.testing.check_model(m)
-    """
-    return Kernel(fit, predict, capabilities)
-
-
-def recency(half_life: int | float) -> pl.Expr:
-    """Return exponentially decaying weights relative to the cutoff.
-
-    Parameters
-    ----------
-    half_life
-        Number of time steps after which a weight halves.
-
-    Returns
-    -------
-    Expr
-        Row weight relative to the forecast cutoff.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> pl.DataFrame({'__step': [-7, 0]}).select(zk.recency(7)).to_series().to_list()
-    [0.5, 1.0]
-    """
-    if half_life <= 0:
-        raise ValueError("recency requires a positive half_life")
-    return pl.lit(2.0).pow(pl.col("__step") / half_life)

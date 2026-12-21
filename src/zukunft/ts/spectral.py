@@ -7,7 +7,7 @@ from typing import Any
 
 import polars as pl
 
-from ..expressions import numerical
+from ..base.expressions import numerical
 from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 

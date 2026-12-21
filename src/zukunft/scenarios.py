@@ -9,10 +9,10 @@ from typing import Any, overload
 
 import polars as pl
 
+from .base.frames import Frame, collect, finish, identity
 from .evaluation import with_actual
 from .forecaster import Fitted, Forecaster
 from .panel import Length, Panel, steps
-from .utils import Frame, collect, finish, identity
 
 __all__ = ["predict", "sample", "compare", "check", "sweep", "counterfactual"]
 Edits = Mapping[str, pl.Expr | float | int | str]

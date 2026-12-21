@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 import polars as pl
 
+from ..base.frames import names
 from ..features import rolling_scale
 from ..panel import Length, Names, Panel, steps
-from ..utils import names
 from .base import BasePointTransform, state_prefix
 
 

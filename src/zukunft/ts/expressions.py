@@ -8,7 +8,7 @@ from typing import Any
 
 import polars as pl
 
-from ..expressions import numerical
+from ..base.expressions import numerical
 
 Column = str | pl.Expr
 Params = Mapping[str, Any] | Sequence[Mapping[str, Any]] | None

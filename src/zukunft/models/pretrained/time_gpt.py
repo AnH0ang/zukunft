@@ -10,8 +10,8 @@ from typing import Any
 
 import polars as pl
 
+from ...base.frames import qname
 from ...panel import Panel
-from ...utils import qname
 from .base import _COVARIATES, Pretrained
 
 

@@ -7,6 +7,10 @@ from zipfile import ZipFile
 import pytest
 
 from zukunft import datasets as ds
+from zukunft.datasets.archives import cached_file
+from zukunft.datasets.bundle import make_bundle
+from zukunft.datasets.competitions import read_tsf
+from zukunft.datasets.sources import SOURCES
 
 
 def test_synthetic():
@@ -31,7 +35,7 @@ def test_tsf_and_checksum(tmp_path):
     with ZipFile(archive, "w") as z:
         z.writestr("a.tsf", "@frequency hourly\n@horizon 2\n@data\na:1,?,3,4\nb:2,3,4\n")
     with ZipFile(archive) as z:
-        data = ds.read_tsf(z)
+        data = read_tsf(z)
     assert data["time"].to_list() == [-3, -2, -1, 0, -2, -1, 0]
     assert data["y"].to_list() == [1, None, 3, 4, 2, 3, 4]
     (tmp_path / "m3_monthly.zip").write_bytes(archive.getvalue())
@@ -49,7 +53,7 @@ def local_source(monkeypatch, root, name, files):
         for path, text in files.items():
             archive.writestr(path, text)
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    monkeypatch.setitem(ds.SOURCES, name, (source.as_uri(), digest))
+    monkeypatch.setitem(SOURCES, name, (source.as_uri(), digest))
     return source
 
 
@@ -171,8 +175,8 @@ def test_invalid_dataset_specs(tmp_path):
     with pytest.raises(ValueError, match="dedicated"):
         ds.monash("m5")
     with pytest.raises(ValueError, match="Invalid dataset group"):
-        ds.cached_file("long", tmp_path, lambda _: None, "../outside")
+        cached_file("long", tmp_path, lambda _: None, "../outside")
     with pytest.raises(ValueError, match="positive"):
-        ds.make_bundle(ds.air_passengers().panel.frame, "sample", 0, 12, "1mo")
+        make_bundle(ds.air_passengers().panel.frame, "sample", 0, 12, "1mo")
     with pytest.raises(ValueError, match="no usable series"):
-        ds.make_bundle(ds.air_passengers().panel.frame.head(0), "sample", 1, 12, "1mo")
+        make_bundle(ds.air_passengers().panel.frame.head(0), "sample", 1, 12, "1mo")

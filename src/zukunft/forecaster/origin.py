@@ -7,8 +7,8 @@ from typing import Any
 
 import polars as pl
 
-from .panel import Length, Panel, steps
-from .preprocessing import preprocess
+from ..panel import Length, Panel, steps
+from ..preprocessing import preprocess
 
 
 def horizon(h: Length, p: Panel) -> int:

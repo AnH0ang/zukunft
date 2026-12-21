@@ -20,6 +20,15 @@ When changing an optional integration, add its extra locally with
 
 ## Source layout
 
+The package root in `src/zukunft/` exposes the main forecasting concepts.
+Keep supporting code with the operation it serves.
+
+| Package | Where to start |
+| --- | --- |
+| `base/` | `contracts.py` defines model interfaces. `batches.py` reads complete series, `expressions.py` builds Polars expressions and `frames.py` handles forecast columns and output. |
+| `forecaster/` | `procedure.py` defines `Forecaster` and `fitted.py` defines `Fitted`. Follow `engine.py` for model execution, `planning.py` for validation plans and `persistence.py` for saved fits. |
+| `datasets/` | Loaders are grouped by dataset family. `sources.py` lists the archives and checksums, `archives.py` manages the cache and `bundle.py` builds the train and test splits. |
+
 Each public forecasting model has a module under `src/zukunft/models/`.
 For example, `statistical/auto_arima.py` defines `AutoARIMA`. Both
 `zukunft.models.AutoARIMA` and `zukunft.models.statistical.AutoARIMA`
@@ -33,7 +42,7 @@ sets the order in the [model catalogue](docs/reference/models.md).
 | `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `base.py` trains groups and `fitted.py` stores fitted state. Register each estimator adapter in `estimators.py` and keep its options, early stopping and refit rules together, as in `lightgbm.py`. |
 | `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `windows.py` prepares inputs. `module.py` implements Lightning training steps and `distributions.py` converts distribution outputs. |
 | `pretrained/` | Checkpoint loading, input capabilities and inference | `base.py` manages context and fitted state. `outputs.py` converts predictions and interpolates quantiles. |
-| `combined/` | Member selection, model-specific fitting and aggregation | `base.py` defines how named and nested models work with `engine.py` and `forecaster.py`. |
+| `combined/` | Member selection, model-specific fitting and aggregation | `base.py` defines how named and nested models work with `forecaster/engine.py` and `forecaster/procedure.py`. |
 
 Keep each neural architecture in its model file. For example, `neural/nbeats.py`
 defines the `NBEATS` specification, its residual blocks and the `nbeats` search
@@ -55,7 +64,7 @@ and grouped evaluation, including a renamed score.
 Keep each reversible transform and its public constructor in the same
 module under `transforms/`. The pipeline applies stages in declaration order
 and inverts them in reverse order. Record changes to saved class paths in
-`legacy.py` and test loading a saved fit.
+`forecaster/legacy.py` and test loading a saved fit.
 
 ## Forecasting changes
 

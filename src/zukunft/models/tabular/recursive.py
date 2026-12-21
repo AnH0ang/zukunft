@@ -18,8 +18,8 @@ from .fitted import EstimatorSet, FittedTabular
 from .frames import positive_steps, training_grid, validate_finite
 
 if TYPE_CHECKING:
-    from ...engine import Leaf
-    from ...paths import PathSampler
+    from ...forecaster.engine import Leaf
+    from ...forecaster.paths import PathSampler
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -13,9 +13,8 @@ from typing import Any, ClassVar
 import numpy as np
 import polars as pl
 
-from ...base import Capabilities
+from ...base import Capabilities, Spec
 from ...panel import Panel, steps
-from ...utils import Spec
 
 _TARGET_ONLY = Capabilities(
     static=False, known=False, observed=False, quantiles=True, requires_h=False

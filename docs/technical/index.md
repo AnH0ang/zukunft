@@ -59,19 +59,19 @@ Original panel                        Forecast procedure
 
 | Question | Technical explanation | Main source locations in `src/zukunft` |
 | --- | --- | --- |
-| Which rows and models reach training? | [Binding, cutoffs, validation, and fitting](forecaster.md) | `panel.py`, `origin.py`, `forecaster.py`, `engine.py`, `batches.py` |
+| Which rows and models reach training? | [Binding, cutoffs, validation, and fitting](forecaster.md) | `panel.py`, `forecaster/origin.py`, `forecaster/procedure.py`, `forecaster/engine.py`, `base/batches.py` |
 | Which observation can a lag use? | [Feature evaluation and time windows](features.md) | `features/`, `ts/` |
 | How does a model return to the original units? | [History preparation and reversible transforms](transforms.md) | `preprocessing.py`, `transforms/` |
 | How does each statistical model fit and forecast? | [Statistical algorithms](models.md) | `models/statistical/` |
-| Where does Polars call Rust? | [Kernels and statistical state](kernels.md) | `expressions.py` and the Rust crates |
+| Where does Polars call Rust? | [Kernels and statistical state](kernels.md) | `base/expressions.py` and the Rust crates |
 | How do estimators and networks consume a panel? | [Tabular, neural, and pretrained models](learning.md) | `models/tabular/`, `models/neural/`, `models/pretrained/` |
-| How do point forecasts, intervals, paths, and scenarios differ? | [Prediction and simulation](prediction.md) | `fitted.py`, `uncertainty.py`, `paths.py`, `scenarios.py` |
-| Which forecasts can train another stage? | [Backtesting, calibration, evaluation, and tuning](validation.md) | `planning.py`, `splits.py`, `evaluation/`, `metrics/`, `models/combined/`, `tuning.py` |
+| How do point forecasts, intervals, paths, and scenarios differ? | [Prediction and simulation](prediction.md) | `forecaster/fitted.py`, `uncertainty.py`, `forecaster/paths.py`, `scenarios.py` |
+| Which forecasts can train another stage? | [Backtesting, calibration, evaluation, and tuning](validation.md) | `forecaster/planning.py`, `splits.py`, `evaluation/`, `metrics/`, `models/combined/`, `tuning.py` |
 | How do group forecasts add up? | [Hierarchies and reconciliation](hierarchies.md) | `hierarchy.py`, `adjustments.py` |
-| What stays in memory or on disk? | [Batch execution and the fitted object](lifecycle.md) | `utils.py`, `persistence.py` |
+| What stays in memory or on disk? | [Batch execution and the fitted object](lifecycle.md) | `base/frames.py`, `base/batches.py`, `forecaster/persistence.py` |
 
-The implementation names identify where each operation runs. Private
-functions and state columns can change. Use the
+The implementation names identify where each operation runs. Internal
+modules and state columns can change. Use the
 [public API](../reference/api/zukunft.md) and
 [frame schemas](../reference/schemas.md) when you build another application
 on top of a forecast.

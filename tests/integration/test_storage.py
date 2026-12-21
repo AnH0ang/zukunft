@@ -8,7 +8,8 @@ import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
-from zukunft import engine, features
+from zukunft import features
+from zukunft.forecaster import engine
 from zukunft.models.combined.hurdle import PositiveRegressor, ProbabilityRegressor
 
 

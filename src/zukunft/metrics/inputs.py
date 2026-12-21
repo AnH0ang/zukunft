@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..utils import Frame, identity, qcols, quantiles
+from ..base.frames import Frame, identity, qcols, quantiles
 
 if TYPE_CHECKING:
     from ..panel import Panel

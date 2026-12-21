@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Any, overload
 
 import polars as pl
 
+from ..base.frames import F, Frame, collect, finish, sink_batches, subset
 from ..splits import Split, expanding
-from ..utils import F, Frame, collect, finish, sink_batches, subset
 
 if TYPE_CHECKING:
     from ..panel import Panel

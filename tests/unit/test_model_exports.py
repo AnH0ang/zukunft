@@ -6,8 +6,8 @@ from importlib import import_module
 import pytest
 
 from zukunft import models, spaces
+from zukunft.forecaster.persistence import restore, version_stamp
 from zukunft.models import combined, neural, pretrained, statistical, tabular
-from zukunft.persistence import restore, version_stamp
 
 
 def test_each_model_has_one_module_and_two_public_imports():
@@ -35,6 +35,15 @@ def test_neural_search_space_lives_with_its_model(name):
 @pytest.mark.parametrize(
     "original, old_name, current, name",
     [
+        ("base", "Batch", "base.batches", "Batch"),
+        ("base", "Capabilities", "base.contracts", "Capabilities"),
+        ("base", "Kernel", "base.expressions", "Kernel"),
+        ("forecaster", "Forecaster", "forecaster.procedure", "Forecaster"),
+        ("fitted", "Fitted", "forecaster.fitted", "Fitted"),
+        ("_fitted", "Fitted", "forecaster.fitted", "Fitted"),
+        ("engine", "Leaf", "forecaster.engine", "Leaf"),
+        ("_engine", "Leaf", "forecaster.engine", "Leaf"),
+        ("datasets", "Dataset", "datasets.bundle", "Dataset"),
         ("models.combined", "_Positive", "models.combined.hurdle", "PositiveRegressor"),
         ("_engine", "_Probability", "models.combined.hurdle", "ProbabilityRegressor"),
         ("models._estimators", "Encoder", "models.tabular.estimators", "Encoder"),

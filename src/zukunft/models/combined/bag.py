@@ -7,7 +7,7 @@ from typing import Any
 
 import polars as pl
 
-from ...batches import inputs
+from ...base.batches import inputs
 from ...panel import Panel
 from .base import BaseNestedModel
 

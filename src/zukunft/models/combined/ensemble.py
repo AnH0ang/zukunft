@@ -7,10 +7,10 @@ from typing import Any, Self
 
 import polars as pl
 
+from ...base.frames import Names, identity, names, qcols
 from ...evaluation import combine, weights
 from ...metrics import Metric, mae
 from ...panel import Panel
-from ...utils import Names, identity, names, qcols
 from .base import BaseNamedModel
 
 

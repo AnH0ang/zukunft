@@ -23,7 +23,7 @@ _FORMAT = "2"
 
 def version_stamp() -> dict[str, str]:
     """Record the runtime and package versions used to write the snapshot."""
-    from . import __version__
+    from .. import __version__
 
     versions = {
         "format": _FORMAT,
@@ -156,7 +156,7 @@ def load_native(kind: str, file: Path, config: list[Any]) -> Any:
     if kind == "torch":
         import torch
 
-        from .models.neural.module import ForecastModule
+        from ..models.neural.module import ForecastModule
 
         weights = torch.load(file, map_location="cpu", weights_only=True)
         return ForecastModule.from_weights(*config, weights=weights)

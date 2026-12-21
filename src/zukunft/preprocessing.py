@@ -9,9 +9,9 @@ from typing import Any, ClassVar
 
 import polars as pl
 
+from .base import Spec
 from .outliers import Detector
 from .panel import Names, Panel, resolve_names
-from .utils import Spec
 
 __all__ = ["fill_gaps", "impute", "censor", "mask", "with_columns", "outliers"]
 

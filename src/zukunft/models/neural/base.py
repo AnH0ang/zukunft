@@ -7,9 +7,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
-from ...base import Capabilities
+from ...base import Capabilities, Spec
 from ...panel import Panel, steps
-from ...utils import Spec
 
 if TYPE_CHECKING:
     from .network import Network

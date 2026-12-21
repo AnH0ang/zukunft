@@ -10,16 +10,16 @@ from typing import TYPE_CHECKING, Any, ClassVar, Self
 import polars as pl
 from polars.plugins import register_plugin_function
 
-from ...base import Capabilities
-from ...batches import history, restrict
-from ...expressions import PLUGIN_PATH
+from ...base import Capabilities, Spec
+from ...base.batches import history, restrict
+from ...base.expressions import PLUGIN_PATH
+from ...base.frames import qname
+from ...base.frames import quantiles as normalize_quantiles
 from ...panel import Length, Panel, steps
-from ...utils import Spec, qname
-from ...utils import quantiles as normalize_quantiles
 
 if TYPE_CHECKING:
-    from ...engine import Leaf
-    from ...paths import PathSampler
+    from ...forecaster.engine import Leaf
+    from ...forecaster.paths import PathSampler
 
 
 def kernel_expr(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.Expr:

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import polars as pl
 
-from ..expressions import numerical
+from ..base.expressions import numerical
 from ..panel import Length, Panel, step_distance, steps
 from .base import Stage
 

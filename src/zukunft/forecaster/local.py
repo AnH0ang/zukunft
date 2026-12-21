@@ -7,10 +7,9 @@ from typing import Any
 
 import polars as pl
 
-from .base import Kernel
-from .batches import history, inputs, partitions, training_rows
-from .panel import Panel
-from .utils import batch_size
+from ..base import Kernel
+from ..base.batches import batch_size, history, inputs, partitions, training_rows
+from ..panel import Panel
 
 
 def local(model: Any) -> bool:

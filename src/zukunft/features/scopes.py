@@ -9,8 +9,9 @@ from typing import Any, ClassVar
 
 import polars as pl
 
+from ..base import Spec
+from ..base.frames import names
 from ..panel import Length, Panel, steps
-from ..utils import Spec, names
 
 
 @dataclass(frozen=True)

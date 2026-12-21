@@ -8,8 +8,8 @@ from typing import Protocol
 
 import polars as pl
 
+from ..base.frames import names
 from ..panel import Panel
-from ..utils import names
 from .base import Stage
 
 

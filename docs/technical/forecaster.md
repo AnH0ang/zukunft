@@ -99,7 +99,7 @@ The horizon must span at least one panel step.
 
 ## The cutoff determines visibility
 
-`prepare` in `origin.py` resolves the forecast origin before it runs any preprocessing.
+`prepare` in `forecaster/origin.py` resolves the forecast origin before it runs any preprocessing.
 
 | `cutoff` | Origin used by the fit |
 | --- | --- |

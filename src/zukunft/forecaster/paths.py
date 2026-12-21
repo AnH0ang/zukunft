@@ -9,10 +9,11 @@ from typing import Any
 import numpy as np
 import polars as pl
 
+from ..base.batches import series_batches
+from ..base.frames import identity, qname
+from ..models.combined import BaseNamedModel
+from ..panel import Panel
 from . import engine
-from .models.combined import BaseNamedModel
-from .panel import Panel
-from .utils import identity, qname, series_batches
 
 
 def path_quantiles(pred: pl.DataFrame, paths: pl.DataFrame, q: tuple) -> pl.DataFrame:

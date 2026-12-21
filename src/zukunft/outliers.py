@@ -9,9 +9,10 @@ from typing import Any, ClassVar
 
 import polars as pl
 
-from .expressions import numerical
+from .base import Spec
+from .base.expressions import numerical
+from .base.frames import qname
 from .panel import Length, Panel, steps
-from .utils import Spec, qname
 
 __all__ = ["hampel", "zscore", "stl", "model", "detect"]
 

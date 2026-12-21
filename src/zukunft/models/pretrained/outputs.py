@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import polars as pl
 
-from ...utils import qname
+from ...base.frames import qname
 
 
 def as_array(x: Any) -> np.ndarray:

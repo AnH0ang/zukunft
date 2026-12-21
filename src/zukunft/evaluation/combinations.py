@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ..utils import F, Frame, collect, identity, qcols
+from ..base.frames import F, Frame, collect, identity, qcols
 
 
 def combine(pred: F, weights: Frame, name: str = "blend") -> F:

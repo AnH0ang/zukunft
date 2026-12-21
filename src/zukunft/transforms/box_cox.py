@@ -7,9 +7,9 @@ from dataclasses import dataclass
 
 import polars as pl
 
-from ..expressions import numerical
+from ..base.expressions import numerical
+from ..base.frames import names
 from ..panel import Names, Panel
-from ..utils import names
 from .base import BasePointTransform, state_prefix
 
 
