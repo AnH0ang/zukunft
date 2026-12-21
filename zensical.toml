@@ -67,8 +67,9 @@ show_source = false
 merge_init_into_class = true
 show_signature_annotations = true
 inherited_members = true
-filters = ["!^_"]
+filters = "public"
+summary = { classes = true, functions = true, attributes = true }
 separate_signature = true
-show_root_heading = true
-show_root_full_path = true
-members_order = "source"
+show_root_toc_entry = false
+show_root_members_full_path = true
+members_order = ["__all__", "source"]

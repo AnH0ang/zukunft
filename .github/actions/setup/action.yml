@@ -1,11 +1,6 @@
 name: Set up zukunft
 description: Install the CI toolchain and cache Python and Rust dependencies.
 
-inputs:
-  workspace:
-    description: Path to the checkout
-    default: "."
-
 runs:
   using: composite
   steps:
@@ -16,10 +11,7 @@ runs:
         enable-cache: true
         # Keep the core test job from restoring the Torch and CUDA wheels.
         cache-suffix: ${{ github.job == 'test' && 'core' || 'models' }}
-        working-directory: ${{ inputs.workspace }}
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      with:
-        workspaces: ${{ inputs.workspace }}
     - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
       with:
         just-version: "1.58.0"

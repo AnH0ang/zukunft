@@ -2,6 +2,8 @@ set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 export PATH := justfile_directory() + "/.venv/bin:" + env_var("PATH")
 export PYTHONPATH := justfile_directory() + "/src"
 
+examples := "--doctest-modules src/zukunft --codeblocks docs/technical"
+
 default:
     @just --list
 
@@ -21,15 +23,17 @@ format:
 
 lint:
     ruff check
-    ruff check src --select D
     ruff format --check
+    validate-pyproject pyproject.toml
     lint-imports
     pyrefly check
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
-test:
+_rust-test:
     cargo test --workspace --locked
+
+test: _rust-test
     python -m pytest -q
 
 check: lint test
@@ -37,11 +41,11 @@ check: lint test
 coverage:
     python -m pytest --cov=zukunft --cov-report=term-missing
 
-docs:
-    python tools/check_coverage.py
-    python tools/check_api.py
-    python -m pytest -q --doctest-modules src/zukunft
-    zensical build --clean
+docs: && _site
+    python -m pytest -q {{examples}}
+
+_site:
+    zensical build --clean --strict
     asv publish
 
 bench:
@@ -50,11 +54,7 @@ bench:
 rust-coverage:
     bash tools/rust_coverage.sh
 
-release-check *reports:
-    just check
-    python -m pytest -q tests --doctest-modules src/zukunft --cov=zukunft --cov-report=term-missing
+release-check *reports: lint _rust-test && rust-coverage _site wheel
+    python -m pytest -q tests {{examples}} --cov=zukunft --cov-report=
     if [[ -n "{{reports}}" ]]; then coverage combine --append --keep {{reports}}; fi
     coverage report --show-missing --fail-under=100
-    just rust-coverage
-    just docs
-    just wheel

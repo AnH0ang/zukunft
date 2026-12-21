@@ -38,12 +38,17 @@ dev = [
     "threadpoolctl>=3.8",
     "ruff",
     "pyrefly",
-    "ty",
     "import-linter",
     "validate-pyproject",
     "pytest-sugar>=1.1.1",
 ]
-docs = ["zensical==0.1.7", "mkdocs-jupyter", "mkdocstrings[python]", "griffe", "ipykernel"]
+docs = [
+    "zensical==0.1.7",
+    "mkdocs-jupyter",
+    "mkdocstrings[python]",
+    "ipykernel",
+    "pytest-codeblocks",
+]
 reference = [
     "statsforecast",
     "supersmoother==0.4",
@@ -81,7 +86,9 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "T20", "TID251"]
+select = ["D", "E4", "E7", "E9", "F", "I", "T20", "TID251"]
+[tool.ruff.lint.per-file-ignores]
+"!src/**" = ["D"]
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "pandas" = { msg = "Use Polars for frame operations." }
 [tool.ruff.lint.pydocstyle]

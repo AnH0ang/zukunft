@@ -102,10 +102,6 @@ AIR = (
 def air_passengers() -> Dataset:
     """Return monthly international air passengers in thousands, 1949 to 1960.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     Dataset

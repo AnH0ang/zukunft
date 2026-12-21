@@ -214,10 +214,6 @@ SOURCES = {
 def catalog() -> pl.DataFrame:
     """List dataset identifiers, origins and file checksums.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     pl.DataFrame

@@ -27,7 +27,7 @@ jobs:
       - uses: ./.github/actions/setup
 
       - run: uv sync --locked --group docs --extra gbm --extra plots --extra tune --extra torch --extra holidays
-      - name: Check documentation coverage and run examples and notebooks
+      - name: Test examples and build the documentation
         run: just docs
         env:
           HF_HUB_OFFLINE: '1'
