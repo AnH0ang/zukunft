@@ -238,7 +238,7 @@ def test_missing_training_dependencies(monkeypatch):
 
     # Load the actual training module from a cold import with Lightning absent.
     with monkeypatch.context() as env:
-        env.delitem(sys.modules, "zukunft.models._training", raising=False)
+        env.delitem(sys.modules, "zukunft.models.neural._training", raising=False)
         env.setitem(sys.modules, "lightning.pytorch", None)
         with pytest.raises(ImportError, match=r"zukunft\[torch\]"):
             model().fit(panel(), 2)

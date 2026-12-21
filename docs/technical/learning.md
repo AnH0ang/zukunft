@@ -11,7 +11,7 @@ The implementation paths on this page are relative to `src/zukunft/models/`.
 
 ## Tabular strategies
 
-`tabular.py` constructs a training matrix from static and known columns
+`tabular/_base.py` constructs a training matrix from static and known columns
 plus the declared features. Targets and observed measurements can enter
 through lags. Keys and timestamps identify rows. To inspect the inputs,
 use `forecaster.inputs(panel)` before fitting and
@@ -103,7 +103,7 @@ training matrix for the earliest estimator and caches its predictions.
 | `monotone` | Map feature names to decreasing, unconstrained or increasing effects with `-1`, `0` or `1`. The adapter converts these to the estimator's parameter names and column order. |
 | `fit_kwargs` | Forward additional fit options to the cloned estimator. Adapter-managed validation settings can override conflicting arguments. |
 
-`_estimators.py` chooses an adapter from the estimator's class hierarchy.
+`tabular/_estimators.py` chooses an adapter from the estimator's class hierarchy.
 It clones supported estimators with scikit-learn when available and makes
 a deep copy for a generic `fit` and `predict` object. Each fit learns a
 sorted dictionary for categorical, enum, boolean and string inputs. The
@@ -153,9 +153,11 @@ See the [tabular tutorial](../tutorials/tabular.ipynb) for fitting examples.
 
 ## Neural windows
 
-Each class in `neural.py` defines its settings and builds a fresh network
-for each fit. You can construct a model without importing PyTorch.
-Fitting imports `_training.py` and uses PyTorch Lightning on one device. The [neural tutorial](../tutorials/neural.ipynb)
+Each model in `neural/` defines its settings and builds a fresh network
+for each fit. Shared options live in `neural/_base.py`. You can construct
+a model without importing PyTorch. Fitting imports `neural/_training.py`,
+which samples windows with `neural/_windows.py` and runs PyTorch Lightning
+on one device. The [neural tutorial](../tutorials/neural.ipynb)
 covers construction and training with the `torch` extra.
 
 Let `B` denote a batch of windows, `S` the number of jointly modeled
@@ -225,7 +227,7 @@ first predicted step.
 
 The network scaler acts on each context separately, after any
 [model transforms](transforms.md). It excludes forecast targets from the
-scale calculation. `_losses.py` computes locations and scales from available
+scale calculation. `neural/_losses.py` computes locations and scales from available
 history and guards against a zero denominator.
 
 | `scaler` | Calculation |
@@ -254,7 +256,7 @@ on the CPU.
 ### What each architecture computes
 
 Each model's `_build` method selects the layers for its input and output
-shapes. Several models share an encoder in `_networks.py` and differ in
+shapes. Several models share an encoder in `neural/_networks/` and differ in
 how they process the window or accept covariates.
 `MLP`, `TiDE`, `TFT` and `DeepAR` have dedicated paths for column roles.
 Other covariate-capable networks use separate projections for historical
@@ -263,23 +265,23 @@ read the target alone.
 
 | Architecture | Computation in this implementation |
 | --- | --- |
-| `MLP`, `MLPMultivariate` | `_sequence.py` concatenates target history, historical observed values, the known plan and static inputs for a dense network. The multivariate version flattens all series into one joint readout. |
+| `MLP`, `MLPMultivariate` | `neural/_networks/sequence.py` concatenates target history, historical observed values, the known plan and static inputs for a dense network. The multivariate version flattens all series into one joint readout. |
 | `NLinear`, `XLinear` | NLinear projects deviations from the last point and restores that level. XLinear uses separate joint linear maps for a five-point smooth trend and the residuals. |
 | `NBEATS`, `NBEATSx` | Process the reversed history as a residual. Each block subtracts a backcast and adds a forecast. Blocks alternate direct, polynomial trend and Fourier bases. The x variant accepts auxiliary inputs. |
 | `NHITS` | Pool residuals at the specified scales, predict a reduced set of knots and linearly interpolate each block's contribution to the full horizon. |
-| `TiDE` | `_sequence.py` compresses historical and known temporal features. Residual dense layers encode a window, decode per-step values and add a linear projection of the target history. |
+| `TiDE` | `neural/_networks/sequence.py` compresses historical and known temporal features. Residual dense layers encode a window, decode per-step values and add a linear projection of the target history. |
 | `DeepNPTS` | A dense head learns softmax weights over the context for each step and output channel. It returns weighted historical values. |
 | `SOFTS`, `SOFTSSharp` | Project series into local representations and a shared core. Training samples across series, inference takes a weighted average. Sharp doubles the logits before pooling. |
 | `TimeMixer` | Average-pool at several temporal resolutions, decompose each into a smooth trend and residual, then sum the scale forecasts. |
 | `TSMixer`, `TSMixerx` | Alternate residual dense layers over time and over series. The x variant includes the auxiliary projections. |
 | `RNN`, `GRU`, `LSTM` | Apply the corresponding PyTorch recurrent encoder and project its final state to all forecast steps. |
 | `DilatedRNN`, `xLSTM` | DilatedRNN runs GRUs on interleaved time positions with increasing stride. xLSTM uses exponentially weighted input and forget gates with a running normalizer. |
-| `DeepAR` | `_sequence.py` aligns the next known values with each recurrent input and predicts a conditional distribution. The default loss is Student's t. |
+| `DeepAR` | `neural/_networks/sequence.py` aligns the next known values with each recurrent input and predicts a conditional distribution. The default loss is Student's t. |
 | `TCN`, `BiTCN` | Stack residual dilated causal convolutions. BiTCN also runs a second stack on reversed historical inputs. |
 | `TimesNet` | Identify dominant frequencies with an FFT, reshape into period grids, apply two-dimensional convolutions and combine the results with frequency weights. |
-| `TFT` | `_fusion.py` uses static conditioning, variable selection, separate past and future LSTMs, gated residuals and temporal attention. |
+| `TFT` | `neural/_networks/fusion.py` uses static conditioning, variable selection, separate past and future LSTMs, gated residuals and temporal attention. |
 | `VanillaTransformer`, `Informer` | Encode time tokens with positional embeddings. Informer selects tokens by the spread of their attention scores and pools the encoded subset. |
-| `PatchTST` | `_patch.py` projects overlapping patches, carries attention scores across layers and restores the last level and scale after the readout. `linear_hidden_size` sets the width of the feed-forward sublayer inside each attention block. |
+| `PatchTST` | `neural/_networks/patch.py` projects overlapping patches, carries attention scores across layers and restores the last level and scale after the readout. `linear_hidden_size` sets the width of the feed-forward sublayer inside each attention block. |
 | `iTransformer`, `TimeXer` | iTransformer attends across series represented by full contexts. TimeXer combines local patch tokens with a global query that attends across series. |
 | `Autoformer`, `FEDformer` | Decompose into a smoothed trend and residual. Autoformer combines circularly shifted residuals at high-autocorrelation lags. FEDformer learns complex weights on retained Fourier modes. |
 | `StemGNN` | Learn a symmetric graph, project residuals into the graph Laplacian eigenbasis, apply spectral filters and map back to series. |
@@ -316,7 +318,7 @@ extreme levels can be noisy.
 
 ## Pretrained checkpoint adapters
 
-Each adapter in `pretrained.py` declares its capabilities, loads its
+Each adapter in `pretrained/` declares its capabilities, loads its
 checkpoint and converts a batch into forecasts. Capabilities can depend
 on installed packages and the local checkpoint configuration. You can
 check the inputs before loading weights or sending a request. Each fit

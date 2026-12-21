@@ -1,6 +1,7 @@
 """Adapter tests without downloading weights or transmitting data."""
 
 import pickle
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -9,6 +10,7 @@ import pytest
 
 import zukunft as zk
 from zukunft.models import pretrained as p
+from zukunft.models.pretrained._outputs import _values
 
 
 def panel():
@@ -29,10 +31,10 @@ def panel():
 
 
 def test_interpolation_and_limits():
-    values = p._values([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.25, 0.5, 0.75])
+    values = _values([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.25, 0.5, 0.75])
     np.testing.assert_allclose(values.row(0), [9, 2.5, 5, 7.5])
     with pytest.raises(ValueError, match="outside checkpoint"):
-        p._values([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.95])
+        _values([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.95])
 
 
 def test_timegpt(monkeypatch):
@@ -54,7 +56,7 @@ def test_timegpt(monkeypatch):
                 }
             )
 
-    monkeypatch.setattr(p, "import_module", lambda _: SimpleNamespace(NixtlaClient=Service))
+    monkeypatch.setitem(sys.modules, "nixtla", SimpleNamespace(NixtlaClient=Service))
     spec = p.TimeGPT(context=4, api_key="unit-test-key")
     fitted = zk.Forecaster({"hosted": spec}).fit(panel(), 2, [0.1])
     out = fitted.predict()
@@ -90,7 +92,7 @@ def test_timesfm_compiled_horizon_is_per_fit(monkeypatch):
             return np.ones((2, horizon)), np.zeros((2, horizon, 10))
 
     backend = SimpleNamespace(TimesFM_2p5_200M_torch=Checkpoint, ForecastConfig=SimpleNamespace)
-    monkeypatch.setattr(p, "import_module", lambda name: backend)
+    monkeypatch.setitem(sys.modules, "timesfm", backend)
     spec = p.TimesFM("local", context=3, revision="pinned")
     data = panel()
     short = spec.fit(data, 1)
@@ -157,8 +159,8 @@ def test_missing_optional_backend(monkeypatch, name):
     def missing(module):
         raise ImportError(module)
 
-    monkeypatch.setattr(p, "import_module", missing)
     spec = p.TimeGPT(api_key="test-key") if name == "TimeGPT" else getattr(p, name)("local")
+    monkeypatch.setattr(sys.modules[type(spec).__module__], "import_module", missing)
     with pytest.raises(ImportError, match=rf"zukunft\[{name.lower()}\]"):
         spec.fit(panel(), 2)
 
@@ -186,7 +188,7 @@ def test_timegpt_roles_and_reply_alignment(monkeypatch, invalid):
                 (pl.col("day") + int(invalid)).alias("day"),
             )
 
-    monkeypatch.setattr(p, "import_module", lambda _: SimpleNamespace(NixtlaClient=Service))
+    monkeypatch.setitem(sys.modules, "nixtla", SimpleNamespace(NixtlaClient=Service))
     monkeypatch.setenv("NIXTLA_API_KEY", "offline")
     data = panel()
     data = data.replace(

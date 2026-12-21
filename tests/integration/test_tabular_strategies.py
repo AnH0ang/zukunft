@@ -203,7 +203,7 @@ def test_one_hot_and_unknown_categories():
 
 
 def test_lightgbm_native_prediction_matches_sklearn_and_preserves_overrides():
-    from zukunft.models._estimators import predict_estimator
+    from zukunft.models.tabular._estimators import predict_estimator
 
     lgb = pytest.importorskip("lightgbm")
     p = panel()
@@ -582,7 +582,7 @@ def test_recursive_schema_validation_tracks_roles_and_spec_replacement():
 
 
 def test_lightgbm_plain_numeric_fit_preserves_estimator_and_persistence(tmp_path):
-    from zukunft.models._estimators import _LightGBMPoint
+    from zukunft.models.tabular._estimators import _LightGBMPoint
 
     lgb = pytest.importorskip("lightgbm")
     t = np.tile(np.arange(90), 3)

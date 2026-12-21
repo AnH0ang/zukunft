@@ -1,0 +1,84 @@
+"""Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from importlib import import_module
+from typing import Any
+
+import polars as pl
+
+from ...base import Capabilities
+from ...panel import Panel
+from ._base import _COVARIATES, _TARGET_ONLY, Pretrained, _config, _target
+from ._outputs import _values
+
+
+@dataclass(frozen=True)
+class Chronos(Pretrained):
+    """Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint.
+
+    Parameters
+    ----------
+    checkpoint
+        Local directory or hub identifier.
+    context
+        Number of recent observations supplied as context.
+    revision
+        Optional checkpoint revision.
+    transforms
+        Ordered transformations applied before fitting and reversed after
+        prediction.
+    seed
+        Random seed used for local stochastic inference.
+
+    Returns
+    -------
+    Chronos
+        Zero-shot forecast specification. Loading starts at fit.
+
+    Examples
+    --------
+    >>> model = Chronos("amazon/chronos-2", context=512)
+    """
+
+    @property
+    def capabilities(self) -> Capabilities:
+        """Resolve covariate support from the checkpoint pipeline or hub ID."""
+        pipeline = _config(self.checkpoint).get("chronos_pipeline_class")
+        covariates = (
+            pipeline in {"Chronos2Pipeline", "Chronos3Pipeline"}
+            if pipeline
+            else any(f"chronos-{v}" in str(self.checkpoint).lower() for v in (2, 3))
+        )
+        return _COVARIATES if covariates else _TARGET_ONLY
+
+    def _load(self, panel: Panel, h: int, context: int) -> Any:
+        return import_module("chronos").BaseChronosPipeline.from_pretrained(
+            str(self.checkpoint), **self._revision
+        )
+
+    def _predict_batch(
+        self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
+    ) -> pl.DataFrame:
+        import torch
+
+        if self.capabilities.known and (panel.known or panel.observed):
+            inputs = []
+            for group in groups:
+                history = group.head(len(group) - h)
+                inputs.append(
+                    {
+                        "target": history[panel.target].cast(pl.Float32).to_numpy(),
+                        "past_covariates": {
+                            k: history[k].to_numpy() for k in (*panel.known, *panel.observed)
+                        },
+                        "future_covariates": {k: group[k].tail(h).to_numpy() for k in panel.known},
+                    }
+                )
+        else:
+            inputs = [torch.tensor(_target(group, panel, h)) for group in groups]
+        levels = list(getattr(model, "quantiles", None) or qs or [0.5])
+        preds, point = model.predict_quantiles(inputs, prediction_length=h, quantile_levels=levels)
+        return _values(point, preds, levels, qs)

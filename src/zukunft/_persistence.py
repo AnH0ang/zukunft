@@ -105,7 +105,7 @@ def _write(fitted: Any, path: Path) -> None:
             )
             (path / relative).parent.mkdir(exist_ok=True, parents=True)
             if (
-                type(payload).__module__ == "zukunft.models._training"
+                type(payload).__module__ == "zukunft.models.neural._training"
                 and type(payload).__name__ == "FittedNetwork"
             ):
                 import torch
@@ -151,7 +151,7 @@ def _native(kind: str, file: Path, config: list[Any]) -> Any:
     if kind == "torch":
         import torch
 
-        from .models._training import _Module
+        from .models.neural._training import _Module
 
         weights = torch.load(file, map_location="cpu", weights_only=True)
         with torch.random.fork_rng(devices=[]):
