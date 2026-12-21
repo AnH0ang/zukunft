@@ -61,16 +61,16 @@ class Fitted:
     h: int
     quantiles: tuple[float, ...]
     state: dict[str, pl.DataFrame] = field(factory=dict)
-    _leaves: dict[str, list[engine.Leaf]] = field(factory=dict, alias="_leaves")
+    _fits: dict[str, list[engine.FittedModel]] = field(factory=dict, alias="_fits")
     _reports: list[pl.DataFrame] = field(factory=list, alias="_reports")
     _meta: dict[str, Any] = field(factory=dict, alias="_meta")
 
-    def _record(self, name: str, leaf: engine.Leaf, keys: pl.DataFrame) -> None:
-        self._leaves[name].append(leaf)
-        self._reports.append(fit_report(keys, name, leaf.model, states=leaf.states))
-        frames = {f"{name}.{k}": v for k, v in leaf.states.items()}
-        if isinstance(leaf.data, pl.DataFrame):
-            frames[name] = leaf.data
+    def _record(self, name: str, fit: engine.FittedModel, keys: pl.DataFrame) -> None:
+        self._fits[name].append(fit)
+        self._reports.append(fit_report(keys, name, fit.model, states=fit.states))
+        frames = {f"{name}.{k}": v for k, v in fit.states.items()}
+        if isinstance(fit.data, pl.DataFrame):
+            frames[name] = fit.data
         for key, val in frames.items():
             self.state[key] = (
                 pl.concat([self.state[key], val], how="diagonal_relaxed")
@@ -83,8 +83,8 @@ class Fitted:
         if m is None:
             self._reports.append(fit_report(keys, name, self.spec.models[name], "skipped", reason))
             return
-        self._leaves[name].append(
-            engine.Leaf.train(
+        self._fits[name].append(
+            engine.FittedModel.train(
                 m,
                 self._history,
                 self.h,
@@ -98,9 +98,9 @@ class Fitted:
         """Return one status and any substitution reason per series and model."""
         report = pl.concat(self._reports)
         extras = []
-        for name, leaves in self._leaves.items():
-            for leaf in leaves:
-                unseen = getattr(leaf.data, "unseen", None)
+        for name, fits in self._fits.items():
+            for fit in fits:
+                unseen = getattr(fit.data, "unseen", None)
                 if isinstance(unseen, pl.DataFrame):
                     extras.append(unseen.with_columns(model=pl.lit(name, dtype=pl.Categorical)))
         if extras:
@@ -147,13 +147,13 @@ class Fitted:
                     frame = pl.concat([predictions[k] for k in m.members])
                     predictions[name] = self.combine_members(name, m, frame, p)
                 continue
-            leaves = self._leaves[name]
+            fits = self._fits[name]
             frames = [
-                leaf.predict(p, n, q, update, components, where=where, future=future)
-                for leaf in leaves
-                if leaf.keys is None
+                fit.predict(p, n, q, update, components, where=where, future=future)
+                for fit in fits
+                if fit.keys is None
                 or where is None
-                or not leaf.keys.join(
+                or not fit.keys.join(
                     future.select(p.keys), on=p.keys, how="semi", nulls_equal=True
                 ).is_empty()
             ]
@@ -353,9 +353,9 @@ class Fitted:
         """Collect one-step predictions with raw observations."""
         p = self._history
         rows = []
-        for name, leaves in self._leaves.items():
-            for leaf in leaves:
-                values = leaf.insample(p)
+        for name, fits in self._fits.items():
+            for fit in fits:
+                values = fit.insample(p)
                 rows.append(
                     values.with_columns(
                         model=pl.lit(name, dtype=pl.Categorical),
@@ -379,10 +379,10 @@ class Fitted:
     def importance(self) -> pl.DataFrame:
         """Collect available estimator importances by step."""
         frames = [
-            leaf.data.importance().with_columns(model=pl.lit(name))
-            for name, leaves in self._leaves.items()
-            for leaf in leaves
-            if hasattr(leaf.data, "importance")
+            fit.data.importance().with_columns(model=pl.lit(name))
+            for name, fits in self._fits.items()
+            for fit in fits
+            if hasattr(fit.data, "importance")
         ]
         if not frames:
             raise ValueError("importance requires a fitted estimator with feature importances")

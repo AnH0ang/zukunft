@@ -54,14 +54,14 @@ def sample_frame(part: pl.DataFrame, errors: np.ndarray) -> pl.DataFrame:
     )
 
 
-def fitted_residuals(leaf: engine.Leaf, joint: bool) -> pl.DataFrame:
+def fitted_residuals(fit: engine.FittedModel, joint: bool) -> pl.DataFrame:
     """Collect training innovations on the model scale, aligning dates for joint draws."""
-    p = leaf.panel
+    p = fit.panel
     ids = [*p.keys, p.time]
-    fitted = leaf.raw_insample()
+    predictions = fit.raw_insample()
     actual = p.frame.select(*ids, pl.col(p.target).cast(pl.Float64).alias("actual"))
     errors = (
-        fitted.lazy()
+        predictions.lazy()
         .join(actual, on=ids, nulls_equal=True)
         .select(*ids, (pl.col("actual") - pl.col("pred")).alias("error"))
         .filter(pl.col("error").is_finite())
@@ -69,7 +69,7 @@ def fitted_residuals(leaf: engine.Leaf, joint: bool) -> pl.DataFrame:
         .collect()
     )
     if joint:
-        count = fitted.select(pl.struct(*p.keys).n_unique()).item()
+        count = predictions.select(pl.struct(*p.keys).n_unique()).item()
         errors = errors.filter(pl.len().over(p.time) == count)
         if not len(errors):
             raise ValueError(
@@ -102,15 +102,15 @@ class PathSampler:
         """Number of steps per trajectory."""
         return self.common.shape[1]
 
-    def innovations(self, leaf: engine.Leaf, base: pl.DataFrame) -> pl.DataFrame:
+    def innovations(self, fit: engine.FittedModel, base: pl.DataFrame) -> pl.DataFrame:
         """Draw one innovation per series, sample and step."""
         p = self.panel
         ids = [*p.keys, p.time]
-        if id(leaf) not in self.residuals:
-            self.residuals[id(leaf)] = fitted_residuals(
-                leaf, self.joint and self.errors == "bootstrap"
+        if id(fit) not in self.residuals:
+            self.residuals[id(fit)] = fitted_residuals(
+                fit, self.joint and self.errors == "bootstrap"
             ).partition_by(p.keys, as_dict=True)
-        pools = self.residuals[id(leaf)]
+        pools = self.residuals[id(fit)]
         draws = []
         for key, part in base.sort(ids).partition_by(p.keys, as_dict=True).items():
             if key not in pools:
@@ -162,9 +162,9 @@ def sample(
     if errors not in ("bootstrap", "normal", "t", "laplace", "skew_normal", "ged") or (
         errors != "bootstrap"
         and any(
-            not getattr(leaf.model, "_parametric_errors", False)
-            for leaves in f._leaves.values()
-            for leaf in leaves
+            not getattr(fit.model, "_parametric_errors", False)
+            for fits in f._fits.values()
+            for fit in fits
         )
     ):
         raise ValueError(
@@ -183,9 +183,7 @@ def sample(
     can_split = not f.spec.uses_multiple_series and (
         sample_batch is not None
         or all(
-            getattr(leaf.model, "_split_paths", False)
-            for leaves in f._leaves.values()
-            for leaf in leaves
+            getattr(fit.model, "_split_paths", False) for fits in f._fits.values() for fit in fits
         )
     )
     batches = series_batches(point, p) if can_split else iter([point])
@@ -211,7 +209,7 @@ def sample(
             common=common,
             rng=np.random.default_rng(rng.integers(2**63)),
         )
-        for name in f._leaves
+        for name in f._fits
     }
     for batch in batches:
         yield simulate_batch(f, p, batch, samplers)
@@ -234,20 +232,20 @@ def simulate_batch(
         sampler = samplers[name]
         selected = point.filter(pl.col("model") == name)
         chunks = []
-        for leaf in f._leaves[name]:
-            m = leaf.model
+        for fit in f._fits[name]:
+            m = fit.model
             base = (
                 selected
-                if leaf.keys is None
-                else selected.join(leaf.keys, on=p.keys, how="semi", nulls_equal=True)
+                if fit.keys is None
+                else selected.join(fit.keys, on=p.keys, how="semi", nulls_equal=True)
             )
             if not len(base):
                 continue
             if getattr(getattr(m, "capabilities", None), "sampling", False) and hasattr(
-                leaf.data, "draw"
+                fit.data, "draw"
             ):
                 for i in range(sampler.n):
-                    draw = leaf.predict(
+                    draw = fit.predict(
                         p, sampler.h, (), sampler.update, seed=int(sampler.rng.integers(2**31))
                     )
                     chunks.append(
@@ -256,7 +254,7 @@ def simulate_batch(
                         .with_columns(sample=pl.lit(i, pl.UInt32))
                     )
             elif hasattr(m, "sample_paths"):
-                chunks.append(m.sample_paths(sampler, leaf, base))
+                chunks.append(m.sample_paths(sampler, fit, base))
             else:
                 raise ValueError(
                     f"{name} sample requires conformal or a model with a sampling distribution"

@@ -62,7 +62,7 @@ def run_scenarios(
         if not models or set(models) - set(f.spec.models):
             raise ValueError("models must name fitted models")
         spec = f.spec.replace(models=f.spec.dependencies(models))
-        f = evolve(f, spec=spec, _leaves={k: v for k, v in f._leaves.items() if k in spec.models})
+        f = evolve(f, spec=spec, _fits={k: v for k, v in f._fits.items() if k in spec.models})
     results = []
     for label, edits in s.items():
         edited = edit_panel(f, edits, horizon, models) if edits else None

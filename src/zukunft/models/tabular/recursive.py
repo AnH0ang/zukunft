@@ -18,7 +18,7 @@ from .fitted import EstimatorSet, FittedTabular
 from .frames import positive_steps, training_grid, validate_finite
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import Leaf
+    from ...forecaster.engine import FittedModel
     from ...forecaster.paths import PathSampler
 
 
@@ -268,14 +268,16 @@ class Recursive(Tabular):
                 grid = grid.with_columns(target)
         return fitted.combine_predictions(panel, parts)
 
-    def sample_paths(self, sampler: PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+    def sample_paths(
+        self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
+    ) -> pl.DataFrame:
         """Simulate forecast paths by feeding sampled innovations back into the model."""
-        samples = sampler.innovations(leaf, base)
+        samples = sampler.innovations(fit, base)
         p, h = sampler.panel, sampler.h
         ids = [*p.keys, p.time]
         chunks = []
         for i, e in enumerate(samples.sort("sample").partition_by("sample")):
-            y = leaf.predict(p, h, (), sampler.update, errors=e.drop("sample"))
+            y = fit.predict(p, h, (), sampler.update, errors=e.drop("sample"))
             chunks.append(
                 base.drop("pred")
                 .join(y, on=ids, nulls_equal=True)

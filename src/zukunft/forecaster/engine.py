@@ -22,7 +22,7 @@ def transforms(model: Any) -> tuple:
 
 
 @define(eq=False)
-class Leaf:
+class FittedModel:
     """One fitted model and its transform states for a set of series."""
 
     model: Any
@@ -32,7 +32,9 @@ class Leaf:
     keys: pl.DataFrame | None = None
 
     @classmethod
-    def train(cls, m: Any, p: Panel, h: int, q: tuple, keys: pl.DataFrame | None = None) -> Leaf:
+    def train(
+        cls, m: Any, p: Panel, h: int, q: tuple, keys: pl.DataFrame | None = None
+    ) -> FittedModel:
         """Fit the transforms and model for a subset of series."""
         if hasattr(m, "bind"):
             m = m.bind(p.freq)
@@ -48,10 +50,10 @@ class Leaf:
         else:
             batches = (Batch(history(b, inputs(m, b)), p.roles) for b in partitions(scaled))
             data = m.fit(batches, h=h, quantiles=q or None)
-        leaf = cls(m, data, scaled, state, keys)
+        fit = cls(m, data, scaled, state, keys)
         if stages:
-            smearing(state, stages, raw, leaf.insample)
-        return leaf
+            smearing(state, stages, raw, fit.insample)
+        return fit
 
     def predict(
         self,
