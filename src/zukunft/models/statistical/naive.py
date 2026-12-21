@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import Statistical
+from .base import Statistical
 
 
 @dataclass(frozen=True)

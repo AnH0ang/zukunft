@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -50,19 +50,23 @@ class DeepAR(Neural):
     num_lr_decays: int = 3
     _sample_windows = True
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build the LSTM that predicts one conditional distribution at a time."""
         import torch
         from torch import Tensor, nn
 
-        class Autoregression(nn.Module):
+        from .network import Network
+
+        d, roles = shape.outputs, shape.roles
+
+        class Autoregression(Network):
             """Fit one-step conditionals and carry the LSTM state through the horizon."""
 
-            encodes_covariates = True
-            one_step = True
+            handles_covariates = True
 
-            def __init__(self, m: DeepAR, h: int, d: int, roles: tuple[int, int, int]):
-                super().__init__()
-                self.h, self.roles = h, roles
+            def __init__(self, m: DeepAR):
+                super().__init__(shape)
+                self.roles = roles
                 self.mean_index = 1 if m.loss == "student_t" else 0
                 self.encoder = nn.LSTM(
                     1 + sum(roles),
@@ -73,6 +77,11 @@ class DeepAR(Neural):
                 )
                 self.head = nn.Linear(m.hidden_size, d)
 
+            @property
+            def horizon(self) -> int:
+                """Fit one step at a time and decode the full horizon at inference."""
+                return 1 if self.training else self.h
+
             def forward(
                 self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
             ) -> Tensor:
@@ -80,7 +89,7 @@ class DeepAR(Neural):
                 data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
                 stat, known, hist = data.split(self.roles, -1)
                 stat, hist = stat[:, c - 1], hist[:, :c]
-                steps = 1 if self.training else self.h
+                steps = self.horizon
                 n = c + steps - 1
                 future = known[:, 1 : n + 1]
                 history = torch.cat((hist[:, 1:], hist.new_zeros((b * s, steps, hist.size(-1)))), 1)
@@ -95,7 +104,7 @@ class DeepAR(Neural):
                     forecasts.append(self.head(sequence))
                 return torch.cat(forecasts, 1).unflatten(0, (b, s))
 
-        return Autoregression(self, shape.horizon, shape.outputs, shape.roles)
+        return Autoregression(self)
 
 
 def deepar(trial: Any) -> DeepAR:

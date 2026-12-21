@@ -11,8 +11,8 @@ import polars as pl
 
 from ...base import Capabilities
 from ...panel import Panel
-from ._base import _COVARIATES, _TARGET_ONLY, Pretrained, _config, _target
-from ._outputs import _values
+from .base import _COVARIATES, _TARGET_ONLY, Pretrained, checkpoint_config, target_values
+from .outputs import prediction_frame
 
 
 @dataclass(frozen=True)
@@ -46,7 +46,7 @@ class Chronos(Pretrained):
     @property
     def capabilities(self) -> Capabilities:
         """Resolve covariate support from the checkpoint pipeline or hub ID."""
-        pipeline = _config(self.checkpoint).get("chronos_pipeline_class")
+        pipeline = checkpoint_config(self.checkpoint).get("chronos_pipeline_class")
         covariates = (
             pipeline in {"Chronos2Pipeline", "Chronos3Pipeline"}
             if pipeline
@@ -54,14 +54,16 @@ class Chronos(Pretrained):
         )
         return _COVARIATES if covariates else _TARGET_ONLY
 
-    def _load(self, panel: Panel, h: int, context: int) -> Any:
+    def load_model(self, panel: Panel, h: int, context: int) -> Any:
+        """Initialize Chronos for the configured checkpoint."""
         return import_module("chronos").BaseChronosPipeline.from_pretrained(
-            str(self.checkpoint), **self._revision
+            str(self.checkpoint), **self.revision_options
         )
 
-    def _predict_batch(
+    def predict_batch(
         self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
     ) -> pl.DataFrame:
+        """Convert the panel batch to Chronos inputs and return aligned forecasts."""
         import torch
 
         if self.capabilities.known and (panel.known or panel.observed):
@@ -78,7 +80,7 @@ class Chronos(Pretrained):
                     }
                 )
         else:
-            inputs = [torch.tensor(_target(group, panel, h)) for group in groups]
+            inputs = [torch.tensor(target_values(group, panel, h)) for group in groups]
         levels = list(getattr(model, "quantiles", None) or qs or [0.5])
         preds, point = model.predict_quantiles(inputs, prediction_length=h, quantile_levels=levels)
-        return _values(point, preds, levels, qs)
+        return prediction_frame(point, preds, levels, qs)

@@ -20,6 +20,15 @@ When changing an optional integration, add its extra locally with
 
 ## Source layout
 
+The package root in `src/zukunft/` exposes the main forecasting concepts.
+Keep supporting code with the operation it serves.
+
+| Package | Where to start |
+| --- | --- |
+| `base/` | `contracts.py` defines model interfaces. `batches.py` reads complete series, `expressions.py` builds Polars expressions and `frames.py` handles forecast columns and output. |
+| `forecaster/` | `procedure.py` defines `Forecaster` and `fitted.py` defines `Fitted`. Follow `engine.py` for model execution, `planning.py` for validation plans and `persistence.py` for saved fits. |
+| `datasets/` | Loaders are grouped by dataset family. `sources.py` lists the archives and checksums, `archives.py` manages the cache and `bundle.py` builds the train and test splits. |
+
 Each public forecasting model has a module under `src/zukunft/models/`.
 For example, `statistical/auto_arima.py` defines `AutoARIMA`. Both
 `zukunft.models.AutoARIMA` and `zukunft.models.statistical.AutoARIMA`
@@ -29,21 +38,33 @@ sets the order in the [model catalogue](docs/reference/models.md).
 
 | Family | What belongs in the model module | Shared code |
 | --- | --- | --- |
-| `statistical/` | Parameters, validation and kernel settings | `_base.py` binds periods and builds Polars expressions. Numerical routines live in `crates/zukunft-core/src/`. |
-| `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `_base.py` trains groups, `_estimators.py` adapts regressors and `_fitted.py` stores fitted state. |
-| `neural/` | Architecture settings, PyTorch layers, forward pass and the optional tuning function exported by `zukunft.spaces` | `_windows.py`, `_training.py` and `_losses.py` handle training. |
-| `pretrained/` | Checkpoint loading, input capabilities and inference | `_base.py` manages context and fitted state. `_outputs.py` converts predictions and interpolates quantiles. |
-| `combined/` | Member selection, model-specific fitting and aggregation | `_base.py` defines how named and nested models work with `_engine.py` and `forecaster.py`. |
+| `statistical/` | Parameters, validation and kernel settings | `base.py` binds periods and builds Polars expressions. In `crates/zukunft-core/src/`, `model.rs` selects the family for fitting, prediction and simulation. Keep the corresponding numerical routines together in the family module. |
+| `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `base.py` trains groups and `fitted.py` stores fitted state. Register each estimator adapter in `estimators.py` and keep its options, early stopping and refit rules together, as in `lightgbm.py`. |
+| `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `windows.py` prepares inputs. `module.py` implements Lightning training steps and `distributions.py` converts distribution outputs. |
+| `pretrained/` | Checkpoint loading, input capabilities and inference | `base.py` manages context and fitted state. `outputs.py` converts predictions and interpolates quantiles. |
+| `combined/` | Member selection, model-specific fitting and aggregation | `base.py` defines how named and nested models work with `forecaster/engine.py` and `forecaster/procedure.py`. |
 
 Keep each neural architecture in its model file. For example, `neural/nbeats.py`
 defines the `NBEATS` specification, its residual blocks and the `nbeats` search
-space. Import PyTorch and define the network inside `_build` so users can
+space. Import PyTorch and define the network inside `build_network` so users can
 configure the model without installing PyTorch.
 
 Time-series calculators live in public modules under `src/zukunft/ts/`, grouped
 by topic. For example, `zukunft.ts.summary.mean` is also available as
 `zukunft.ts.mean`. Export new calculators from `ts/__init__.py` and add them
 to the relevant presets in `ts/presets.py`.
+
+For a metric that only needs forecast columns, return an aliased Polars
+aggregation with `custom`, as in `metrics/point.py`. For scores that need
+extra inputs, implement `BaseDerivedMetric.score` as in `metrics/relative.py`.
+That method supplies the formula for both `metric.expr` and `evaluate`.
+Export the factory from `metrics/__init__.py`. Test the standalone expression
+and grouped evaluation, including a renamed score.
+
+Keep each reversible transform and its public constructor in the same
+module under `transforms/`. The pipeline applies stages in declaration order
+and inverts them in reverse order. Record changes to saved class paths in
+`forecaster/legacy.py` and test loading a saved fit.
 
 ## Forecasting changes
 

@@ -79,6 +79,26 @@ def test_inner_ensemble():
     assert zk.explain(fc, p, h=3).height >= 8
 
 
+def test_nested_combination_trains_only_its_transitive_members():
+    fc = zk.Forecaster(
+        {
+            "best": zk.models.Ensemble("blend", "last", method="best", cv=2),
+            "unrelated": zk.models.Constant(0),
+            "blend": zk.models.Ensemble("last", "mean"),
+            "last": zk.models.Naive(),
+            "mean": zk.models.HistoricAverage(),
+        }
+    )
+    p = panel()
+    plan = zk.explain(fc, p, h=2)
+    inner = plan.filter(pl.col("stage") == "best")
+    assert inner["model"].to_list() == ["last", "mean", "blend"] * 2
+    fit = fc.fit(p, 2)
+    assert set(fit.state["best"]["model"]) == {"last", "blend"}
+    selected = zk.scenarios.predict(fit, {"base": {}}, models=["best"])
+    assert_frame_equal(selected.drop("scenario"), fit.predict().filter(pl.col("model") == "best"))
+
+
 def test_local_and_fallback():
     class Last:
         capabilities = zk.Capabilities(local=True, requires_h=False)

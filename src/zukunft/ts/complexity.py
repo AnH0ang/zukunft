@@ -7,8 +7,8 @@ from typing import Any
 
 import polars as pl
 
-from .._expressions import numerical
-from .expressions import Column, Params, _alias, _input, _kernel
+from ..base.expressions import numerical
+from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
 def approximate_entropy(x: Column, m: int, r: float) -> pl.Expr:
@@ -41,10 +41,10 @@ def approximate_entropy(x: Column, m: int, r: float) -> pl.Expr:
     >>> round(df.select(ts.approximate_entropy("value", m=2, r=0.2)).item(), 4)
     0.2877
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         numerical(y, "calculate", kind="approximate_entropy", params=json.dumps(dict(m=m, r=r)))
-    ).alias(_alias(x, "approximate_entropy", m=m, r=r))
+    ).alias(feature_alias(x, "approximate_entropy", m=m, r=r))
 
 
 def binned_entropy(x: Column, max_bins: int) -> pl.Expr:
@@ -73,10 +73,10 @@ def binned_entropy(x: Column, max_bins: int) -> pl.Expr:
     >>> round(df.select(ts.binned_entropy("value", 2)).item(), 4)
     0.673
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         numerical(y, "calculate", kind="binned_entropy", params=json.dumps(dict(max_bins=max_bins)))
-    ).alias(_alias(x, "binned_entropy", max_bins=max_bins))
+    ).alias(feature_alias(x, "binned_entropy", max_bins=max_bins))
 
 
 def cid_ce(x: Column, normalize: bool) -> pl.Expr:
@@ -105,12 +105,12 @@ def cid_ce(x: Column, normalize: bool) -> pl.Expr:
     >>> round(df.select(ts.cid_ce("value", True)).item(), 4)
     2.6726
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         (y.diff().pow(2).sum().sqrt() / y.std(ddof=0)).fill_nan(0.0)
         if normalize
         else y.diff().pow(2).sum().sqrt()
-    ).alias(_alias(x, "cid_ce", normalize=normalize))
+    ).alias(feature_alias(x, "cid_ce", normalize=normalize))
 
 
 def lempel_ziv_complexity(x: Column, bins: int) -> pl.Expr:
@@ -139,10 +139,10 @@ def lempel_ziv_complexity(x: Column, bins: int) -> pl.Expr:
     >>> df.select(ts.lempel_ziv_complexity("value", 2)).item()
     0.6
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         numerical(y, "calculate", kind="lempel_ziv_complexity", params=json.dumps(dict(bins=bins)))
-    ).alias(_alias(x, "lempel_ziv_complexity", bins=bins))
+    ).alias(feature_alias(x, "lempel_ziv_complexity", bins=bins))
 
 
 def matrix_profile(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -177,7 +177,7 @@ def matrix_profile(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | 
     >>> df.select(ts.matrix_profile("value", m=3, feature="mean")).item()
     0.0
     """
-    return _kernel(x, "matrix_profile", param, **kwargs)
+    return kernel_expr(x, "matrix_profile", param, **kwargs)
 
 
 def permutation_entropy(x: Column, tau: int, dimension: int) -> pl.Expr:
@@ -208,7 +208,7 @@ def permutation_entropy(x: Column, tau: int, dimension: int) -> pl.Expr:
     >>> round(df.select(ts.permutation_entropy("value", 1, 2)).item(), 4)
     0.6931
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         numerical(
             y,
@@ -216,7 +216,7 @@ def permutation_entropy(x: Column, tau: int, dimension: int) -> pl.Expr:
             kind="permutation_entropy",
             params=json.dumps(dict(tau=tau, dimension=dimension)),
         )
-    ).alias(_alias(x, "permutation_entropy", tau=tau, dimension=dimension))
+    ).alias(feature_alias(x, "permutation_entropy", tau=tau, dimension=dimension))
 
 
 def query_similarity_count(
@@ -254,7 +254,7 @@ def query_similarity_count(
     >>> df.select(feature).item()
     3.0
     """
-    return _kernel(x, "query_similarity_count", param, **kwargs)
+    return kernel_expr(x, "query_similarity_count", param, **kwargs)
 
 
 def sample_entropy(x: Column) -> pl.Expr:
@@ -283,5 +283,5 @@ def sample_entropy(x: Column) -> pl.Expr:
     >>> round(df.select(ts.sample_entropy("value")).item(), 4)
     0.3365
     """
-    y = _input(x)
-    return (numerical(y, "sample_entropy")).alias(_alias(x, "sample_entropy"))
+    y = input_expr(x)
+    return (numerical(y, "sample_entropy")).alias(feature_alias(x, "sample_entropy"))

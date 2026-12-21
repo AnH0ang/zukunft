@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 import numpy as np
 import polars as pl
 
-from ._utils import Names, Spec, names, qname, quantiles
+from .base import Spec
+from .base.frames import Names, names, qname, quantiles
 from .panel import Panel
 
 if TYPE_CHECKING:
@@ -50,36 +51,36 @@ class Uncertainty(Spec):
     n: int = 500
     seed: int = 0
 
-    def _check_model(self, name: str, model: Any) -> None:
+    def check_model(self, name: str, model: Any) -> None:
         """Validate model requirements that are independent of the panel."""
 
-    def _check_fit(self, q: tuple) -> None:
+    def check_fit(self, q: tuple) -> None:
         """Validate quantiles that have to be fixed before fitting."""
 
-    def _check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
+    def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
         """Validate prediction options against the fitted procedure."""
 
-    def _model_q(self, q: tuple) -> tuple:
+    def model_quantiles(self, q: tuple) -> tuple:
         return q if self._model_intervals else ()
 
-    def _intervals(
+    def intervals(
         self, f: Fitted, p: Panel, pred: pl.DataFrame, q: Sequence[float]
     ) -> pl.DataFrame:
         return pred
 
 
-def _point() -> Uncertainty:
+def point_only() -> Uncertainty:
     return Uncertainty()
 
 
 @dataclass(frozen=True)
-class _Native(Uncertainty):
+class Native(Uncertainty):
     kind = "native"
     _native = True
     _model_intervals = True
 
 
-def native() -> _Native:
+def native() -> Native:
     """Ask each fitted model for its own quantiles.
 
     Parameters
@@ -96,32 +97,31 @@ def native() -> _Native:
     >>> native().kind
     'native'
     """
-    return _Native()
+    return Native()
 
 
 @dataclass(frozen=True)
-class _QuantileRegression(Uncertainty):
+class QuantileRegression(Uncertainty):
     kind = "quantile_regression"
     _model_intervals = True
 
-    def _check_model(self, name: str, model: Any) -> None:
+    def check_model(self, name: str, model: Any) -> None:
         from .models.tabular import Direct
-        from .models.tabular._estimators import quantile_params
 
         if not isinstance(model, Direct):
             raise ValueError(f"{name} quantile_regression requires Direct")
-        quantile_params(model.estimator, 0.5)
+        model.check_quantile(0.5)
 
-    def _check_fit(self, q: tuple) -> None:
+    def check_fit(self, q: tuple) -> None:
         if not q:
             raise ValueError("quantile_regression requires quantiles= at fit")
 
-    def _check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
+    def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
         if not set(q) <= set(fitted.quantiles):
             raise ValueError("fit the requested quantiles first")
 
 
-def quantile_regression() -> _QuantileRegression:
+def quantile_regression() -> QuantileRegression:
     """Train a separate direct estimator for each quantile.
 
     Parameters
@@ -138,11 +138,11 @@ def quantile_regression() -> _QuantileRegression:
     >>> quantile_regression().kind
     'quantile_regression'
     """
-    return _QuantileRegression()
+    return QuantileRegression()
 
 
-def _scales(p: Panel) -> pl.DataFrame:
-    hist = p._with_cutoff().filter(pl.col(p.time) <= pl.col("cutoff"))
+def series_scales(p: Panel) -> pl.DataFrame:
+    hist = p.with_cutoff().filter(pl.col(p.time) <= pl.col("cutoff"))
     return (
         hist.group_by(p.keys)
         .agg(
@@ -154,7 +154,7 @@ def _scales(p: Panel) -> pl.DataFrame:
 
 
 @dataclass(frozen=True, kw_only=True)
-class _Conformal(Uncertainty):
+class Conformal(Uncertainty):
     kind = "conformal"
     cv: Any = 4
     by: tuple[str, ...] = ()
@@ -165,22 +165,22 @@ class _Conformal(Uncertainty):
         if self.method not in ("distribution", "error"):
             raise ValueError("conformal method must be 'distribution' or 'error'")
 
-    def _check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
+    def check_request(self, fitted: Fitted, h: int, q: tuple) -> None:
         if h > fitted.h:
             raise ValueError("conformal calibration needs a larger fit horizon")
 
-    def _calibration(self, fc: Forecaster) -> Forecaster:
-        return fc.replace(uncertainty=_point())
+    def calibration(self, fc: Forecaster) -> Forecaster:
+        return fc.replace(uncertainty=point_only())
 
-    def _fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
-        info = _scales(panel)
+    def fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+        info = series_scales(panel)
         bt = bt.join(info, on=panel.keys, nulls_equal=True)
         return bt.with_columns(
             error=pl.col("actual") - pl.col("pred"),
             score=(pl.col("actual") - pl.col("pred")) / pl.col("_scale"),
         )
 
-    def _intervals(
+    def intervals(
         self, f: Fitted, p: Panel, pred: pl.DataFrame, q: Sequence[float]
     ) -> pl.DataFrame:
         scores = f.state[self.kind]
@@ -206,7 +206,7 @@ class _Conformal(Uncertainty):
         def pool(by: list[str]) -> pl.DataFrame:
             return scores.group_by(by).agg([offset(v).alias(qname(v)) for v in q])
 
-        joined = pred.join(_scales(p), on=p.keys, how="left", nulls_equal=True).join(
+        joined = pred.join(series_scales(p), on=p.keys, how="left", nulls_equal=True).join(
             pool(groups), on=groups, how="left", nulls_equal=True
         )
         if joined[qname(q[0])].null_count():
@@ -224,9 +224,9 @@ class _Conformal(Uncertainty):
             *pred.columns,
             *[(pl.col("pred") + pl.col("_scale") * pl.col(qname(v))).alias(qname(v)) for v in q],
         )
-        return f._adjust(result, p, constraints_only=True)
+        return f.adjust(result, p, constraints_only=True)
 
-    def _sample_batch(
+    def sample_batch(
         self,
         f: Fitted,
         p: Panel,
@@ -235,7 +235,7 @@ class _Conformal(Uncertainty):
         rng: np.random.Generator,
         joint: bool,
     ) -> pl.DataFrame:
-        from ._paths import _paths
+        from .forecaster.paths import sample_frame
 
         scores = f.state[self.kind]
 
@@ -246,7 +246,7 @@ class _Conformal(Uncertainty):
         by = [c for c in self.by if c != "step"]
         groups = idx if joint else [*by, "model"]
         pools = scores.partition_by(groups, as_dict=True)
-        scales = _scales(p).partition_by(ids, as_dict=True)
+        scales = series_scales(p).partition_by(ids, as_dict=True)
         common = rng.random(count) if joint else np.empty(0)
         chunks = []
         for key, part in point.partition_by(idx, as_dict=True).items():
@@ -266,13 +266,13 @@ class _Conformal(Uncertainty):
             if symmetric and not joint:
                 signs = rng.choice([-1.0, 1.0], count)
             errors = mat[(draws * len(mat)).astype(int)] * info["_scale"][0] * signs[:, None]
-            chunks.append(_paths(part, errors))
-        return f._adjust(pl.concat(chunks), p, constraints_only=True)
+            chunks.append(sample_frame(part, errors))
+        return f.adjust(pl.concat(chunks), p, constraints_only=True)
 
 
 def conformal(
     cv: Any = 4, method: str = "distribution", by: Names = None, transfer: Any = None
-) -> _Conformal:
+) -> Conformal:
     """Calibrate per-step intervals using inner backtest residuals.
 
     Parameters
@@ -297,11 +297,11 @@ def conformal(
     >>> conformal(cv=5, by="region").by
     ('region',)
     """
-    return _Conformal(cv=cv, by=tuple(names(by)), method=method, transfer=transfer)
+    return Conformal(cv=cv, by=tuple(names(by)), method=method, transfer=transfer)
 
 
 @dataclass(frozen=True)
-class _Bootstrap(Uncertainty):
+class Bootstrap(Uncertainty):
     kind = "bootstrap"
     _path_intervals = True
 
@@ -309,15 +309,15 @@ class _Bootstrap(Uncertainty):
         if self.n < 1:
             raise ValueError("bootstrap requires n >= 1")
 
-    def _check_model(self, name: str, model: Any) -> None:
-        from ._engine import local
+    def check_model(self, name: str, model: Any) -> None:
+        from .forecaster.local import local
         from .models.tabular import Recursive
 
         if not (local(model) or isinstance(model, Recursive)):
             raise ValueError(f"{name} bootstrap requires a statistical or Recursive model")
 
 
-def bootstrap(n: int = 500, seed: int = 0) -> _Bootstrap:
+def bootstrap(n: int = 500, seed: int = 0) -> Bootstrap:
     """Estimate forecast quantiles from n simulated paths.
 
     Parameters
@@ -337,4 +337,4 @@ def bootstrap(n: int = 500, seed: int = 0) -> _Bootstrap:
     >>> bootstrap(n=100, seed=7).n
     100
     """
-    return _Bootstrap(n=n, seed=seed)
+    return Bootstrap(n=n, seed=seed)

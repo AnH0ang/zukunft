@@ -7,7 +7,7 @@ from typing import Any
 import polars as pl
 from polars.testing import assert_frame_equal
 
-from .features import _features
+from .features import iter_features
 from .forecaster import Forecaster
 from .panel import Panel
 from .transforms import check_transform
@@ -54,7 +54,7 @@ def check_model(model: Any, panel: Panel | None = None, h: int = 2) -> None:
     fc = Forecaster({"test": model})
     fitted = fc.fit(panel, h)
     result = fitted.predict()
-    expected = panel._future(h).select(*panel.keys, panel.time).collect()
+    expected = panel.future(h).select(*panel.keys, panel.time).collect()
     assert_frame_equal(result.select(*panel.keys, panel.time), expected)
     assert_frame_equal(result, fitted.predict())
 
@@ -96,12 +96,12 @@ def check_leakage(fc: Forecaster, panel: Panel, cutoff: Any = None, h: int = 1) 
             continue
         columns = [
             expr.meta.output_name()
-            for expr, scope in _features(features)
+            for expr, scope in iter_features(features)
             if scope is None or not scope.full_history
         ]
         for step in range(1, h + 1):
             ids = [*panel.keys, panel.time]
-            keys = masked._future(h).filter(pl.col("step") == step).select(ids)
+            keys = masked.future(h).filter(pl.col("step") == step).select(ids)
 
             def design(p: Panel) -> pl.DataFrame:
                 return (

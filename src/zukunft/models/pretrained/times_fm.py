@@ -12,8 +12,8 @@ import polars as pl
 
 from ...base import Capabilities
 from ...panel import Panel
-from ._base import _TARGET_ONLY, Pretrained, _target
-from ._outputs import _array, _values
+from .base import _TARGET_ONLY, Pretrained, target_values
+from .outputs import as_array, prediction_frame
 
 _DECILES = [i / 10 for i in range(1, 10)]
 
@@ -57,7 +57,8 @@ class TimesFM(Pretrained):
         xreg = all(find_spec(k) for k in ("jax", "sklearn"))
         return _TARGET_ONLY.replace(static=xreg, known=xreg)
 
-    def _load(self, panel: Panel, h: int, context: int) -> Any:
+    def load_model(self, panel: Panel, h: int, context: int) -> Any:
+        """Initialize TimesFM for the configured checkpoint."""
         package = import_module("timesfm")
         model = package.TimesFM_2p5_200M_torch.from_pretrained(
             str(self.checkpoint), torch_compile=False, revision=self.revision
@@ -74,10 +75,11 @@ class TimesFM(Pretrained):
         )
         return model
 
-    def _predict_batch(
+    def predict_batch(
         self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
     ) -> pl.DataFrame:
-        history = [_target(group, panel, h) for group in groups]
+        """Convert the panel batch to TimesFM inputs and return aligned forecasts."""
+        history = [target_values(group, panel, h) for group in groups]
         if model.forecast_config.return_backcast:
             covariates: dict[str, dict[str, list[Any]]] = {}
             for column in (*panel.known, *panel.static):
@@ -90,4 +92,4 @@ class TimesFM(Pretrained):
         else:
             point, preds = model.forecast(inputs=history, horizon=h)
         # Static-only XReg returns max_horizon, rounded up to a whole output patch.
-        return _values(_array(point)[:, :h], _array(preds)[:, :h, 1:], _DECILES, qs)
+        return prediction_frame(as_array(point)[:, :h], as_array(preds)[:, :h, 1:], _DECILES, qs)

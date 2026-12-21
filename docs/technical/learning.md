@@ -11,7 +11,7 @@ The implementation paths on this page are relative to `src/zukunft/models/`.
 
 ## Tabular strategies
 
-`tabular/_base.py` constructs a training matrix from static and known columns
+`tabular/base.py` constructs a training matrix from static and known columns
 plus the declared features. Targets and observed measurements can enter
 through lags. Keys and timestamps identify rows. To inspect the inputs,
 use `forecaster.inputs(panel)` before fitting and
@@ -103,7 +103,7 @@ training matrix for the earliest estimator and caches its predictions.
 | `monotone` | Map feature names to decreasing, unconstrained or increasing effects with `-1`, `0` or `1`. The adapter converts these to the estimator's parameter names and column order. |
 | `fit_kwargs` | Forward additional fit options to the cloned estimator. Adapter-managed validation settings can override conflicting arguments. |
 
-`tabular/_estimators.py` chooses an adapter from the estimator's class hierarchy.
+`tabular/estimators.py` chooses an adapter from the estimator's class hierarchy.
 It clones supported estimators with scikit-learn when available and makes
 a deep copy for a generic `fit` and `predict` object. Each fit learns a
 sorted dictionary for categorical, enum, boolean and string inputs. The
@@ -114,7 +114,7 @@ and contributes to the `unseen` count in `fit.report()`. Verify that the
 estimator accepts the resulting missing values.
 
 For an ungrouped `Recursive` model with an `LGBMRegressor`,
-`_native_lightgbm` can use `lightgbm.train` directly. This path requires
+`LightGBM.fit` in `tabular/lightgbm.py` can use `lightgbm.train` directly. This path requires
 at least two training rows, numeric labels, a `float32` or `float64`
 feature matrix, standard GBDT regression, split-count importance, an
 explicit positive `n_jobs` and an integer or unset `random_state`.
@@ -154,10 +154,13 @@ See the [tabular tutorial](../tutorials/tabular.ipynb) for fitting examples.
 ## Neural windows
 
 Each model in `neural/` defines its settings and builds a fresh network
-for each fit. Shared options live in `neural/_base.py`. You can construct
-a model without importing PyTorch. Fitting imports `neural/_training.py`,
-which samples windows with `neural/_windows.py` and runs PyTorch Lightning
-on one device. The [neural tutorial](../tutorials/neural.ipynb)
+for each fit. Shared options live in `neural/base.py`. You can construct
+a model without importing PyTorch. Fitting imports `neural/training.py`,
+which samples windows with `neural/windows.py` and runs PyTorch Lightning
+on one device. The Lightning steps live in `neural/module.py`. Each
+network declares its output horizon and whether it consumes covariates
+directly. `neural/distributions.py` converts distribution parameters to
+forecasts and draws. The [neural tutorial](../tutorials/neural.ipynb)
 covers construction and training with the `torch` extra.
 
 Let `B` denote a batch of windows, `S` the number of jointly modeled
@@ -198,7 +201,7 @@ linear projection regardless of the requested depth.
 
 ### Availability and batching
 
-1. `_frames` selects history through the training cutoff. `_windows`
+1. `prepare_frames` selects history through the training cutoff. `make_windows`
    builds sliding windows of `C + H` rows, requiring finite context and
    training targets and excluding flagged target windows. A series with
    no complete window fails this check.
@@ -227,7 +230,7 @@ first predicted step.
 
 The network scaler acts on each context separately, after any
 [model transforms](transforms.md). It excludes forecast targets from the
-scale calculation. `neural/_losses.py` computes locations and scales from available
+scale calculation. `neural/losses.py` computes locations and scales from available
 history and guards against a zero denominator.
 
 | `scaler` | Calculation |
@@ -257,8 +260,8 @@ on the CPU.
 
 Each model module contains its settings, network construction and any
 Optuna search space. For example, `neural/nbeats.py` defines the residual
-blocks in `NBEATS._build` and the search ranges in `nbeats`. The training
-loop calls `_build` once it knows the window and output shapes.
+blocks in `NBEATS.build_network` and the search ranges in `nbeats`. The training
+loop calls `build_network` once it knows the window and output shapes.
 
 `MLP`, `TiDE`, `TFT` and `DeepAR` have dedicated paths for column roles.
 Other covariate-capable networks use separate projections for historical
@@ -348,7 +351,7 @@ seed.
 | `TimesFM` | Compile the 2.5 200M torch model for the chosen context and horizon. With JAX and scikit-learn available, static and known columns can use the covariate regression path. The adapter reads deciles and trims padded forecast patches. A longer request reloads the compiled configuration. |
 | `TimeGPT` | Create a Nixtla client during fit. Prediction calls the hosted service and verifies the returned series identifiers and timestamps before restoring panel keys. |
 
-For a local checkpoint with a fixed set of quantiles, `_values` sorts
+For a local checkpoint with a fixed set of quantiles, `prediction_frame` sorts
 the probability axis and linearly interpolates between adjacent levels.
 An out-of-range request raises an error.
 

@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,16 +55,19 @@ class TimeXer(Neural):
         if self.n_heads < 1 or self.hidden_size % self.n_heads:
             raise ValueError("hidden_size must be a multiple of n_heads")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build cross-attention between local time patches and series tokens."""
         import torch
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         c, h, d, _, _ = shape
 
-        class TimeXerNetwork(nn.Module):
+        class TimeXerNetwork(Network):
             def __init__(self, m: TimeXer):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.patch = min(c, m.patch_len)
                 self.embed = nn.Linear(self.patch, w)
@@ -78,7 +81,9 @@ class TimeXer(Neural):
                 self.exogenous = nn.Linear(c, w)
                 self.cross = nn.MultiheadAttention(w, m.n_heads, batch_first=True)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 pad = -c % self.patch
                 patches = F.pad(x, (0, pad), mode="replicate").unfold(-1, self.patch, self.patch)

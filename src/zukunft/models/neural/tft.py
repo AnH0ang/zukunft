@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -60,9 +60,14 @@ class TFT(Neural):
         if self.n_heads < 1 or self.hidden_size % self.n_heads:
             raise ValueError("hidden_size must be a multiple of n_heads")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a fusion transformer for static, known and observed inputs."""
         import torch
         from torch import Tensor, nn
+
+        from .network import Network
+
+        c, h, d, _, roles = shape
 
         class Residual(nn.Module):
             """Gated residual network with optional conditioning by the static embedding."""
@@ -140,14 +145,14 @@ class TFT(Neural):
             def forward(self, x: Tensor, residual: Tensor) -> Tensor:
                 return self.norm(self.gate(x) + residual)
 
-        class TemporalFusion(nn.Module):
+        class TemporalFusion(Network):
             """Encode the observed segment and the known future with separate recurrent states."""
 
-            encodes_covariates = True
+            handles_covariates = True
 
-            def __init__(self, m: TFT, c: int, h: int, d: int, roles: tuple[int, int, int]):
-                super().__init__()
-                self.w, self.layers, self.h = m.hidden_size, m.n_layers, h
+            def __init__(self, m: TFT):
+                super().__init__(shape)
+                self.w, self.layers = m.hidden_size, m.n_layers
                 self.roles = roles
                 static, known, observed = roles
                 w = self.w
@@ -202,7 +207,7 @@ class TFT(Neural):
                 out = self.output(self.positionwise(attended), local[:, c:])
                 return self.readout(out).unflatten(0, (b, s))
 
-        return TemporalFusion(self, shape.context, shape.horizon, shape.outputs, shape.roles)
+        return TemporalFusion(self)
 
 
 def tft(trial: Any) -> TFT:

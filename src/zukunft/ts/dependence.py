@@ -6,7 +6,7 @@ from typing import Any
 
 import polars as pl
 
-from .expressions import Column, Params, _alias, _input, _kernel
+from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
 def agg_autocorrelation(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -42,7 +42,7 @@ def agg_autocorrelation(x: Column, param: Params = None, **kwargs: Any) -> pl.Ex
     >>> round(df.select(feature).item(), 4)
     0.2896
     """
-    return _kernel(x, "agg_autocorrelation", param, **kwargs)
+    return kernel_expr(x, "agg_autocorrelation", param, **kwargs)
 
 
 def ar_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -75,7 +75,7 @@ def ar_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | 
     >>> round(df.select(ts.ar_coefficient("value", k=2, coeff=1)).item(), 4)
     0.0129
     """
-    return _kernel(x, "ar_coefficient", param, **kwargs)
+    return kernel_expr(x, "ar_coefficient", param, **kwargs)
 
 
 def augmented_dickey_fuller(
@@ -113,7 +113,7 @@ def augmented_dickey_fuller(
     >>> round(df.select(feature).item(), 4)
     -4.5649
     """
-    return _kernel(x, "augmented_dickey_fuller", param, **kwargs)
+    return kernel_expr(x, "augmented_dickey_fuller", param, **kwargs)
 
 
 def autocorrelation(x: Column, lag: int) -> pl.Expr:
@@ -143,9 +143,9 @@ def autocorrelation(x: Column, lag: int) -> pl.Expr:
     >>> round(df.select(ts.autocorrelation("value", lag=1)).item(), 4)
     0.0714
     """
-    y = _input(x)
+    y = input_expr(x)
     return (((y - y.mean()) * (y.shift(lag) - y.mean())).mean() / y.var(ddof=0)).alias(
-        _alias(x, "autocorrelation", lag=lag)
+        feature_alias(x, "autocorrelation", lag=lag)
     )
 
 
@@ -175,9 +175,9 @@ def c3(x: Column, lag: int) -> pl.Expr:
     >>> df.select(ts.c3("value", lag=1)).item()
     15.0
     """
-    y = _input(x)
+    y = input_expr(x)
     return ((y * y.shift(lag) * y.shift(2 * lag)).mean().fill_null(0.0)).alias(
-        _alias(x, "c3", lag=lag)
+        feature_alias(x, "c3", lag=lag)
     )
 
 
@@ -213,7 +213,7 @@ def partial_autocorrelation(
     >>> round(df.select(ts.partial_autocorrelation("value", lag=1)).item(), 4)
     0.0714
     """
-    return _kernel(x, "partial_autocorrelation", param, **kwargs)
+    return kernel_expr(x, "partial_autocorrelation", param, **kwargs)
 
 
 def time_reversal_asymmetry_statistic(x: Column, lag: int) -> pl.Expr:
@@ -242,7 +242,7 @@ def time_reversal_asymmetry_statistic(x: Column, lag: int) -> pl.Expr:
     >>> df.select(ts.time_reversal_asymmetry_statistic("value", lag=1)).item()
     26.0
     """
-    y = _input(x)
+    y = input_expr(x)
     return ((y.shift(lag) * (y.pow(2) - y.shift(2 * lag).pow(2))).mean().fill_null(0.0)).alias(
-        _alias(x, "time_reversal_asymmetry_statistic", lag=lag)
+        feature_alias(x, "time_reversal_asymmetry_statistic", lag=lag)
     )

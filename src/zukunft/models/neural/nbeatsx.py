@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,10 +45,13 @@ class NBEATSx(Neural):
 
     n_blocks: int = 3
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a residual basis expansion for histories with projected covariates."""
         import numpy as np
         import torch
         from torch import Tensor, nn
+
+        from .network import Network
 
         c, h, d, _, _ = shape
 
@@ -90,15 +93,15 @@ class NBEATSx(Neural):
                 )
                 return back, forecast
 
-        class NBEATSxNetwork(nn.Module):
-            uses_mask = True
-
+        class NBEATSxNetwork(Network):
             def __init__(self, m: NBEATSx):
-                super().__init__()
+                super().__init__(shape)
                 bases = ("identity", "trend", "seasonality")
                 self.blocks = nn.ModuleList(Block(m, bases[i % 3]) for i in range(m.n_blocks))
 
-            def forward(self, x: Tensor, mask: Tensor | None = None) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, _ = x.shape
                 residual = x.flatten(0, 1).flip(-1)
                 available = (

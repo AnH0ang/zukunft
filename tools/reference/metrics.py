@@ -16,7 +16,7 @@ SEASON = 7
 CUTOFF = 41
 
 
-def _inputs() -> pl.DataFrame:
+def metric_inputs() -> pl.DataFrame:
     """Create positive and signed histories and imperfect predictions including ties."""
     rng = np.random.default_rng(SEED)
     parts = []
@@ -40,7 +40,7 @@ def _inputs() -> pl.DataFrame:
 
 def main() -> None:
     """Save inputs and independent score vectors in stable series order."""
-    panel = _inputs()
+    panel = metric_inputs()
     train = panel.filter(pl.col("ds") <= CUTOFF).select("unique_id", "ds", "y")
     test = panel.filter(pl.col("ds") > CUTOFF)
 

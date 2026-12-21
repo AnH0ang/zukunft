@@ -137,7 +137,7 @@ same interpretation requires conditioning on the fitted error process.
 
 ### AutoRegressive
 
-`advanced.rs` builds a design matrix with an intercept, target lags and
+`autoregressive.rs` builds a design matrix with an intercept, target lags and
 known regressors. `lags=3` uses all lags from one to three. `lags=[1, 3]`
 uses just those two columns. The first `max(lags)` rows provide history
 and have no fitted prediction. The kernel solves least squares by singular

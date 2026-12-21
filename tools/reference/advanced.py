@@ -41,7 +41,7 @@ def competitions(panel: Mapping[str, np.ndarray]) -> dict[str, tuple[int, np.nda
     }
 
 
-def _reference(name: str, y: np.ndarray, season: int, h: int) -> dict:
+def reference_forecast(name: str, y: np.ndarray, season: int, h: int) -> dict:
     estimator = getattr(models, name)(season_length=season)
     fit = estimator.fit(y)
     state = fit.model_
@@ -83,7 +83,7 @@ def advanced(panel: Mapping[str, np.ndarray]) -> None:
             try:
                 with warnings.catch_warnings():
                     warnings.simplefilter("ignore", RuntimeWarning)
-                    record.update(_reference(name, y, season, h))
+                    record.update(reference_forecast(name, y, season, h))
             except (NotImplementedError, ValueError) as e:
                 if str(e) not in {"tiny datasets", "Nonseasonal data"}:
                     raise

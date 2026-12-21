@@ -9,7 +9,7 @@ from types import ModuleType
 from zukunft.models import combined, neural, pretrained, statistical, tabular
 
 
-def _row(module: ModuleType, name: str) -> tuple[str, str, str]:
+def model_row(module: ModuleType, name: str) -> tuple[str, str, str]:
     cls = getattr(module, name)
     if module is statistical:
         roles = "Target"
@@ -113,7 +113,7 @@ def catalogue() -> str:
         for name in module.__all__:
             if isinstance(getattr(module, name), type):
                 link = f"[{name}](api/models.md#zukunft.models.{name})"
-                lines.append("| " + " | ".join([link, *_row(module, name)]) + " |")
+                lines.append("| " + " | ".join([link, *model_row(module, name)]) + " |")
         lines.append("")
     return "\n".join(lines)
 

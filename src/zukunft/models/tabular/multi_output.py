@@ -8,13 +8,11 @@ from dataclasses import dataclass
 import numpy as np
 import polars as pl
 
-from ...features import (
-    featurize,
-)
+from ...features import featurize
 from ...panel import Panel
-from ._base import Tabular
-from ._fitted import _Fitted
-from ._frames import _clean, _groups
+from .base import Tabular
+from .fitted import FittedTabular
+from .frames import partition_groups, validate_finite
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -69,28 +67,32 @@ class MultiOutput(Tabular):
     ...     model = zk.models.MultiOutput(Ridge(), features=zk.lags("sales", 1, 7))
     """
 
-    def _importance_steps(self, fitted: _Fitted, clamp: int) -> Sequence[int]:
+    def importance_steps(self, fitted: FittedTabular, clamp: int) -> Sequence[int]:
+        """Report feature importance for every output of the fitted regressor."""
         return range(1, fitted.h + 1)
 
-    def _targets(self, p: Panel, h: int) -> list[str]:
+    def targets(self, p: Panel, h: int) -> list[str]:
+        """Name one training target for each step of the forecast horizon."""
         return [p.target, *(f"_zk_target_{i}" for i in range(1, h))]
 
-    def _labels(self, df: pl.DataFrame, targets: list[str]) -> np.ndarray:
+    def labels(self, df: pl.DataFrame, targets: list[str]) -> np.ndarray:
+        """Extract a target matrix with one column per horizon step."""
         # Keep a two-dimensional array even for a horizon of one.
         return df.select(targets).to_numpy()
 
-    def _predict(
+    def predict_steps(
         self,
-        fitted: _Fitted,
+        fitted: FittedTabular,
         panel: Panel,
         h: int,
         quantiles: Sequence[float],
         errors: pl.DataFrame | None,
     ) -> pl.DataFrame:
+        """Predict each group's full horizon once and return the requested steps."""
         ids = [*panel.keys, panel.time]
-        names = fitted._columns(panel)
+        names = fitted.prediction_columns(panel)
         parts = []
-        index = panel._indexed()
+        index = panel.indexed()
         future = index.filter(pl.col("__step").is_between(1, h))
         bounded = panel.replace(frame=index.filter(pl.col("__step") <= h).drop("cutoff", "__step"))
         frame = (
@@ -104,9 +106,9 @@ class MultiOutput(Tabular):
             )
             .collect()
         )
-        _clean(frame, fitted.names)
+        validate_finite(frame, fitted.names)
         times = future.select(*ids, "__step").collect()
-        for group, df in _groups(frame, self.by or (), fitted.merged).items():
+        for group, df in partition_groups(frame, self.by or (), fitted.merged).items():
             if (1, group) not in fitted.models:
                 raise ValueError(f"No fitted estimator for group {group}, refit the model")
             model = fitted.models[1, group]
@@ -124,4 +126,4 @@ class MultiOutput(Tabular):
             parts.append(
                 times.join(long, on=[*panel.keys, "__step"], nulls_equal=True).drop("__step")
             )
-        return fitted._finish(panel, parts)
+        return fitted.combine_predictions(panel, parts)

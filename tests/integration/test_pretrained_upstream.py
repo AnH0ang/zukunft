@@ -30,7 +30,7 @@ def series():
         ).as_of(7)
 
 
-def _check(actual, point, quantiles):
+def check_predictions(actual, point, quantiles):
     assert actual["t"].to_list() == [8, 9]
     assert actual["pred"].is_finite().all()
     np.testing.assert_allclose(actual["pred"], np.asarray(point).reshape(-1), rtol=1e-5, atol=1e-6)
@@ -81,7 +81,9 @@ def test_timesfm(monkeypatch, series, tmp_path):
     spec = zk.models.TimesFM(tmp_path, context=8)
     target_only = series.replace(known=())
     assert spec.inputs(target_only) == ("y",)
-    _check(spec.fit(target_only, 2).predict(target_only, 2, QS), point, quantiles[..., [1, 5, 9]])
+    check_predictions(
+        spec.fit(target_only, 2).predict(target_only, 2, QS), point, quantiles[..., [1, 5, 9]]
+    )
     if spec.capabilities.known:
         assert spec.inputs(series) == ("y", "plan")
         native.compile(
@@ -98,7 +100,7 @@ def test_timesfm(monkeypatch, series, tmp_path):
             inputs=[np.arange(8, dtype=np.float32)],
             dynamic_numerical_covariates={"plan": [list(range(10, 20))]},
         )
-        _check(
+        check_predictions(
             spec.fit(series, 2).predict(series, 2, QS), point, np.asarray(quantiles)[..., [1, 5, 9]]
         )
 
@@ -136,4 +138,6 @@ def test_chronos2_renamed_checkpoint(series, tmp_path):
     expected, point = native.predict_quantiles(inputs, prediction_length=2, quantile_levels=QS)
     spec = zk.models.Chronos(tmp_path, context=8)
     assert spec.inputs(series) == ("y", "plan", "visits")
-    _check(spec.fit(series, 2).predict(series, 2, QS), point[0].numpy(), expected[0].numpy())
+    check_predictions(
+        spec.fit(series, 2).predict(series, 2, QS), point[0].numpy(), expected[0].numpy()
+    )

@@ -63,6 +63,32 @@ def test_subclass_inherits_network_behavior(base):
     assert actual.equals(expected)
 
 
+def test_custom_network_controls_its_inputs_and_training_horizon():
+    from zukunft.models.neural.module import ForecastModule
+    from zukunft.models.neural.network import Network
+
+    class CopyPlan(Network):
+        handles_covariates = True
+
+        @property
+        def horizon(self):
+            return 1 if self.training else self.h
+
+        def forward(self, x, mask=None, cov=None):
+            return cov[..., x.size(-1) : x.size(-1) + self.horizon, :]
+
+    class Custom(n.Neural):
+        def build_network(self, shape):
+            return CopyPlan(shape)
+
+    spec = Custom(context=3, scaler=None)
+    module = ForecastModule(spec, 3, 2, 1, 1, (), roles=(0, 1, 0))
+    past = torch.zeros(1, 1, 3)
+    plan = torch.arange(5.0).reshape(1, 1, 5, 1)
+    torch.testing.assert_close(module(past, plan), plan[..., 3:4, :])
+    torch.testing.assert_close(module.eval()(past, plan), plan[..., 3:, :])
+
+
 @pytest.mark.parametrize("loss", sorted(n._QUANTILE | n._DIST | n._POINT))
 def test_objective(loss):
     p = panel()
@@ -73,6 +99,7 @@ def test_objective(loss):
     if qs:
         assert "q0.1" in pred
     if loss in n._DIST:
+        assert state.predict(p, 2)["pred"].equals(pred["pred"])
         assert state.draw(p, 2, 123).equals(state.draw(p, 2, 123))
 
 
@@ -83,6 +110,19 @@ def test_validation_and_roundtrip():
     copy = pickle.loads(pickle.dumps(state))
     assert state.predict(p, 2).equals(copy.predict(p, 2))
     assert state.predict(p, 2).equals(m.fit(p, 2).predict(p, 2))
+
+
+def test_restore_obsolete_encoder_from_nested_weights():
+    p = panel()
+    state = model("XLinear", loss="quantile").fit(p, 2, [0.25, 0.75])
+    expected = state.predict(p, 2, [0.25, 0.75])
+    # Older nested forecasts leave the reader a bare module containing the learned layers.
+    state.network.net.__class__ = torch.nn.Module
+    before = torch.get_rng_state()
+    restored = object.__new__(type(state))
+    restored.__setstate__(vars(state))
+    assert torch.equal(before, torch.get_rng_state())
+    assert restored.predict(p, 2, [0.25, 0.75]).equals(expected)
 
 
 def test_time_llm(tmp_path):
@@ -251,7 +291,7 @@ def test_missing_training_dependencies(monkeypatch):
 
     # Load the actual training module from a cold import with Lightning absent.
     with monkeypatch.context() as env:
-        env.delitem(sys.modules, "zukunft.models.neural._training", raising=False)
+        env.delitem(sys.modules, "zukunft.models.neural.training", raising=False)
         env.setitem(sys.modules, "lightning.pytorch", None)
         with pytest.raises(ImportError, match=r"zukunft\[torch\]"):
             model().fit(panel(), 2)

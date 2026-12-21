@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -46,15 +46,18 @@ class SOFTS(Neural):
     multivariate: ClassVar[bool] = True
     core_size: int = 16
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a network that pools information across series into a shared core."""
         import torch
         from torch import Tensor, nn
 
+        from .network import Network
+
         c, h, d, _, _ = shape
 
-        class SOFTSNetwork(nn.Module):
+        class SOFTSNetwork(Network):
             def __init__(self, m: SOFTS):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.head = nn.Linear(c, h * d)
                 self.local = nn.Linear(c, w)
@@ -68,7 +71,9 @@ class SOFTS(Neural):
                     size = w
                 self.fuse = nn.Sequential(*layers, nn.Linear(w, h * d))
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 state = self.local(x)
                 core = self.to_core(state)
                 p = core.softmax(1)

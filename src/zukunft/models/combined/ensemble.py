@@ -7,15 +7,15 @@ from typing import Any, Self
 
 import polars as pl
 
-from ..._utils import Names, identity, names, qcols
+from ...base.frames import Names, identity, names, qcols
 from ...evaluation import combine, weights
 from ...metrics import Metric, mae
 from ...panel import Panel
-from ._base import _Named
+from .base import BaseNamedModel
 
 
 @dataclass(frozen=True, init=False)
-class Ensemble(_Named):
+class Ensemble(BaseNamedModel):
     """Combine named members on their original target scale.
 
     Parameters
@@ -82,15 +82,16 @@ class Ensemble(_Named):
         return type(self)(*options.pop("members"), **options)
 
     @property
-    def _learned(self) -> bool:
+    def learned(self) -> bool:
+        """Whether this aggregation rule requires validation scores."""
         return self.method in ("inverse_error", "best")
 
-    def _fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+    def fit_members(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+        """Estimate the member weights from backtest scores."""
         return weights(bt, self.metric, self.by, panel, self.method)
 
-    def _aggregate(
-        self, frame: pl.DataFrame, state: pl.DataFrame | None, name: str
-    ) -> pl.DataFrame:
+    def aggregate(self, frame: pl.DataFrame, state: pl.DataFrame | None, name: str) -> pl.DataFrame:
+        """Combine member forecasts using the selected rule or learned weights."""
         if state is not None:
             return combine(frame, state, name)
         ids = [k for k in identity(frame) if k != "model"]

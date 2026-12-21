@@ -1,10 +1,10 @@
 """Neural forecast specifications. PyTorch is imported only during fitting."""
 
-from ._base import _DIST as _DIST
-from ._base import _POINT as _POINT
-from ._base import _QUANTILE as _QUANTILE
-from ._base import Neural as Neural
 from .autoformer import Autoformer
+from .base import _DIST as _DIST
+from .base import _POINT as _POINT
+from .base import _QUANTILE as _QUANTILE
+from .base import Neural as Neural
 from .bitcn import BiTCN
 from .deep_ar import DeepAR
 from .deep_npts import DeepNPTS

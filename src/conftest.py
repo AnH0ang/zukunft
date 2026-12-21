@@ -17,11 +17,11 @@ def dataset_doctest_cache(
 ) -> Iterator[None]:
     """Run loader examples with local archives when no dataset cache is configured."""
     # An explicit cache opts into running on the original verified downloads.
-    if request.path.name != "datasets.py" or os.getenv("ZUKUNFT_CACHE"):
+    if request.path.parent.name != "datasets" or os.getenv("ZUKUNFT_CACHE"):
         yield
         return
 
-    from zukunft import datasets
+    from zukunft.datasets.sources import SOURCES
 
     root = tmp_path_factory.mktemp("archives")
     patches = pytest.MonkeyPatch()
@@ -33,7 +33,7 @@ def dataset_doctest_cache(
             for file, data in files.items():
                 stream.writestr(file, data)
         digest = hashlib.sha256(path.read_bytes()).hexdigest()
-        patches.setitem(datasets.SOURCES, name, (path.as_uri(), digest))
+        patches.setitem(SOURCES, name, (path.as_uri(), digest))
 
     for name, freq, h in (
         ("m1_monthly", "monthly", 18),

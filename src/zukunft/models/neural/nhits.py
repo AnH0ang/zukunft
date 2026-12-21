@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -68,12 +68,15 @@ class NHITS(Neural):
         ):
             raise ValueError("downsample must specify a positive factor per pooling width")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build interpolation blocks at the configured pooling resolutions."""
         import math
 
         import torch
         from torch import Tensor, nn
         from torch.nn import functional as F
+
+        from .network import Network
 
         c, h, d, _, _ = shape
 
@@ -97,18 +100,18 @@ class NHITS(Neural):
                 ).transpose(1, 2)
                 return theta[:, :c], forecast
 
-        class NHITSNetwork(nn.Module):
-            uses_mask = True
-
+        class NHITSNetwork(Network):
             def __init__(self, m: NHITS):
-                super().__init__()
+                super().__init__(shape)
                 factors = m.downsample or tuple(2**i for i in reversed(range(len(m.pool_sizes))))
                 self.blocks = nn.ModuleList(
                     Block(m, pool, factor)
                     for pool, factor in zip(m.pool_sizes, factors, strict=True)
                 )
 
-            def forward(self, x: Tensor, mask: Tensor | None = None) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, _ = x.shape
                 residual = x.flatten(0, 1).flip(-1)
                 available = (

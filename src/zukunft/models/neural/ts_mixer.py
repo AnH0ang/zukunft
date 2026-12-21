@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,14 +44,17 @@ class TSMixer(Neural):
     multivariate: ClassVar[bool] = True
     covariates: ClassVar[bool] = False
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build alternating dense layers over time and series."""
         from torch import Tensor, nn
+
+        from .network import Network
 
         c, h, d, s, _ = shape
 
-        class TSMixerNetwork(nn.Module):
+        class TSMixerNetwork(Network):
             def __init__(self, m: TSMixer):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.head = nn.Linear(c, h * d)
                 self.temporal = nn.ModuleList(
@@ -67,7 +70,9 @@ class TSMixer(Neural):
                     for _ in range(m.n_layers)
                 )
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 for time, chan in zip(self.temporal, self.channels, strict=True):
                     x = x + time(x)
                     x = x + chan(x.transpose(1, 2)).transpose(1, 2)

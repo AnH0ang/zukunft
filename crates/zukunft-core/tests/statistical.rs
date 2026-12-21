@@ -249,6 +249,9 @@ fn exogenous_effect_survives_updates() {
         assert_eq!(updated.state.coefficients, fitted.state.coefficients);
         assert!((updated.state.coefficients[0] - 3.).abs() < 1e-8);
         let forecast = m.predict(&updated.state, 3, &[vec![1., 2., 3.]]).unwrap();
+        for (effect, expected) in forecast.covariates.iter().zip([3., 6., 9.]) {
+            assert!((*effect - expected).abs() < 1e-8);
+        }
         for (actual, expected) in forecast.point.iter().zip([4., 7., 10.]) {
             assert!((*actual - expected).abs() < 1e-8);
         }
@@ -259,6 +262,8 @@ fn exogenous_effect_survives_updates() {
     };
     let fit = m.fit(&y, std::slice::from_ref(&x), None).unwrap();
     assert!((fit.state.coefficients[0] - 3.).abs() < 1e-8);
+    let forecast = m.predict(&fit.state, 2, &[vec![1., 2.]]).unwrap();
+    assert!((forecast.covariates[1] - 6.).abs() < 1e-8);
 }
 
 #[test]

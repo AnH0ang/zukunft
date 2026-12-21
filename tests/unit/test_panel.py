@@ -49,7 +49,7 @@ def test_roles_masks_and_composition():
     assert early.frame.collect()["price"].null_count() == 2
     assert_frame_equal(early.frame.collect(), panel.as_of(0).frame.collect())
     assert panel.frame.collect()["y"].null_count() == 1
-    assert panel.as_of("latest")._cutoffs().collect()["cutoff"].to_list() == [2, 2]
+    assert panel.as_of("latest").cutoffs().collect()["cutoff"].to_list() == [2, 2]
 
 
 def test_extension_and_profile():
@@ -60,7 +60,7 @@ def test_extension_and_profile():
     assert frame["t"].to_list() == [0, 1, 2, 3, 4, 0, 1, 2, 3]
     assert frame["price"].null_count() == 3
     assert frame["loc"].null_count() == 0
-    assert panel.extend(2)._indexed().collect()["__step"].to_list() == [
+    assert panel.extend(2).indexed().collect()["__step"].to_list() == [
         -2,
         -1,
         0,
@@ -88,7 +88,7 @@ def test_time_types(time, freq, last):
     )
     extended = panel.extend(2)
     assert extended.frame.collect()["t"][-1] == last
-    assert extended._indexed().collect()["__step"].to_list() == [0, 1, 2]
+    assert extended.indexed().collect()["__step"].to_list() == [0, 1, 2]
 
 
 def test_grid_report():
@@ -177,7 +177,7 @@ def test_daily_datetime_index_counts_days():
         target="y",
         freq="1d",
     )
-    assert p.extend("1w")._indexed().collect()["__step"].to_list() == list(range(8))
+    assert p.extend("1w").indexed().collect()["__step"].to_list() == list(range(8))
 
 
 def test_repeated_cutoff_reuses_only_an_unchanged_plan():

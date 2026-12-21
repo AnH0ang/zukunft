@@ -13,52 +13,73 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`Capabilities`](zukunft.md#zukunft.Capabilities) | Declare supported roles and what must be fixed at training time. |
 | [`Capabilities.replace`](zukunft.md#zukunft.Capabilities.replace) | Return a copy with the named settings changed. |
 | [`Fitted`](zukunft.md#zukunft.Fitted) | Trained models, parameter frames, and the original forecast specification. |
+| [`Fitted.adjust`](zukunft.md#zukunft.Fitted.adjust) | Apply the fitted adjustments or just the output constraints. |
+| [`Fitted.combine_members`](zukunft.md#zukunft.Fitted.combine_members) | Apply the fitted combination rule to the aligned member forecasts. |
 | [`Fitted.components`](zukunft.md#zukunft.Fitted.components) | Decompose predictions into trend, seasonality and regressor contributions. |
 | [`Fitted.importance`](zukunft.md#zukunft.Fitted.importance) | Collect available estimator importances by step. |
 | [`Fitted.insample`](zukunft.md#zukunft.Fitted.insample) | Collect one-step predictions with raw observations. |
 | [`Fitted.missing`](zukunft.md#zukunft.Fitted.missing) | List missing future covariates within their declared lead times. |
 | [`Fitted.predict`](zukunft.md#zukunft.Fitted.predict) | Forecast from the trained parameters, optionally updating the history. |
+| [`Fitted.predict_raw`](zukunft.md#zukunft.Fitted.predict_raw) | Predict each fitted model before applying adjustments and calibration. |
 | [`Fitted.report`](zukunft.md#zukunft.Fitted.report) | Return one status and any substitution reason per series and model. |
 | [`Fitted.residuals`](zukunft.md#zukunft.Fitted.residuals) | Subtract fitted values from observations. |
 | [`Fitted.sample`](zukunft.md#zukunft.Fitted.sample) | Simulate reproducible joint or independent forecast paths. |
 | [`Fitted.save`](zukunft.md#zukunft.Fitted.save) | Write a version-stamped spec, Parquet states and model payloads. |
 | [`Forecaster`](zukunft.md#zukunft.Forecaster) | Describe the named models and stages for an immutable forecast procedure. |
+| [`Forecaster.calibrations`](zukunft.md#zukunft.Forecaster.calibrations) | Plan inner backtests once for both explain and fit. |
+| [`Forecaster.dependencies`](zukunft.md#zukunft.Forecaster.dependencies) | Select outputs and their transitive members in training order. |
 | [`Forecaster.fit`](zukunft.md#zukunft.Forecaster.fit) | Train all models once at the panel cutoff. |
 | [`Forecaster.forecast`](zukunft.md#zukunft.Forecaster.forecast) | Fit and predict, restricting independent series before training. |
 | [`Forecaster.inputs`](zukunft.md#zukunft.Forecaster.inputs) | Resolve input names and role bindings without training. |
 | [`Forecaster.is_local`](zukunft.md#zukunft.Forecaster.is_local) | Whether every trained model is local. |
+| [`Forecaster.plan_fits`](zukunft.md#zukunft.Forecaster.plan_fits) | Validate the forecast plan and list all required model fits. |
+| [`Forecaster.reconciles`](zukunft.md#zukunft.Forecaster.reconciles) | Whether the last adjustment reconciles the hierarchy. |
 | [`Forecaster.replace`](zukunft.md#zukunft.Forecaster.replace) | Return a copy with the named settings changed. |
 | [`Forecaster.training_frame`](zukunft.md#zukunft.Forecaster.training_frame) | Inspect the transformed history for one model and step. |
+| [`Forecaster.uses_multiple_series`](zukunft.md#zukunft.Forecaster.uses_multiple_series) | Whether a prediction depends on other series in the panel. |
 | [`GlobalModel`](zukunft.md#zukunft.GlobalModel) | A model trained on batches of complete series. |
 | [`GlobalModel.fit`](zukunft.md#zukunft.GlobalModel.fit) | Learn shared parameters from batches of complete series. |
 | [`GlobalModel.predict`](zukunft.md#zukunft.GlobalModel.predict) | Return forecasts with key and timestamp columns for each series. |
 | [`Hierarchy`](zukunft.md#zukunft.Hierarchy) | Specify levels of aggregation, ending with the original panel keys. |
+| [`Hierarchy.aggregate_panel`](zukunft.md#zukunft.Hierarchy.aggregate_panel) | Build grouping sets as a lazy concatenation of reductions. |
 | [`Hierarchy.dimensions`](zukunft.md#zukunft.Hierarchy.dimensions) | All identities needed to address series at every level. |
+| [`Hierarchy.links`](zukunft.md#zukunft.Hierarchy.links) | Map each bottom series to its parent at every aggregation level. |
 | [`Hierarchy.matrix`](zukunft.md#zukunft.Hierarchy.matrix) | Return one row per nonzero entry in the summing matrix. |
 | [`Hierarchy.replace`](zukunft.md#zukunft.Hierarchy.replace) | Return a new hierarchy with the specified levels. |
 | [`LocalModel`](zukunft.md#zukunft.LocalModel) | One dictionary of Polars-compatible state per series. |
 | [`LocalModel.fit`](zukunft.md#zukunft.LocalModel.fit) | Estimate one series and return its state as named values. |
 | [`LocalModel.predict`](zukunft.md#zukunft.LocalModel.predict) | Return one prediction per future step for this series. |
 | [`Metric`](zukunft.md#zukunft.Metric) | A named aggregate expression and its optimization direction. |
+| [`Metric.bind`](zukunft.md#zukunft.Metric.bind) | Return the evaluation inputs and the expression to aggregate. |
 | [`Metric.direction`](zukunft.md#zukunft.Metric.direction) | Direction used by Optuna and model selection. |
 | [`Metric.replace`](zukunft.md#zukunft.Metric.replace) | Return a variant, using a custom metric when replacing the formula. |
 | [`Panel`](zukunft.md#zukunft.Panel) | Declare one regularly spaced target for each combination of keys. |
 | [`Panel.aggregate`](zukunft.md#zukunft.Panel.aggregate) | Add aggregate series at each hierarchy level. |
 | [`Panel.as_of`](zukunft.md#zukunft.Panel.as_of) | Mask each time-dependent role beyond its availability boundary. |
+| [`Panel.cutoffs`](zukunft.md#zukunft.Panel.cutoffs) | Resolve the last training timestamp for each series. |
+| [`Panel.dtype`](zukunft.md#zukunft.Panel.dtype) | Return the data type of the time column. |
+| [`Panel.expanding_starts`](zukunft.md#zukunft.Panel.expanding_starts) | Find common series starts that can be reused across expanding folds. |
 | [`Panel.extend`](zukunft.md#zukunft.Panel.extend) | Add missing future rows through horizon h, copying static attributes. |
 | [`Panel.featurize`](zukunft.md#zukunft.Panel.featurize) | Build the role-safe feature frame with lags clamped at step. |
+| [`Panel.fold`](zukunft.md#zukunft.Panel.fold) | Create an as-of panel with optional precomputed starts for validation. |
+| [`Panel.future`](zukunft.md#zukunft.Panel.future) | Build the key and time grid for the requested forecast horizon. |
+| [`Panel.history_grid`](zukunft.md#zukunft.Panel.history_grid) | Build a complete time grid from each series start through its cutoff. |
+| [`Panel.indexed`](zukunft.md#zukunft.Panel.indexed) | Index observations relative to the cutoff, starting the forecast at step one. |
 | [`Panel.profile`](zukunft.md#zukunft.Panel.profile) | Summarize non-null length, zero share, demand interval and squared CV. |
 | [`Panel.replace`](zukunft.md#zukunft.Panel.replace) | Return a variant, resolving any new selectors and checking the schema. |
 | [`Panel.roles`](zukunft.md#zukunft.Panel.roles) | Return the column names a model can read. |
 | [`Panel.validate`](zukunft.md#zukunft.Panel.validate) | Report grid, coverage and static attribute problems by series. |
+| [`Panel.with_cutoff`](zukunft.md#zukunft.Panel.with_cutoff) | Attach each series cutoff to its rows. |
 | [`Roles`](zukunft.md#zukunft.Roles) | Column roles after selector resolution. |
 | [`Routed`](zukunft.md#zukunft.Routed) | Partition series by the first matching predicate on their training profiles. |
 | [`Routed.fit`](zukunft.md#zukunft.Routed.fit) | Fit each procedure using only its assigned keys. |
 | [`Routed.forecast`](zukunft.md#zukunft.Routed.forecast) | Fit and predict at the requested horizon. |
+| [`Routed.plan_fits`](zukunft.md#zukunft.Routed.plan_fits) | List the model fits required by this procedure and its child forecasts. |
 | [`Routed.replace`](zukunft.md#zukunft.Routed.replace) | Return a variant of the routing rules. |
 | [`Tuned`](zukunft.md#zukunft.Tuned) | Run a fresh study entirely inside each training cutoff. |
 | [`Tuned.fit`](zukunft.md#zukunft.Tuned.fit) | Rebuild and fit the winning specification on all available history. |
 | [`Tuned.forecast`](zukunft.md#zukunft.Tuned.forecast) | Fit and predict at the requested horizon. |
+| [`Tuned.plan_fits`](zukunft.md#zukunft.Tuned.plan_fits) | List the model fits required by this procedure and its child forecasts. |
 | [`Tuned.replace`](zukunft.md#zukunft.Tuned.replace) | Return a copy with the named settings changed. |
 | [`across`](zukunft.md#zukunft.across) | Reduce over series observed at a common time. |
 | [`backtest`](zukunft.md#zukunft.backtest) | Forecast each cutoff and attach raw actuals and the fold number. |
@@ -114,6 +135,7 @@ For a task-based route, start with the [feature guide](../index.md).
 | Name | Purpose |
 | --- | --- |
 | [`Metric`](metrics.md#zukunft.metrics.Metric) | A named aggregate expression and its optimization direction. |
+| [`Metric.bind`](metrics.md#zukunft.metrics.Metric.bind) | Return the evaluation inputs and the expression to aggregate. |
 | [`Metric.direction`](metrics.md#zukunft.metrics.Metric.direction) | Direction used by Optuna and model selection. |
 | [`Metric.replace`](metrics.md#zukunft.metrics.Metric.replace) | Return a variant, using a custom metric when replacing the formula. |
 | [`bias`](metrics.md#zukunft.metrics.bias) | Mean signed overprediction. |
@@ -139,88 +161,167 @@ For a task-based route, start with the [feature guide](../index.md).
 | --- | --- |
 | [`ADIDA`](models.md#zukunft.models.ADIDA) | Aggregate intermittent demand into buckets before smoothing. |
 | [`ARCH`](models.md#zukunft.models.ARCH) | Model conditional variance with lagged squared innovations. |
+| [`ARCH.settings`](models.md#zukunft.models.ARCH.settings) | Encode the ARCH and GARCH lag orders for the volatility kernel. |
 | [`ARIMA`](models.md#zukunft.models.ARIMA) | Fit an ARIMA(p, d, q) model with optional seasonal terms and regressors. |
 | [`AutoARIMA`](models.md#zukunft.models.AutoARIMA) | Select seasonal ARIMA orders through a stepwise search. |
 | [`AutoCES`](models.md#zukunft.models.AutoCES) | Select a complex exponential smoother for the observed series. |
 | [`AutoETS`](models.md#zukunft.models.AutoETS) | Select an exponential smoothing state-space model by AICc. |
 | [`AutoMFLES`](models.md#zukunft.models.AutoMFLES) | Choose the boosting configuration on a temporal validation window. |
+| [`AutoMFLES.settings`](models.md#zukunft.models.AutoMFLES.settings) | Use the holdout length as the kernel’s validation horizon. |
 | [`AutoRegressive`](models.md#zukunft.models.AutoRegressive) | Fit an autoregression using all lags up to an order or explicit lag indices. |
+| [`AutoRegressive.durations`](models.md#zukunft.models.AutoRegressive.durations) | Resolve target lag durations at the panel frequency. |
+| [`AutoRegressive.settings`](models.md#zukunft.models.AutoRegressive.settings) | Encode the requested autoregressive lags for the kernel. |
 | [`AutoTBATS`](models.md#zukunft.models.AutoTBATS) | Search the Box-Cox, trend and damping options of TBATS. |
 | [`AutoTheta`](models.md#zukunft.models.AutoTheta) | Select the theta variant with the smallest one-step error. |
 | [`Autoformer`](models.md#zukunft.models.Autoformer) | Seasonal decomposition with lag autocorrelation mixing. |
+| [`Autoformer.build_network`](models.md#zukunft.models.Autoformer.build_network) | Build an encoder that combines residuals at high-autocorrelation lags. |
 | [`Bag`](models.md#zukunft.models.Bag) | Refit a stochastic model with several independent seeds. |
+| [`Bag.fit_members`](models.md#zukunft.models.Bag.fit_members) | Train independently seeded replicas on the same panel. |
 | [`Bag.inputs`](models.md#zukunft.models.Bag.inputs) | Resolve the columns used by each replica. |
+| [`Bag.reduce_values`](models.md#zukunft.models.Bag.reduce_values) | Average the replica predictions. |
 | [`BiTCN`](models.md#zukunft.models.BiTCN) | Forward and backward temporal convolution stacks. |
+| [`BiTCN.build_network`](models.md#zukunft.models.BiTCN.build_network) | Build two causal convolution stacks for opposite time directions. |
 | [`Chronos`](models.md#zukunft.models.Chronos) | Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint. |
 | [`Chronos.capabilities`](models.md#zukunft.models.Chronos.capabilities) | Resolve covariate support from the checkpoint pipeline or hub ID. |
+| [`Chronos.load_model`](models.md#zukunft.models.Chronos.load_model) | Initialize Chronos for the configured checkpoint. |
+| [`Chronos.predict_batch`](models.md#zukunft.models.Chronos.predict_batch) | Convert the panel batch to Chronos inputs and return aligned forecasts. |
 | [`Constant`](models.md#zukunft.models.Constant) | Return one fixed value, including null, for every step. |
+| [`Constant.sample_paths`](models.md#zukunft.models.Constant.sample_paths) | Repeat the constant forecast for each requested sample. |
 | [`Croston`](models.md#zukunft.models.Croston) | Smooth nonzero demand sizes and inter-arrival times separately. |
+| [`Croston.can_defer_fitted`](models.md#zukunft.models.Croston.can_defer_fitted) | Allow the optimized variant to compute fitted demand on request. |
 | [`DeepAR`](models.md#zukunft.models.DeepAR) | Autoregressive recurrent decoder with a probabilistic head. |
+| [`DeepAR.build_network`](models.md#zukunft.models.DeepAR.build_network) | Build the LSTM that predicts one conditional distribution at a time. |
 | [`DeepNPTS`](models.md#zukunft.models.DeepNPTS) | Nonparametric neural distribution on past observations. |
+| [`DeepNPTS.build_network`](models.md#zukunft.models.DeepNPTS.build_network) | Build a network that learns a weighted average of past values for each step. |
 | [`DilatedRNN`](models.md#zukunft.models.DilatedRNN) | Stacked recurrent layers with exponentially spaced transitions. |
+| [`DilatedRNN.build_network`](models.md#zukunft.models.DilatedRNN.build_network) | Build a GRU stack with increasing gaps between observations. |
 | [`Direct`](models.md#zukunft.models.Direct) | Fit one independent regressor per horizon step or block. |
+| [`Direct.check_quantile`](models.md#zukunft.models.Direct.check_quantile) | Check that the estimator can optimize the requested quantile. |
+| [`Direct.clamp`](models.md#zukunft.models.Direct.clamp) | Return the last step of the block that contains the requested step. |
+| [`Direct.plan`](models.md#zukunft.models.Direct.plan) | Group horizon steps by the last step in each estimator's block. |
+| [`Direct.predict_steps`](models.md#zukunft.models.Direct.predict_steps) | Predict each block, reusing cached features for the original horizon. |
+| [`Direct.training_frames`](models.md#zukunft.models.Direct.training_frames) | Build each block's training rows and cache reusable future features. |
 | [`Ensemble`](models.md#zukunft.models.Ensemble) | Combine named members on their original target scale. |
+| [`Ensemble.aggregate`](models.md#zukunft.models.Ensemble.aggregate) | Combine member forecasts using the selected rule or learned weights. |
+| [`Ensemble.fit_members`](models.md#zukunft.models.Ensemble.fit_members) | Estimate the member weights from backtest scores. |
+| [`Ensemble.learned`](models.md#zukunft.models.Ensemble.learned) | Whether this aggregation rule requires validation scores. |
 | [`Ensemble.replace`](models.md#zukunft.models.Ensemble.replace) | Return a variant of the combination. |
 | [`FEDformer`](models.md#zukunft.models.FEDformer) | Fourier mode mixing with trend decomposition. |
+| [`FEDformer.build_network`](models.md#zukunft.models.FEDformer.build_network) | Build a Fourier filter for the requested number of frequency modes. |
 | [`GARCH`](models.md#zukunft.models.GARCH) | Model conditional variance with lagged squared innovations and variances. |
 | [`GRU`](models.md#zukunft.models.GRU) | Gated recurrent encoder. |
+| [`GRU.build_network`](models.md#zukunft.models.GRU.build_network) | Build a GRU encoder and project its final state over the horizon. |
 | [`HINT`](models.md#zukunft.models.HINT) | Mixture forecasting with optional linear hierarchical reconciliation. |
+| [`HINT.build_network`](models.md#zukunft.models.HINT.build_network) | Build the nested network, defaulting to a multilayer perceptron. |
 | [`HistoricAverage`](models.md#zukunft.models.HistoricAverage) | Forecast the sample mean of each training series. |
 | [`Holt`](models.md#zukunft.models.Holt) | Estimate a local level and linear trend with optional damping. |
 | [`HoltWinters`](models.md#zukunft.models.HoltWinters) | Estimate a local level, linear trend and seasonal component. |
 | [`Hurdle`](models.md#zukunft.models.Hurdle) | Multiply the probability of nonzero demand by conditional positive demand. |
+| [`Hurdle.fit_members`](models.md#zukunft.models.Hurdle.fit_members) | Train separate estimators for occurrence and positive magnitude. |
 | [`Hurdle.inputs`](models.md#zukunft.models.Hurdle.inputs) | Resolve the shared inputs of the probability and size models. |
+| [`Hurdle.reduce_values`](models.md#zukunft.models.Hurdle.reduce_values) | Multiply the occurrence probability by the conditional magnitude. |
 | [`IMAPA`](models.md#zukunft.models.IMAPA) | Average intermittent demand forecasts over multiple aggregation levels. |
 | [`Informer`](models.md#zukunft.models.Informer) | Sparse query attention with temporal distillation. |
+| [`Informer.build_network`](models.md#zukunft.models.Informer.build_network) | Build a transformer that selects time steps by their attention scores. |
 | [`KAN`](models.md#zukunft.models.KAN) | Learned univariate spline maps on network edges. |
+| [`KAN.build_network`](models.md#zukunft.models.KAN.build_network) | Build a spline projection with a nonlinear baseline. |
 | [`LSTM`](models.md#zukunft.models.LSTM) | Long short-term memory encoder. |
+| [`LSTM.build_network`](models.md#zukunft.models.LSTM.build_network) | Build an LSTM encoder with a direct readout for all forecast steps. |
 | [`MFLES`](models.md#zukunft.models.MFLES) | Boost trend, seasonality and residual smoothers in multiple rounds. |
 | [`MLP`](models.md#zukunft.models.MLP) | Feed-forward model over flattened windows. |
+| [`MLP.build_network`](models.md#zukunft.models.MLP.build_network) | Build a dense network over the target history and available covariates. |
 | [`MLPMultivariate`](models.md#zukunft.models.MLPMultivariate) | Dense forecasts of all series in one output layer. |
+| [`MLPMultivariate.build_network`](models.md#zukunft.models.MLPMultivariate.build_network) | Build one dense network over the joint history of all series. |
 | [`MSTL`](models.md#zukunft.models.MSTL) | Decompose multiple seasonal cycles by LOESS and forecast the adjusted series. |
 | [`MultiOutput`](models.md#zukunft.models.MultiOutput) | Fit a single regressor with a matrix of targets. |
+| [`MultiOutput.importance_steps`](models.md#zukunft.models.MultiOutput.importance_steps) | Report feature importance for every output of the fitted regressor. |
+| [`MultiOutput.labels`](models.md#zukunft.models.MultiOutput.labels) | Extract a target matrix with one column per horizon step. |
+| [`MultiOutput.predict_steps`](models.md#zukunft.models.MultiOutput.predict_steps) | Predict each group's full horizon once and return the requested steps. |
+| [`MultiOutput.targets`](models.md#zukunft.models.MultiOutput.targets) | Name one training target for each step of the forecast horizon. |
 | [`NBEATS`](models.md#zukunft.models.NBEATS) | Residual stacks with learned backcast and forecast bases. |
+| [`NBEATS.build_network`](models.md#zukunft.models.NBEATS.build_network) | Build residual blocks that cycle through identity, trend and seasonal bases. |
 | [`NBEATSx`](models.md#zukunft.models.NBEATSx) | Residual basis expansion with exogenous inputs. |
+| [`NBEATSx.build_network`](models.md#zukunft.models.NBEATSx.build_network) | Build a residual basis expansion for histories with projected covariates. |
 | [`NHITS`](models.md#zukunft.models.NHITS) | Hierarchical interpolation with multiresolution residual stacks. |
+| [`NHITS.build_network`](models.md#zukunft.models.NHITS.build_network) | Build interpolation blocks at the configured pooling resolutions. |
 | [`NLinear`](models.md#zukunft.models.NLinear) | Linear mapping of last-value centered windows. |
+| [`NLinear.build_network`](models.md#zukunft.models.NLinear.build_network) | Build a linear forecast of deviations from the last observation. |
 | [`Naive`](models.md#zukunft.models.Naive) | Repeat the most recent target observation. |
 | [`PatchTST`](models.md#zukunft.models.PatchTST) | Channel-independent attention on temporal patches. |
+| [`PatchTST.build_network`](models.md#zukunft.models.PatchTST.build_network) | Build a transformer over overlapping patches of each series. |
 | [`RMoK`](models.md#zukunft.models.RMoK) | Routing between nonlinear basis experts for each series. |
+| [`RMoK.build_network`](models.md#zukunft.models.RMoK.build_network) | Build a mixture of spline, Gaussian and sinusoidal projections. |
 | [`RNN`](models.md#zukunft.models.RNN) | Elman recurrent encoder. |
+| [`RNN.build_network`](models.md#zukunft.models.RNN.build_network) | Build a recurrent encoder with a linear readout of its final state. |
 | [`RandomWalkWithDrift`](models.md#zukunft.models.RandomWalkWithDrift) | Extrapolate the last observation with the mean historical increment. |
 | [`Recursive`](models.md#zukunft.models.Recursive) | Feed each prediction back into the feature plan for the next step. |
+| [`Recursive.checked_history`](models.md#zukunft.models.Recursive.checked_history) | Verify that truncating history preserves the final feature row per series. |
+| [`Recursive.predict_numeric`](models.md#zukunft.models.Recursive.predict_numeric) | Forecast from numeric inputs by updating the target lags at each step. |
+| [`Recursive.predict_steps`](models.md#zukunft.models.Recursive.predict_steps) | Feed each prediction and any supplied error into the next step's features. |
+| [`Recursive.sample_paths`](models.md#zukunft.models.Recursive.sample_paths) | Simulate forecast paths by feeding sampled innovations back into the model. |
+| [`Recursive.training_frames`](models.md#zukunft.models.Recursive.training_frames) | Build one-step training rows and validate any lookback limit. |
+| [`Recursive.validate_roles`](models.md#zukunft.models.Recursive.validate_roles) | Check group keys and require a hold policy for lagged observations. |
 | [`Residual`](models.md#zukunft.models.Residual) | Model the one-step errors left by the base model. |
+| [`Residual.fit_members`](models.md#zukunft.models.Residual.fit_members) | Fit the base model and then train the correction on its residuals. |
 | [`Residual.inputs`](models.md#zukunft.models.Residual.inputs) | Resolve inputs of both the base model and its correction. |
+| [`Residual.panels`](models.md#zukunft.models.Residual.panels) | Supply the original panel and its residuals to the respective models. |
+| [`Residual.reduce_values`](models.md#zukunft.models.Residual.reduce_values) | Add the predicted correction to the base forecast. |
+| [`Residual.residual_panel`](models.md#zukunft.models.Residual.residual_panel) | Replace the target with the base model’s one-step residuals. |
 | [`SOFTS`](models.md#zukunft.models.SOFTS) | Stochastic pooling and redistribution of a shared core. |
+| [`SOFTS.build_network`](models.md#zukunft.models.SOFTS.build_network) | Build a network that pools information across series into a shared core. |
 | [`SOFTSSharp`](models.md#zukunft.models.SOFTSSharp) | Core fusion with a sharpened stochastic pooling distribution. |
+| [`SOFTSSharp.build_network`](models.md#zukunft.models.SOFTSSharp.build_network) | Build a shared core that doubles the logits before pooling across series. |
 | [`SeasonalExponentialSmoothing`](models.md#zukunft.models.SeasonalExponentialSmoothing) | Fit a separate exponential smoother for each seasonal position. |
 | [`SeasonalNaive`](models.md#zukunft.models.SeasonalNaive) | Repeat the most recent season. |
 | [`SeasonalWindowAverage`](models.md#zukunft.models.SeasonalWindowAverage) | Average the last window complete seasons by seasonal position. |
 | [`SimpleExponentialSmoothing`](models.md#zukunft.models.SimpleExponentialSmoothing) | Exponential smoothing with fixed or least-squares estimated alpha. |
 | [`Stack`](models.md#zukunft.models.Stack) | Fit a meta-regressor on out-of-fold predictions. |
+| [`Stack.aggregate`](models.md#zukunft.models.Stack.aggregate) | Apply the fitted estimator to each forecast column. |
+| [`Stack.fit_members`](models.md#zukunft.models.Stack.fit_members) | Train the stacking estimator on held-out predictions. |
+| [`Stack.matrix`](models.md#zukunft.models.Stack.matrix) | Align member forecasts as columns of the stacking estimator’s input. |
 | [`Stack.replace`](models.md#zukunft.models.Stack.replace) | Return a variant of the stack. |
 | [`StemGNN`](models.md#zukunft.models.StemGNN) | Graph spectral and temporal Fourier filtering. |
+| [`StemGNN.build_network`](models.md#zukunft.models.StemGNN.build_network) | Build a spectral filter over a learned graph of the series. |
 | [`TBATS`](models.md#zukunft.models.TBATS) | Fit trigonometric seasonality with an exponential smoothing state space. |
 | [`TCN`](models.md#zukunft.models.TCN) | Dilated causal convolutions with residual connections. |
+| [`TCN.build_network`](models.md#zukunft.models.TCN.build_network) | Build a stack of causal convolutions with increasing dilation. |
 | [`TFT`](models.md#zukunft.models.TFT) | Gated temporal fusion with recurrent and attention layers. |
+| [`TFT.build_network`](models.md#zukunft.models.TFT.build_network) | Build a fusion transformer for static, known and observed inputs. |
 | [`TSB`](models.md#zukunft.models.TSB) | Smooth demand size and the probability of occurrence. |
+| [`TSB.settings`](models.md#zukunft.models.TSB.settings) | Map the demand and occurrence smoothing parameters to the kernel inputs. |
 | [`TSMixer`](models.md#zukunft.models.TSMixer) | Alternating temporal and cross-series mixing. |
+| [`TSMixer.build_network`](models.md#zukunft.models.TSMixer.build_network) | Build alternating dense layers over time and series. |
 | [`TSMixerx`](models.md#zukunft.models.TSMixerx) | Time and series mixing with exogenous inputs. |
+| [`TSMixerx.build_network`](models.md#zukunft.models.TSMixerx.build_network) | Build a time and series mixer for histories with projected covariates. |
 | [`Theta`](models.md#zukunft.models.Theta) | Combine the trend and smoothed theta lines. |
 | [`TiDE`](models.md#zukunft.models.TiDE) | Residual dense encoder with a temporal decoder. |
+| [`TiDE.build_network`](models.md#zukunft.models.TiDE.build_network) | Build a residual encoder with a temporal decoder shared across steps. |
 | [`TimeGPT`](models.md#zukunft.models.TimeGPT) | Send declared model inputs to the Nixtla service when predicting. |
+| [`TimeGPT.load_model`](models.md#zukunft.models.TimeGPT.load_model) | Initialize TimeGPT for the configured checkpoint. |
+| [`TimeGPT.predict_batch`](models.md#zukunft.models.TimeGPT.predict_batch) | Convert the panel batch to TimeGPT inputs and return aligned forecasts. |
 | [`TimeLLM`](models.md#zukunft.models.TimeLLM) | Reprogram temporal patches into a frozen language model. |
+| [`TimeLLM.build_network`](models.md#zukunft.models.TimeLLM.build_network) | Load the frozen checkpoint and build trainable alignment and forecast layers. |
 | [`TimeMixer`](models.md#zukunft.models.TimeMixer) | Mix trend and seasonal signals at multiple temporal resolutions. |
+| [`TimeMixer.build_network`](models.md#zukunft.models.TimeMixer.build_network) | Build trend and residual projections at several time scales. |
 | [`TimeXer`](models.md#zukunft.models.TimeXer) | Attention between temporal patches and exogenous series tokens. |
+| [`TimeXer.build_network`](models.md#zukunft.models.TimeXer.build_network) | Build cross-attention between local time patches and series tokens. |
 | [`TimesFM`](models.md#zukunft.models.TimesFM) | Load a TimesFM 2.5 PyTorch checkpoint. |
 | [`TimesFM.capabilities`](models.md#zukunft.models.TimesFM.capabilities) | Enable XReg when both optional regression dependencies are available. |
+| [`TimesFM.load_model`](models.md#zukunft.models.TimesFM.load_model) | Initialize TimesFM for the configured checkpoint. |
+| [`TimesFM.predict_batch`](models.md#zukunft.models.TimesFM.predict_batch) | Convert the panel batch to TimesFM inputs and return aligned forecasts. |
 | [`TimesNet`](models.md#zukunft.models.TimesNet) | Two-dimensional convolutions over dominant temporal periods. |
+| [`TimesNet.build_network`](models.md#zukunft.models.TimesNet.build_network) | Build a convolutional network that folds the history into period grids. |
 | [`VanillaTransformer`](models.md#zukunft.models.VanillaTransformer) | Self-attention over time with positional embeddings. |
+| [`VanillaTransformer.build_network`](models.md#zukunft.models.VanillaTransformer.build_network) | Build a transformer that averages encoded time steps. |
 | [`WindowAverage`](models.md#zukunft.models.WindowAverage) | Average the last window observations. |
+| [`WindowAverage.durations`](models.md#zukunft.models.WindowAverage.durations) | Resolve the averaging window and season to panel steps. |
 | [`XLinear`](models.md#zukunft.models.XLinear) | Cross-series linear regression on smooth and residual components. |
+| [`XLinear.build_network`](models.md#zukunft.models.XLinear.build_network) | Build joint linear projections of the trend and residual across series. |
 | [`iTransformer`](models.md#zukunft.models.iTransformer) | Cross-channel attention with one token for each series. |
+| [`iTransformer.build_network`](models.md#zukunft.models.iTransformer.build_network) | Build a transformer with one token per series. |
 | [`kernel`](models.md#zukunft.models.kernel) | Register grouped fit and list-valued prediction expressions. |
 | [`xLSTM`](models.md#zukunft.models.xLSTM) | Stabilized exponential-gate recurrent memory. |
+| [`xLSTM.build_network`](models.md#zukunft.models.xLSTM.build_network) | Build an LSTM with exponential gates and a running normalizer. |
 
 ### Shared model methods
 
@@ -228,11 +329,11 @@ The links below show each shared method on one model in the family. Each class a
 
 | Model family | Shared methods |
 | --- | --- |
-| Combined | [`replace`](models.md#zukunft.models.Bag.replace) |
+| Combined | [`panels`](models.md#zukunft.models.Bag.panels), [`predict_members`](models.md#zukunft.models.Bag.predict_members), [`replace`](models.md#zukunft.models.Bag.replace), [`calibration`](models.md#zukunft.models.Ensemble.calibration), [`learned`](models.md#zukunft.models.Stack.learned) |
 | Neural | [`capabilities`](models.md#zukunft.models.Autoformer.capabilities), [`fit`](models.md#zukunft.models.Autoformer.fit), [`inputs`](models.md#zukunft.models.Autoformer.inputs), [`replace`](models.md#zukunft.models.Autoformer.replace) |
-| Pretrained | [`fit`](models.md#zukunft.models.Chronos.fit), [`inputs`](models.md#zukunft.models.Chronos.inputs), [`replace`](models.md#zukunft.models.Chronos.replace), [`capabilities`](models.md#zukunft.models.TimeGPT.capabilities) |
-| Statistical | [`bind`](models.md#zukunft.models.ADIDA.bind), [`fit_frame`](models.md#zukunft.models.ADIDA.fit_frame), [`inputs`](models.md#zukunft.models.ADIDA.inputs), [`insample_frame`](models.md#zukunft.models.ADIDA.insample_frame), [`predict_frame`](models.md#zukunft.models.ADIDA.predict_frame), [`replace`](models.md#zukunft.models.ADIDA.replace), [`update_frame`](models.md#zukunft.models.ADIDA.update_frame) |
-| Tabular | [`capabilities`](models.md#zukunft.models.Direct.capabilities), [`fit`](models.md#zukunft.models.Direct.fit), [`inputs`](models.md#zukunft.models.Direct.inputs), [`replace`](models.md#zukunft.models.Direct.replace), [`training_frame`](models.md#zukunft.models.Direct.training_frame) |
+| Pretrained | [`fit`](models.md#zukunft.models.Chronos.fit), [`inference_mode`](models.md#zukunft.models.Chronos.inference_mode), [`inputs`](models.md#zukunft.models.Chronos.inputs), [`load_checkpoint`](models.md#zukunft.models.Chronos.load_checkpoint), [`replace`](models.md#zukunft.models.Chronos.replace), [`revision_options`](models.md#zukunft.models.Chronos.revision_options), [`capabilities`](models.md#zukunft.models.TimeGPT.capabilities) |
+| Statistical | [`batchable`](models.md#zukunft.models.ADIDA.batchable), [`bind`](models.md#zukunft.models.ADIDA.bind), [`can_defer_fitted`](models.md#zukunft.models.ADIDA.can_defer_fitted), [`durations`](models.md#zukunft.models.ADIDA.durations), [`fit_batches`](models.md#zukunft.models.ADIDA.fit_batches), [`fit_frame`](models.md#zukunft.models.ADIDA.fit_frame), [`fit_state`](models.md#zukunft.models.ADIDA.fit_state), [`inputs`](models.md#zukunft.models.ADIDA.inputs), [`insample_frame`](models.md#zukunft.models.ADIDA.insample_frame), [`predict_frame`](models.md#zukunft.models.ADIDA.predict_frame), [`predict_grid`](models.md#zukunft.models.ADIDA.predict_grid), [`propagate`](models.md#zukunft.models.ADIDA.propagate), [`replace`](models.md#zukunft.models.ADIDA.replace), [`sample_paths`](models.md#zukunft.models.ADIDA.sample_paths), [`settings`](models.md#zukunft.models.ADIDA.settings), [`update_frame`](models.md#zukunft.models.ADIDA.update_frame) |
+| Tabular | [`capabilities`](models.md#zukunft.models.Direct.capabilities), [`feature_inputs`](models.md#zukunft.models.Direct.feature_inputs), [`fit`](models.md#zukunft.models.Direct.fit), [`importance_steps`](models.md#zukunft.models.Direct.importance_steps), [`inputs`](models.md#zukunft.models.Direct.inputs), [`labels`](models.md#zukunft.models.Direct.labels), [`replace`](models.md#zukunft.models.Direct.replace), [`sample_paths`](models.md#zukunft.models.Direct.sample_paths), [`targets`](models.md#zukunft.models.Direct.targets), [`training_frame`](models.md#zukunft.models.Direct.training_frame), [`training_rows`](models.md#zukunft.models.Direct.training_rows), [`validate_roles`](models.md#zukunft.models.Direct.validate_roles), [`with_seed`](models.md#zukunft.models.Direct.with_seed), [`check_quantile`](models.md#zukunft.models.MultiOutput.check_quantile), [`clamp`](models.md#zukunft.models.MultiOutput.clamp), [`plan`](models.md#zukunft.models.MultiOutput.plan), [`training_frames`](models.md#zukunft.models.MultiOutput.training_frames) |
 
 ## zk.outliers
 

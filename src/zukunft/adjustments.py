@@ -8,8 +8,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 import polars as pl
 
-from ._utils import F, Names, Spec, collect, names, qcols
-from .evaluation import _with_static
+from .base import Spec
+from .base.frames import F, Names, collect, names, qcols
+from .evaluation import with_static
 from .panel import Panel
 
 if TYPE_CHECKING:
@@ -23,9 +24,9 @@ class Adjustment(Spec, ABC):
 
     kind: ClassVar[str]
     _constraint: ClassVar[bool] = True
-    _reconciles: ClassVar[bool] = False
+    reconciles: ClassVar[bool] = False
 
-    def _adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
+    def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
         return self.apply(frame)
 
     def apply(self, pred: F, state: pl.DataFrame | None = None) -> F:
@@ -49,16 +50,16 @@ class Adjustment(Spec, ABC):
         0.0
         """
         cols = pl.col("pred", *qcols(pred))
-        return collect(pred, self._apply(pred.lazy(), cols, state))
+        return collect(pred, self.apply_frame(pred.lazy(), cols, state))
 
     @abstractmethod
-    def _apply(
+    def apply_frame(
         self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None
     ) -> pl.LazyFrame: ...
 
 
 @dataclass(frozen=True)
-class _Clip(Adjustment):
+class Clip(Adjustment):
     kind = "clip"
     lower: float | None = None
     upper: float | None = None
@@ -67,44 +68,50 @@ class _Clip(Adjustment):
         if self.lower is not None and self.upper is not None and self.upper < self.lower:
             raise ValueError("clip upper must be at least lower")
 
-    def _apply(self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None) -> pl.LazyFrame:
+    def apply_frame(
+        self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None
+    ) -> pl.LazyFrame:
         return lf.with_columns(cols.clip(self.lower, self.upper))
 
 
 @dataclass(frozen=True)
-class _Round(Adjustment):
+class Round(Adjustment):
     kind = "round"
     decimals: int = 0
 
-    def _apply(self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None) -> pl.LazyFrame:
+    def apply_frame(
+        self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None
+    ) -> pl.LazyFrame:
         return lf.with_columns(cols.round(self.decimals))
 
 
 @dataclass(frozen=True)
-class _Multiplier(Adjustment):
+class Multiplier(Adjustment):
     kind = "multiplier"
     _constraint = False
     by: tuple[str, ...] = ()
     cv: Any = 3
 
-    def _calibration(self, fc: Forecaster) -> Forecaster:
-        from .uncertainty import _point
+    def calibration(self, fc: Forecaster) -> Forecaster:
+        from .uncertainty import point_only
 
-        return fc.replace(adjustments=(), uncertainty=_point())
+        return fc.replace(adjustments=(), uncertainty=point_only())
 
-    def _fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
-        bt = _with_static(bt, panel, self.by)
+    def fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+        bt = with_static(bt, panel, self.by)
         return bt.group_by("model", *self.by).agg(
             (pl.col("actual").sum() / pl.col("pred").sum().replace(0, None))
             .fill_null(1)
             .alias("_factor")
         )
 
-    def _adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
-        grouped = _with_static(frame, panel, self.by)
+    def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
+        grouped = with_static(frame, panel, self.by)
         return self.apply(grouped, fitted.state.get(self.kind)).select(frame.columns)
 
-    def _apply(self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None) -> pl.LazyFrame:
+    def apply_frame(
+        self, lf: pl.LazyFrame, cols: pl.Expr, state: pl.DataFrame | None
+    ) -> pl.LazyFrame:
         if state is None:
             raise ValueError("multiplier requires fitted state")
         return (
@@ -120,7 +127,7 @@ class _Multiplier(Adjustment):
         )
 
 
-def clip(lower: float | None = None, upper: float | None = None) -> _Clip:
+def clip(lower: float | None = None, upper: float | None = None) -> Clip:
     """Bound points, quantiles and paths.
 
     Parameters
@@ -141,10 +148,10 @@ def clip(lower: float | None = None, upper: float | None = None) -> _Clip:
     >>> clip(0, 10).apply(data)["pred"].to_list()
     [0.0, 2.0, 10.0]
     """
-    return _Clip(lower, upper)
+    return Clip(lower, upper)
 
 
-def round(decimals: int = 0) -> _Round:
+def round(decimals: int = 0) -> Round:
     """Round forecasts to the given number of decimal places.
 
     Parameters
@@ -162,10 +169,10 @@ def round(decimals: int = 0) -> _Round:
     >>> round(1).apply(pl.DataFrame({"pred": [1.23]})).item()
     1.2
     """
-    return _Round(decimals)
+    return Round(decimals)
 
 
-def multiplier(by: Names = None, cv: Any = 3) -> _Multiplier:
+def multiplier(by: Names = None, cv: Any = 3) -> Multiplier:
     """Learn a group-wise ratio of observed to forecast totals.
 
     Parameters
@@ -185,7 +192,7 @@ def multiplier(by: Names = None, cv: Any = 3) -> _Multiplier:
     >>> multiplier(by="store", cv=4).by
     ('store',)
     """
-    return _Multiplier(by=tuple(names(by)), cv=cv)
+    return Multiplier(by=tuple(names(by)), cv=cv)
 
 
 def reconcile(

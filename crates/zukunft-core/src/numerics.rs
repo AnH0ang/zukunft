@@ -99,6 +99,13 @@ pub fn period(y: &[f64]) -> usize {
     best.1
 }
 
+/// Undo one difference at the given lag, in place.
+pub(crate) fn integrate(path: &mut [f64], lag: usize) {
+    for i in lag..path.len() {
+        path[i] += path[i - lag];
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

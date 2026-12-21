@@ -134,14 +134,14 @@ def test_recursive_lag_updates_match_rebuilding_the_whole_history():
 
 
 def test_recursive_scopes_and_noncontiguous_steps_use_complete_grid():
-    from zukunft.features import _RecursiveFeatures
+    from zukunft.features import RecursiveFeatures
 
     p = panel()
     source = p.extend(3)
     model = Recursive(Previous(), features=[zk.across(zk.lag("y", 1).mean().alias("mean"))])
     assert model.fit(p, 3).predict(source, 3)["pred"].to_list() == [10, 11, 12] * 2
-    broken = source._indexed().filter(pl.col("__step") != 2).collect()
-    assert _RecursiveFeatures.prepare(p, broken, [zk.lag("y", 1)], 3) is None
+    broken = source.indexed().filter(pl.col("__step") != 2).collect()
+    assert RecursiveFeatures.prepare(p, broken, [zk.lag("y", 1)], 3) is None
 
 
 def test_values_weights_and_types():
@@ -155,7 +155,7 @@ def test_values_weights_and_types():
         assert fitted_estimator.point.X.dtype == np.float32
 
 
-def _estimator(backend):
+def make_estimator(backend):
     package = pytest.importorskip(backend)
     if backend == "lightgbm":
         return package.LGBMRegressor(n_estimators=5, n_jobs=1, min_child_samples=2, verbosity=-1)
@@ -168,7 +168,7 @@ def _estimator(backend):
 
 @pytest.mark.parametrize("backend", ["lightgbm", "catboost", "xgboost", "sklearn.ensemble"])
 def test_adapter(backend):
-    est = _estimator(backend)
+    est = make_estimator(backend)
     p = panel()
     p = p.replace(frame=p.frame.with_columns(pl.col("s").alias("category")), static=["category"])
     m = Direct(est, features=[zk.lag("y", 1)], block="all", early_stopping=zk.splits.holdout(h=2))
@@ -203,12 +203,12 @@ def test_one_hot_and_unknown_categories():
 
 
 def test_lightgbm_native_prediction_matches_sklearn_and_preserves_overrides():
-    from zukunft.models.tabular._estimators import predict_estimator
+    from zukunft.models.tabular.estimators import adapter
 
     lgb = pytest.importorskip("lightgbm")
     p = panel()
     model = Recursive(
-        _estimator("lightgbm"),
+        make_estimator("lightgbm"),
         features=zk.lags("y", 1, 2),
         early_stopping=zk.splits.holdout(h=2),
         refit_full=False,
@@ -216,13 +216,13 @@ def test_lightgbm_native_prediction_matches_sklearn_and_preserves_overrides():
     trained = model.fit(p, 3).models[1, ()]
     X, _ = trained.encoder.encode(model.training_frame(p).collect())
     assert X.flags.c_contiguous
-    direct = Direct(_estimator("lightgbm"), features=zk.lags("y", 1, 2))
+    direct = Direct(make_estimator("lightgbm"), features=zk.lags("y", 1, 2))
     learned = direct.fit(p, 1).models[1, ()]
     matrix, _ = learned.encoder.encode(direct.training_frame(p).collect())
     assert matrix.flags.f_contiguous
     np.testing.assert_array_equal(matrix, X)
     expected = trained.point.predict(X)
-    np.testing.assert_array_equal(predict_estimator(trained.point, X), expected)
+    np.testing.assert_array_equal(adapter(trained.point).predict(X), expected)
 
     class Offset(lgb.LGBMRegressor):
         def predict(self, X):
@@ -230,7 +230,7 @@ def test_lightgbm_native_prediction_matches_sklearn_and_preserves_overrides():
 
     override = Offset(n_jobs=1, n_estimators=5, min_child_samples=2, verbosity=-1)
     override.fit(X, np.arange(len(X)))
-    np.testing.assert_array_equal(predict_estimator(override, X), override.predict(X))
+    np.testing.assert_array_equal(adapter(override).predict(X), override.predict(X))
 
 
 def test_multi_output_calls_estimator_once():
@@ -282,7 +282,7 @@ def test_observed_hold_retains_cutoff_past_lookback():
 
 
 def test_holdout_gap_and_refit(monkeypatch):
-    regressor = _estimator("sklearn.ensemble")
+    regressor = make_estimator("sklearn.ensemble")
     fit = type(regressor).fit
     seen = []
 
@@ -419,9 +419,11 @@ def test_sklearn_capability_checks():
         Direct(linear.Ridge(), monotone={"x": 1})
     with pytest.raises(ValueError, match="validation set"):
         Direct(linear.Ridge(), early_stopping=zk.splits.holdout(3))
+    with pytest.raises(ValueError, match="quantile objective"):
+        Direct(linear.Ridge(), features=[zk.lag("y", 1)]).fit(panel(), 1, [0.5])
     with pytest.raises(ValueError, match="monotone values"):
-        Direct(_estimator("sklearn.ensemble"), monotone={"x": 2})
-    hist = Direct(_estimator("sklearn.ensemble"), features=[zk.lag("y", 1)])
+        Direct(make_estimator("sklearn.ensemble"), monotone={"x": 2})
+    hist = Direct(make_estimator("sklearn.ensemble"), features=[zk.lag("y", 1)])
     with pytest.raises(ValueError, match="columns received"):
         hist.replace(monotone={"x": 1}).inputs(panel())
     with pytest.raises(ValueError, match="shorten the holdout"):
@@ -582,7 +584,7 @@ def test_recursive_schema_validation_tracks_roles_and_spec_replacement():
 
 
 def test_lightgbm_plain_numeric_fit_preserves_estimator_and_persistence(tmp_path):
-    from zukunft.models.tabular._estimators import _LightGBMPoint
+    from zukunft.models.tabular.lightgbm import LightGBMPoint
 
     lgb = pytest.importorskip("lightgbm")
     t = np.tile(np.arange(90), 3)
@@ -608,7 +610,7 @@ def test_lightgbm_plain_numeric_fit_preserves_estimator_and_persistence(tmp_path
     regular = model.replace(fit_kwargs={"callbacks": []})
     native = model.fit(grid, 4).models[1, ()].point
     reference = regular.fit(grid, 4).models[1, ()].point
-    assert isinstance(native, _LightGBMPoint)
+    assert isinstance(native, LightGBMPoint)
     assert isinstance(reference, lgb.LGBMRegressor)
     assert native.booster_.params == reference.booster_.params
     assert native.booster_.model_to_string() == reference.booster_.model_to_string()
