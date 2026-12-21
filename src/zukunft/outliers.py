@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, Self
 
 import polars as pl
 
-from .base import Spec
 from .base.expressions import numerical
 from .base.frames import qname
 from .panel import Length, Panel, steps
@@ -18,10 +17,14 @@ __all__ = ["hampel", "zscore", "stl", "model", "detect"]
 
 
 @dataclass(frozen=True)
-class Detector(Spec, ABC):
+class Detector(ABC):
     """Threshold or forecast interval for historical observations."""
 
     kind: ClassVar[str]
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a detector with the selected settings changed."""
+        return replace(self, **changes)
 
     @abstractmethod
     def bounds(self, panel: Panel) -> pl.LazyFrame:

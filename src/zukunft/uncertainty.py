@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import ceil
-from typing import TYPE_CHECKING, Any, ClassVar, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Self, Sequence
 
 import numpy as np
 import polars as pl
 
-from .base import Spec
 from .base.frames import Names, names, qname, quantiles
 from .panel import Panel
 
@@ -41,7 +40,7 @@ def interval(*widths: float) -> list[float]:
 
 
 @dataclass(frozen=True, kw_only=True)
-class Uncertainty(Spec):
+class Uncertainty:
     """Common behavior for interval strategies and point-only validation runs."""
 
     kind: ClassVar[str] = "_point"
@@ -50,6 +49,10 @@ class Uncertainty(Spec):
     _path_intervals: ClassVar[bool] = False
     n: int = 500
     seed: int = 0
+
+    def replace(self, **changes: Any) -> Self:
+        """Return an interval strategy with the selected settings changed."""
+        return replace(self, **changes)
 
     def check_model(self, name: str, model: Any) -> None:
         """Validate model requirements that are independent of the panel."""

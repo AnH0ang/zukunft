@@ -78,18 +78,19 @@ def legacy_spec(module: str, base: type) -> type:
         if isinstance(cls, type) and issubclass(cls, base) and "kind" in vars(cls)
     }
 
-    class LegacySpec:
-        def __setstate__(self, state: dict[str, Any]) -> None:
-            if base is Metric:
-                current = legacy_metric(state)
-            else:
-                cls = variants.get(state["kind"])
-                if cls is None:
-                    raise ValueError(f"Unknown saved {base.__name__} kind {state['kind']!r}")
-                current = cls(**{f.name: state[f.name] for f in fields(cls) if f.init})
-            # The unpickler already holds references to this instance. Replace
-            # its type in place before the enclosing Forecaster validates it.
-            self.__class__ = type(current)
-            vars(self).update(vars(current))
+    def restore_state(instance: object, state: dict[str, Any]) -> None:
+        if base is Metric:
+            current = legacy_metric(state)
+        else:
+            cls = variants.get(state["kind"])
+            if cls is None:
+                raise ValueError(f"Unknown saved {base.__name__} kind {state['kind']!r}")
+            current = cls(**{f.name: state[f.name] for f in fields(cls) if f.init})
+        # The unpickler already holds references to this instance. Replace
+        # its type in place before the enclosing Forecaster validates it.
+        instance.__class__ = type(current)
+        vars(instance).update(vars(current))
 
-    return LegacySpec
+    # Match the family's parent (object or ABC) so the in-place class change
+    # has a compatible layout without inheriting abstract methods.
+    return type("LegacySpec", base.__bases__, {"__setstate__": restore_state})

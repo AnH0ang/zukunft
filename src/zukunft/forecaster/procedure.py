@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, overload
+from typing import Any, Self, overload
 
 import polars as pl
 
 from .. import uncertainty as unc
-from ..base import Spec
 from ..base.batches import inputs as model_inputs
 from ..base.frames import Frame, subset
 from ..base.frames import quantiles as levels
@@ -55,7 +54,7 @@ def order_models(models: Mapping[str, Any]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class Forecaster(Spec):
+class Forecaster:
     """Describe the named models and stages for an immutable forecast procedure.
 
     Parameters
@@ -116,6 +115,10 @@ class Forecaster(Spec):
                 self.uncertainty.check_model(name, m)
         if any(s.reconciles for s in self.adjustments[:-1]):
             raise ValueError("reconcile must be the last adjustment")
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return replace(self, **changes)
 
     def __getstate__(self) -> dict:
         """Serialize the model mapping as an ordinary dictionary."""

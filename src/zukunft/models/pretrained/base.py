@@ -6,14 +6,14 @@ import json
 from abc import ABC, abstractmethod
 from collections.abc import Generator, Sequence
 from contextlib import contextmanager
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import Any, ClassVar, Self
 
 import numpy as np
 import polars as pl
 
-from ...base import Capabilities, Spec
+from ...base import Capabilities
 from ...panel import Panel, steps
 
 _TARGET_ONLY = Capabilities(
@@ -29,7 +29,7 @@ def checkpoint_config(checkpoint: str | Path) -> dict[str, Any]:
 
 
 @dataclass(frozen=True)
-class Pretrained(Spec, ABC):
+class Pretrained(ABC):
     """Common checkpoint, revision, context and role declaration."""
 
     checkpoint: str | Path
@@ -50,6 +50,10 @@ class Pretrained(Spec, ABC):
             raise ValueError("context must be positive")
         object.__setattr__(self, "transforms", tuple(self.transforms))
         object.__setattr__(self, "checkpoint", str(self.checkpoint))
+
+    def replace(self, **changes: Any) -> Self:
+        """Create a new model with selected options changed."""
+        return replace(self, **changes)
 
     @property
     def capabilities(self) -> Capabilities:

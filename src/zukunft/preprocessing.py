@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, Self
 
 import polars as pl
 
-from .base import Spec
 from .outliers import Detector
 from .panel import Names, Panel, resolve_names
 
@@ -17,12 +16,16 @@ __all__ = ["fill_gaps", "impute", "censor", "mask", "with_columns", "outliers"]
 
 
 @dataclass(frozen=True)
-class Stage(Spec):
+class Stage:
     """An operation on the training history."""
 
     name: str
     kind: ClassVar[str]
     excludes_labels: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a preprocessing stage with the selected settings changed."""
+        return replace(self, **changes)
 
     def prepare(self, panel: Panel) -> Panel:
         """Restore the grid before splitting off future rows if required."""

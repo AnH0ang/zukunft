@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
-from typing import Any, Literal
+from dataclasses import dataclass, replace
+from typing import Any, Literal, Self
 
 import numpy as np
 import polars as pl
 
-from .base import Spec
 from .base.batches import restrict
 from .base.frames import Frame, finish
 from .evaluation import evaluate, iter_folds
@@ -212,7 +211,7 @@ def tune(
     return Result(study, build)
 
 
-class BaseProcedure(Spec, ABC):
+class BaseProcedure(ABC):
     @abstractmethod
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Any: ...
     def forecast(
@@ -258,6 +257,10 @@ class Tuned(BaseProcedure):
     metric: Metric
     n_trials: int = 30
     seed: int = 0
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return replace(self, **changes)
 
     def plan_fits(self, panel: Panel, horizon: int) -> FitPlan:
         """List the model fits required by this procedure and its child forecasts."""

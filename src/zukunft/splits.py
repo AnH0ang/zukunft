@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Self
 
 import polars as pl
-
-from .base import Spec
 
 if TYPE_CHECKING:
     from .panel import Panel
@@ -17,7 +15,7 @@ Length = int | str
 
 
 @dataclass(frozen=True)
-class Split(Spec):
+class Split:
     """Schedule forecasts from the oldest to the most recent validation period.
 
     Parameters
@@ -59,6 +57,10 @@ class Split(Spec):
             and self.gap < 0
         ):
             raise ValueError("split requires positive folds and lengths and a nonnegative gap")
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return replace(self, **changes)
 
     def cutoffs(self, panel: Panel) -> pl.DataFrame:
         """Collect fold numbers and timestamps without training models.

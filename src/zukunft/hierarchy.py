@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Self
 
 import numpy as np
 import polars as pl
 
-from .base import Spec
 from .base.frames import F, collect, qcols
 from .panel import Panel
 
@@ -250,7 +249,7 @@ def project_forecasts(
 
 
 @dataclass(frozen=True)
-class Reconciliation(Spec):
+class Reconciliation:
     hier: Hierarchy
     method: str
     nonnegative: bool
@@ -259,6 +258,10 @@ class Reconciliation(Spec):
     kind = "reconcile"
     _constraint = True
     reconciles = True
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a reconciliation with the selected settings changed."""
+        return replace(self, **changes)
 
     def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Any) -> pl.DataFrame:
         """Apply the fitted reconciliation to each forecast group."""

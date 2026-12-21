@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import polars as pl
 
-from .base import Spec
 from .base.frames import F, Names, collect, names, qcols
 from .evaluation import with_static
 from .panel import Panel
@@ -19,12 +18,17 @@ if TYPE_CHECKING:
 __all__ = ["clip", "round", "multiplier", "reconcile"]
 
 
-class Adjustment(Spec, ABC):
+@dataclass(frozen=True)
+class Adjustment(ABC):
     """Point and interval adjustment on the original target scale."""
 
     kind: ClassVar[str]
     _constraint: ClassVar[bool] = True
     reconciles: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return an adjustment with the selected settings changed."""
+        return replace(self, **changes)
 
     def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Fitted) -> pl.DataFrame:
         return self.apply(frame)

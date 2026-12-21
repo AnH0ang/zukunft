@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple, Self
 
-from ...base import Capabilities, Spec
+from ...base import Capabilities
 from ...panel import Panel, steps
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ class NetworkShape(NamedTuple):
 
 
 @dataclass(frozen=True, kw_only=True)
-class Neural(Spec, ABC):
+class Neural(ABC):
     """Options shared by all neural architectures."""
 
     context: int | str = 24
@@ -63,6 +63,10 @@ class Neural(Spec, ABC):
     multivariate: ClassVar[bool] = False
     covariates: ClassVar[bool] = True
     _sample_windows: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Create a new model with selected options changed."""
+        return replace(self, **changes)
 
     @abstractmethod
     def build_network(self, shape: NetworkShape) -> Network:

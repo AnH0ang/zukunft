@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from statistics import NormalDist
 from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import polars as pl
 from polars.plugins import register_plugin_function
 
-from ...base import Capabilities, Spec
+from ...base import Capabilities
 from ...base.batches import history, restrict
 from ...base.expressions import PLUGIN_PATH
 from ...base.frames import qname
@@ -36,7 +36,7 @@ def kernel_expr(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.
 
 
 @dataclass(frozen=True, kw_only=True)
-class Statistical(Spec):
+class Statistical:
     """Specify a local model. The same kernel runs for every group in the panel."""
 
     season: Length | Sequence[Length] = 1
@@ -74,6 +74,10 @@ class Statistical(Spec):
             object.__setattr__(self, "known", (self.known,))
         else:
             object.__setattr__(self, "known", tuple(self.known))
+
+    def replace(self, **changes: Any) -> Self:
+        """Create a new model with selected options changed."""
+        return replace(self, **changes)
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the target and validate the model's known regressors."""

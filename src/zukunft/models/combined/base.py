@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING, Any, Self
 
 import polars as pl
 
 from ... import uncertainty
-from ...base import Spec
 from ...base.frames import qcols
 from ...panel import Panel
 from ...splits import Split, cv_split
@@ -19,7 +18,7 @@ if TYPE_CHECKING:
 
 
 @dataclass(frozen=True, init=False)
-class BaseNamedModel(Spec, ABC):
+class BaseNamedModel(ABC):
     """Combine the outputs of other named models in the same forecast."""
 
     members: tuple[str, ...]
@@ -48,8 +47,13 @@ class BaseNamedModel(Spec, ABC):
         """Combine aligned forecasts using the fitted parameters."""
 
 
-class BaseNestedModel(Spec, ABC):
+@dataclass(frozen=True)
+class BaseNestedModel(ABC):
     """Fit independent child forecasters and combine their values on the same grid."""
+
+    def replace(self, **changes: Any) -> Self:
+        """Create a new model with selected options changed."""
+        return replace(self, **changes)
 
     @abstractmethod
     def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:

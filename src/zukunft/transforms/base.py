@@ -4,12 +4,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from dataclasses import dataclass, field
-from typing import ClassVar
+from dataclasses import dataclass, field, replace
+from typing import Any, ClassVar, Self
 
 import polars as pl
 
-from ..base import Spec
 from ..base.frames import qcols
 from ..panel import Names, Panel, resolve_names
 
@@ -30,7 +29,7 @@ def state_prefix(column: str, cols: tuple[str, ...]) -> str:
 
 
 @dataclass(frozen=True)
-class Stage(Spec, ABC):
+class Stage(ABC):
     """An invertible transformation with parameters learned from history."""
 
     name: str
@@ -41,6 +40,10 @@ class Stage(Spec, ABC):
     _per_series: ClassVar[bool] = False
     _numeric_only: ClassVar[bool] = False
     _prefix_state: ClassVar[bool] = True
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a transform with the selected settings changed."""
+        return replace(self, **changes)
 
     @property
     def needs_history(self) -> bool:

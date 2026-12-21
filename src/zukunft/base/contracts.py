@@ -1,27 +1,18 @@
-"""Immutable specifications and interfaces for third-party forecasting models."""
+"""Capabilities and interfaces for third-party forecasting models."""
 
 from __future__ import annotations
 
-import dataclasses
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
-from typing import Any, Protocol, Self, cast
+from dataclasses import dataclass, replace
+from typing import Any, Protocol, Self
 
 import polars as pl
 
 from .batches import Batch
 
 
-class Spec:
-    """Immutable specification mixin."""
-
-    def replace(self, **changes: Any) -> Self:
-        """Return a copy with the named settings changed."""
-        return dataclasses.replace(cast(Any, self), **changes)
-
-
 @dataclass(frozen=True)
-class Capabilities(Spec):
+class Capabilities:
     """Declare supported roles and what must be fixed at training time.
 
     Parameters
@@ -63,6 +54,10 @@ class Capabilities(Spec):
     sampling: bool = False
     requires_h: bool = True
     requires_quantiles: bool = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a copy with the named settings changed."""
+        return replace(self, **changes)
 
 
 class LocalModel(Protocol):

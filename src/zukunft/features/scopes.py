@@ -4,18 +4,17 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
-from typing import Any, ClassVar
+from dataclasses import dataclass, replace
+from typing import Any, ClassVar, Self
 
 import polars as pl
 
-from ..base import Spec
 from ..base.frames import names
 from ..panel import Length, Panel, steps
 
 
 @dataclass(frozen=True)
-class Scope(Spec, ABC):
+class Scope(ABC):
     """Reduction and the rows it can read."""
 
     expressions: tuple[pl.Expr, ...]
@@ -23,6 +22,10 @@ class Scope(Spec, ABC):
     kind: ClassVar[str]
     full_history: ClassVar[bool] = False
     cross_series: ClassVar[bool] = False
+
+    def replace(self, **changes: Any) -> Self:
+        """Return a feature scope with the selected settings changed."""
+        return replace(self, **changes)
 
     @abstractmethod
     def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
