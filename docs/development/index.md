@@ -37,19 +37,22 @@ outputs before committing. Zensical executes the notebooks during the build.
 The [benchmark notebook](../benchmarks/results.ipynb) compares stored
 measurements and explains the sample sizes, timeouts and accuracy checks.
 
-The nightly **Reference parity** workflow regenerates the statistical
-fixtures on Apple Silicon using the latest reference packages. This keeps
-the platform and numerical libraries consistent with the published
-comparisons. The **Tests** workflow checks the saved vectors on Linux,
-macOS and Windows. ARCH and GARCH use a native reference for each solver
-and platform combination.
+The **Tests** workflow runs the core Python and Rust suites once on
+Linux with Python 3.13. The nightly **Reference parity** workflow runs
+the reference tests on the same platform with current upstream packages
+and stable Polars. It refreshes the Linux volatility, neural, tabular,
+TimeGPT, metric, feature and hierarchy fixtures in the checkout.
+The other statistical checks use the saved forecasts from Apple Silicon
+to preserve the numerical backend used for the published comparisons.
 
 The statistical comparisons start from 60 synthetic histories and ten
 fixed competition series. Each competition sample contains the last 72
 training values (or the entire history if shorter), the seasonal period
-and the official holdout. The nightly job reads these observations from
-`tests/reference/data/competition_inputs.json` and fits the upstream
-models from scratch. To reconstruct the inputs from the published archives,
+and the official holdout. To refresh the published statistical fixtures,
+run `generate.py`, `tbats.py` and `mfles.py` from `tools/reference/` in
+that order on the benchmark machine with the `reference` group installed.
+The generators read `tests/reference/data/competition_inputs.json`.
+To reconstruct the inputs from the published archives,
 run `uv run python tools/reference/competition_inputs.py` with an empty
 `ZUKUNFT_CACHE` directory. The loader checks each archive against its
 SHA-256 digest. The timing benchmarks use the original competition panels.
@@ -62,11 +65,12 @@ Update `Cargo.lock`, the source-only version fallback in
 The release workflow builds a source distribution and one CPython 3.13
 stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
-The same wheel is tested on each supported CPython minor release.
+The workflow checks every wheel's ABI tag and smoke tests the four Linux
+wheels on Python 3.13.
 
 Running **Wheels and release** manually builds and tests artifacts. The optional
-TestPyPI input enables a separate trusted publisher. Wait for this dry run,
-Lint, Tests, Documentation and Benchmark to pass on the same commit before
+TestPyPI input enables a separate trusted publisher. Wait for this dry run
+and the applicable CI checks to pass on the same commit before
 tagging. A pushed version tag must match the
 built distributions before the PyPI publisher can run. The GitHub release
 uses the changelog and attaches the distributions. The documentation
