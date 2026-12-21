@@ -1,8 +1,9 @@
 # Contributing to zukunft
 
 Use Python 3.13 or later, Rust from `rust-toolchain.toml`, uv and just.
-Run `just setup` from the repository root. For local work on the optional
-families use `uv sync --python 3.13 --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays --group docs`.
+Run `just setup` from the repository root to install all extras and dependency
+groups from the lockfile. For just the core and development dependencies,
+run `just install`.
 Run `just build` after editing Rust. The extension and the installed Polars
 runtime must use compatible plugin interfaces.
 
@@ -16,8 +17,8 @@ and build the site. Run `just coverage` to see uncovered Python lines.
 For pull requests to `main`, **Tests** runs `just test` and an isolated
 package smoke test on Linux with Python 3.13 and the locked core and
 development dependencies. Tests for missing extras skip automatically.
-When changing an optional integration, add its extra locally with
-`uv sync --locked --extra <name>` and run `just test` again.
+If you started with `just install`, use `just install --extra <name>` to
+include a specific integration before running `just test`.
 
 ## Source layout
 
