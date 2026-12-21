@@ -1,1 +1,1 @@
-"""Isolated benchmarks for forecasting and panel operations."""
+"""ASV benchmarks for forecasting and panel operations."""

@@ -1,0 +1,29 @@
+{
+    "version": 1,
+    "project": "zukunft",
+    "project_url": "https://anh0ang.github.io/zukunft/",
+    "show_commit_url": "https://github.com/AnH0ang/zukunft/commit/",
+    "repo": ".",
+    "branches": ["HEAD"],
+    "environment_type": "uv",
+    "pythons": ["3.13"],
+    "matrix": {
+        "req": {"uv": ["0.13.12"]},
+        "env_nobuild": {
+            "POLARS_MAX_THREADS": ["1"],
+            "OMP_NUM_THREADS": ["1"],
+            "OPENBLAS_NUM_THREADS": ["1"],
+            "MKL_NUM_THREADS": ["1"],
+            "VECLIB_MAXIMUM_THREADS": ["1"],
+            "NUMBA_NUM_THREADS": ["1"]
+        }
+    },
+    "build_command": "CARGO_TARGET_DIR={env_dir}/target maturin build --release --locked --out {build_cache_dir}",
+    "install_command": [
+        "UV_PROJECT_ENVIRONMENT={env_dir} uv sync --frozen --inexact --no-dev --no-install-project --group reference --extra gbm --extra torch",
+        "uv pip install --python {env_dir} --no-deps {wheel_file}"
+    ],
+    "env_dir": ".asv/env",
+    "results_dir": "benchmarks/results",
+    "html_dir": "site/asv"
+}
