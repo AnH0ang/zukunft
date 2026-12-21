@@ -3,10 +3,10 @@
 from statsforecast import StatsForecast, models
 
 from ..suites import Cell
-from .common import Data, Timed, time_call
+from .common import Data, Workload
 
 
-def run(cell: Cell, data: Data) -> Timed:
+def prepare(cell: Cell, data: Data) -> Workload:
     model = (
         models.CrostonOptimized(alias="pred")
         if cell.model == "Croston"
@@ -19,8 +19,6 @@ def run(cell: Cell, data: Data) -> Timed:
     fc = StatsForecast(models=[model], freq=1, n_jobs=cell.threads, fallback_model=fallback)
     df = data.all.drop("calendar")
     if cell.suite == "backtest":
-        return time_call(
-            lambda: fc.cross_validation(df=df, h=data.h, n_windows=cell.folds, step_size=data.h)
-        )
+        return lambda: fc.cross_validation(df=df, h=data.h, n_windows=cell.folds, step_size=data.h)
     train = data.train.drop("calendar")
-    return time_call(lambda: fc.fit(df=train), lambda fit: fit.predict(h=data.h))
+    return lambda: fc.fit(df=train).predict(h=data.h)

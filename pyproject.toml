@@ -42,7 +42,7 @@ dev = [
     "import-linter",
     "validate-pyproject",
     "pytest-sugar>=1.1.1",
-    "psutil; sys_platform == 'win32'",
+    "pytest-benchmark>=5.1",
 ]
 docs = ["zensical==0.1.7", "mkdocs-jupyter", "mkdocstrings[python]", "griffe", "ipykernel"]
 reference = [

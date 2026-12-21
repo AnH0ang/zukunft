@@ -3,7 +3,7 @@
 import zukunft as zk
 
 from ..suites import NETWORKS, TABULAR, Cell
-from .common import Data, Timed, regressor, time_call
+from .common import Data, Workload, regressor
 
 
 def tabular_model(cell: Cell, data: Data, estimator):
@@ -22,7 +22,7 @@ def tabular_model(cell: Cell, data: Data, estimator):
     )
 
 
-def run(cell: Cell, data: Data) -> Timed:
+def prepare(cell: Cell, data: Data) -> Workload:
     tabular = cell.model in TABULAR
     panel = data.panel(calendar=tabular or cell.model == "lags")
     train = panel.as_of(0)
@@ -34,16 +34,11 @@ def run(cell: Cell, data: Data) -> Timed:
             zk.lag("y", 1).rolling_mean(7).alias("rolling_mean_7"),
         ]
         if cell.model == "efficient":
-            return time_call(
-                lambda: (
-                    data.train.lazy().group_by("unique_id").agg(*zk.ts.efficient("y")).collect()
-                ),
-                features=True,
-            )
+            history = data.train
+            return lambda: history.lazy().group_by("unique_id").agg(*zk.ts.efficient("y")).collect()
         if cell.model == "lags":
-            # Start both feature timers with the same materialized history.
             history = panel.replace(frame=data.train)
-            return time_call(lambda: history.featurize(features).collect(), features=True)
+            return lambda: history.featurize(features).collect()
         raise ValueError(f"Unknown feature benchmark {cell.model}")
     elif cell.model in NETWORKS:
         # Keep the original smoke workload fixed as the full architecture's
@@ -68,5 +63,5 @@ def run(cell: Cell, data: Data) -> Timed:
     fc = zk.Forecaster({"predicted": model})
     if cell.suite == "backtest":
         cv = zk.splits.expanding(h=data.h, folds=cell.folds)
-        return time_call(lambda: zk.backtest(fc, panel, cv))
-    return time_call(lambda: fc.fit(train, h=data.h), lambda fitted: fitted.predict())
+        return lambda: zk.backtest(fc, panel, cv)
+    return lambda: fc.fit(train, h=data.h).predict()

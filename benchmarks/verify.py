@@ -9,7 +9,7 @@ from pathlib import Path
 
 import polars as pl
 
-from .report import KEYS, read_results, regressions
+from .report import KEYS, read_results
 from .suites import DATASETS, TABULAR, Cell, cells
 
 ID = ["suite", "dataset", "model", "threads", "smoke", "library"]
@@ -52,22 +52,29 @@ def violations(data: pl.DataFrame, plan: list[Cell]) -> list[str]:
         problems.append("measurements from different revisions")
     if data.select(KEYS).is_duplicated().any():
         return [*problems, "duplicate measurements for one experiment"]
+    native = "pytest_benchmark" in data
     done = set(data.select(ID).iter_rows())
     comparisons = paired(data)
     matched = set(comparisons.select(ID).iter_rows())
-    for cell in plan:
-        key = tuple(getattr(cell, k) for k in ID)
+    planned = {tuple(getattr(c, k) for k in ID): c for c in plan}
+    for key, cell in planned.items():
         if key not in done:
             problems.append(f"missing {key}")
         elif cell.library != "zukunft" and key not in matched:
             problems.append(f"no matched series set for {key}")
     for row in data.iter_rows(named=True):
         label = f"{row['dataset']} {row['suite']} {row['model']} {row['library']}"
-        if row["repeats"] != 3:
-            problems.append(f"{label} needs three repeats")
+        expected = planned.get(tuple(row[k] for k in ID))
+        if native and expected and row["sample"] != expected.sample:
+            problems.append(f"{label} needs the planned sample {expected.sample or 'full'}")
+        repeats = expected.rounds if native and expected else 3
+        if row["repeats"] != repeats:
+            problems.append(f"{label} needs {repeats} repeats")
         if row["suite"] == "neural" and not row["smoke"] and row["series"] != 128:
             problems.append(f"{label} needs the fixed 128 series sample")
-        measures = ["total", "cold_fit", "cold_predict", "fit", "predict", "peak_mb"]
+        measures = ["total"]
+        if not native:
+            measures += ["cold_fit", "cold_predict", "fit", "predict", "peak_mb"]
         if row["suite"] != "features":
             measures += ["mase", "smape"]
             if row["dataset"].startswith("m4."):
@@ -95,6 +102,13 @@ def violations(data: pl.DataFrame, plan: list[Cell]) -> list[str]:
     return problems
 
 
+def smoke_comparison(smoke: pl.DataFrame, prior: pl.DataFrame) -> pl.DataFrame:
+    """Apply the published same-machine budget to stored release reports."""
+    return smoke.join(
+        prior.select(*KEYS, previous="total"), on=KEYS, how="left", validate="m:1"
+    ).with_columns(within_budget=pl.col("total") <= 1.2 * pl.col("previous"))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("path", type=Path)
@@ -109,9 +123,10 @@ def main() -> None:
     else:
         smoke = data.filter(pl.col("smoke"))
         prior = read_results(baseline)
-        if smoke.join(prior, on=KEYS, how="anti").height:
+        compared = smoke_comparison(smoke, prior)
+        if compared["previous"].null_count():
             problems.append("unmatched smoke baseline")
-        for row in regressions(smoke, prior).iter_rows(named=True):
+        for row in compared.filter(~pl.col("within_budget")).iter_rows(named=True):
             problems.append(f"smoke regression >20% for {row['suite']} {row['model']}")
     if problems:
         raise SystemExit("\n".join(problems))

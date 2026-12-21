@@ -4,7 +4,7 @@ Forecast panels of regular time series with Polars. The package pairs a lazy
 frame and explicit column roles with named models and a common forecast schema.
 
 The [benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
-compares runtime, memory and forecast accuracy by dataset. You can also
+compares runtime and forecast accuracy by dataset. You can also
 [download the JSON records](https://github.com/AnH0ang/zukunft/tree/main/benchmarks/results)
 or [reproduce the comparisons](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md).
 

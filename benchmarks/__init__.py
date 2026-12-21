@@ -1,1 +1,1 @@
-"""Isolated benchmarks for forecasting and panel operations."""
+"""Forecasting and panel workloads for pytest-benchmark."""

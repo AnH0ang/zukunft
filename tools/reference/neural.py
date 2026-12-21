@@ -2,7 +2,7 @@
 
 Use `python -m tools.reference.neural`. The two independent training runs per pair
 share one immutable cohort. The diagnostics contain no timings. Use the benchmark
-CLI for isolated cold and warm runs.
+suite for warm timings.
 """
 
 from __future__ import annotations
@@ -28,18 +28,14 @@ def compare(dataset: str, sample: int = 128) -> pl.DataFrame:
     torch.set_num_threads(1)
     data = load(cell(NETWORKS[0]))
     baseline_cell = cell("SeasonalNaive")
-    naive = zukunft.run(baseline_cell, data)
-    assert naive.result is not None
-    baseline = accuracy(data, naive.result, baseline_cell)
+    naive = zukunft.prepare(baseline_cell, data)()
+    baseline = accuracy(data, naive, baseline_cell)
     records = []
     for model in NETWORKS:
         left = cell(model)
         right = cell(model, "neuralforecast")
-        run = zukunft.run(left, data)
-        ref = neuralforecast.run(right, data)
-        assert run.result is not None and ref.result is not None
-        pred = run.result.sort("unique_id", "ds")
-        expected = ref.result.sort("unique_id", "ds")
+        pred = zukunft.prepare(left, data)().sort("unique_id", "ds")
+        expected = neuralforecast.prepare(right, data)().sort("unique_id", "ds")
         ids = ["unique_id", "ds"]
         if not pred.select(ids).equals(expected.select(ids)):
             raise ValueError("The reference and candidate forecast keys differ")

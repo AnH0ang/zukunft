@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
-from time import perf_counter
-from typing import Any, Callable
+from typing import Any
 
 import numpy as np
 import polars as pl
@@ -95,25 +95,7 @@ def load(cell: Cell) -> Data:
     return Data(data, h, season)
 
 
-@dataclass
-class Timed:
-    result: pl.DataFrame | None
-    fit: float
-    predict: float
-
-
-def time_call(
-    fit: Callable[[], Any],
-    predict: Callable[[Any], pl.DataFrame] | None = None,
-    *,
-    features: bool = False,
-) -> Timed:
-    start = perf_counter()
-    state = fit()
-    split = perf_counter()
-    output = predict(state) if predict else state
-    end = perf_counter()
-    return Timed(None if features else output, split - start, end - split if predict else 0.0)
+type Workload = Callable[[], Any]
 
 
 def regressor(cell: Cell):

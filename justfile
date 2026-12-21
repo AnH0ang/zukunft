@@ -43,8 +43,9 @@ docs:
     python -m pytest -q --doctest-modules src/zukunft
     zensical build --clean
 
+[positional-arguments]
 bench suite="smoke" *args:
-    python -m benchmarks {{suite}} {{args}}
+    PYTHONHASHSEED=82 python -m pytest benchmarks --suite "$@"
 
 benchmark-check path="":
     result="{{path}}"; python -m benchmarks.verify "${result:-benchmarks/results/$(cat benchmarks/results/latest.txt)}"

@@ -1,106 +1,98 @@
-# Reproduce the release measurements
+# Forecast benchmarks
 
-Run these commands from the repository root. Build the optimized extension
-before timing. Each fresh Python process imports it from `src/zukunft`.
-The harness fixes thread counts before importing numerical libraries.
+Run [pytest-benchmark](https://pytest-benchmark.readthedocs.io/) from the
+repository root with the optimized extension. The smoke suite needs the GBM
+and Torch extras. Add `--group reference` for the upstream libraries.
 
 ```sh
 uv sync --python 3.13 --locked --extra gbm --extra torch --group reference
 uv run --no-sync maturin develop --release --locked
-uv run --no-sync python -m benchmarks.release --timeout 120 --output target/release-run.json
+just bench
+```
+
+`just bench` runs the five smoke cases. It sets `PYTHONHASHSEED=82` and runs
+`python -m pytest benchmarks --suite smoke`. A regular `python -m pytest`
+collects only `tests/`. To list cases, run one pair, or try a small offline
+workload, use the same recipe with a suite name and pytest arguments.
+
+```sh
+just bench all --collect-only -q
+just bench statistical --dataset m4.monthly --model AutoETS
+just bench features --dataset synthetic --library zukunft --sample 8 -k lags
+```
+
+The suites are `statistical`, `tabular`, `features`, `backtest`, `neural` and
+`smoke`. Use `--sample N` or `--sample full` to override a cohort for
+exploration. `--threads N` sets the thread limit for Polars, BLAS, LightGBM,
+Numba and CPU training. It defaults to one. Run benchmarks serially.
+
+## Compare revisions
+
+Save a baseline, build the revision to compare in release mode, then run
+the same selection on the same machine. The plugin matches pytest IDs,
+which include the dataset, model, library, sample and thread count.
+
+```sh
+just bench smoke --benchmark-json=target/base.json
+# After rebuilding the candidate
+just bench smoke --benchmark-compare=target/base.json --benchmark-compare-fail=median:20% --benchmark-json=target/candidate.json
+```
+
+The smoke job runs the same tests against both revisions on one runner
+and fails when a median rises by more than 20%. A first push without a
+base revision produces an initial timing artifact. For local history use
+`--benchmark-save=NAME` and `uv run --no-sync pytest-benchmark compare`.
+
+## Release report
+
+```sh
+just bench all --benchmark-json=target/release-run.json
 just benchmark-check target/release-run.json
 ```
 
-Without an explicit output path the runner writes one JSON file per date and machine under
-`benchmarks/results`. Give `--output` a new path when changing the build,
-dependencies or data. Reusing the same output path resumes completed
-measurements after an interruption. GitHub Actions uses the commit ID as
-part of the file name. Use `--suite`, `--dataset`, `--model` or `--library`
-to select a subset. Each option can be repeated.
+Each JSON file contains one pytest session. Reusing the path overwrites
+the file. The plugin stores the workload in `params.cell`, the sample count,
+horizon, season, package versions and forecast scores in `extra_info`, and
+the durations in `stats.data`. Use `stats.median` for warm seconds per
+operation. `stats.total` sums all the measured rounds.
 
-### JSON format
+Each case uses one warmup, then three measured rounds for the competition
+suites or 21 for the short smoke cases. Each round starts with an unfitted
+model in the same interpreter. Dataset loading, model construction and
+accuracy scoring stay outside the timer. A round measures fit plus prediction,
+one feature extraction or the complete cross-validation call. Scores come
+from the final round.
 
-The file is a UTF-8 array with one object per measurement. Its key is
-the combination of machine, threads, suite, model, library, dataset,
-series count, horizon, seasonal period and smoke flag. Repeating that
-key replaces the measurement and preserves unrelated rows. The writer
-uses an atomic rename after encoding the full file. Use a separate path
-for each concurrent run.
+Both libraries use the largest common cohort from the December 2026 report,
+fixed in [the suite definitions](suites/__init__.py). A sample contains the
+first eligible series in sorted key order. The smoke suite uses four M3
+monthly series and two backtest folds. Neural comparisons use 128 series.
+The fixed cohorts replace the old timeout retries. A failed session can be
+investigated by rerunning a pytest ID. There is no automatic resume or merge.
 
-The `versions` member is an object containing the installed package
-versions. Missing metrics are JSON nulls. Durations use seconds, and
-`peak_mb` records peak resident memory. `sample` is null for a full
-panel. `timed_out` distinguishes a retry from a planned sample such as
-the 128-series neural run. `timeout_seconds` and `sample_timeout_seconds`
-record the requested and final time budgets when available.
+The release check requires the planned workloads and round counts. It compares
+warm statistical times on M4 monthly, feature and tabular backtest times on
+M4 daily, relative neural MASE within 5% and the same-host smoke budget.
+To use a baseline from another build on the same host, run
+`uv run --no-sync python -m benchmarks.verify target/release-run.json --baseline target/base.json`.
 
-Use the standard library to read the records directly. For example, from
-the repository root, this selects warm AutoETS times for M4 monthly.
+A full manual workflow updates `results/latest.txt` only after verification.
+A single suite produces a workflow artifact. The [benchmark notebook](../docs/benchmarks/results.ipynb)
+and `just benchmark-check` also read the archived JSON arrays. Those runs
+used three fresh processes and recorded separate cold, fit, prediction and
+peak memory measurements. The original Apple M2 Pro environments are
+recorded in `locks/`. Use the same protocol on both sides when measuring
+changes between revisions.
 
-```python
-import json
-from pathlib import Path
+## Forecast accuracy
 
-directory = Path("benchmarks/results")
-path = directory / (directory / "latest.txt").read_text().strip()
-rows = json.loads(path.read_text(encoding="utf-8"))
-times = {
-    (row["library"], row["series"]): row["total"]
-    for row in rows
-    if row["suite"] == "statistical"
-    and row["model"] == "AutoETS"
-    and row["dataset"] == "m4.monthly"
-}
-```
-
-### Recreate the environments
-
-For the Apple M2 Pro runs use CPython 3.13.12 on macOS ARM64. The files
-in `locks/` record the exact third-party packages of the three measured
-environments, including hashes. Recreate each environment separately.
-For example, after building the release extension in the checkout, run
-
-```sh
-uv venv --python 3.13.12 /tmp/zk-statistical
-uv pip sync --python /tmp/zk-statistical/bin/python benchmarks/locks/pylock.statistical.toml
-/tmp/zk-statistical/bin/python -m benchmarks.release --suite statistical
-```
-
-- `pylock.statistical.toml` covers StatsForecast and the competition
-  panels outside the neural and M4 daily MLForecast comparisons.
-- `pylock.frames.toml` covers the paired M4 daily feature, LightGBM and
-  cross-validation runs.
-- `pylock.neural.toml` covers the 128-series M4 neural comparisons.
-
-The result file also records the versions reported by the process that
-executed each cell. The development lock can select different versions
-from those installed on the benchmark machine. Use Python 3.13 for the
-full suite so the reference libraries and PyTorch have compatible wheels.
-
-## Reading the numbers
-
-Each replicate times a first fit and prediction, then repeats both operations
-in the same process. The median of three fresh processes is recorded. An
-individual full-panel attempt has a 120-second limit for startup, both runs
-and scoring. A timeout restarts all three replicates on the first 32 series
-in sorted key order. Subsequent timeouts reduce the sample to 8, 2 and 1.
-If one series still exceeds the limit, the runner records the timeout and
-restarts three single-series measurements with a final 900-second budget.
-The runner also measures the faster engine at its peer's sample size. Only
-equal sizes, horizons, seasonal periods, thread counts and hosts are compared.
-
-The accuracy holdout is the final competition horizon. Backtests use five
-disjoint test windows and recompute each series' MASE denominator before
-each cutoff. The report excludes undefined seasonal scales from the MASE
-mean. A backtest reports the entire validation call in the fit column.
-The smoke baseline uses four M3 monthly series and two folds.
+The holdout is the final competition horizon. Backtests use five disjoint
+test windows and recompute each series' MASE denominator before each cutoff.
+The report excludes undefined seasonal scales from the MASE mean.
 
 For a seasonal period of one, MSTL has no seasonal terms. StatsForecast
-can reject a short series in SuperSmoother. The runner uses its built-in
-fallback with MSTL's own nonseasonal trend forecaster in that case. The
-adjusted observations equal the original input. For longer series the
-normal decomposition still runs. This rule does not affect the monthly
-comparison, which has a period of twelve.
+can reject a short series in SuperSmoother. The adapter uses its built-in
+fallback with MSTL's own nonseasonal trend forecaster in that case.
 
 The LightGBM comparison uses 100 trees, seed 82, all known calendar
 values, lags 1, 2 and the seasonal period, and a seven-observation rolling
@@ -108,25 +100,6 @@ mean of lag 1. Recursive retains the longer of seven observations and the
 largest lag. Direct uses origin-relative features so every horizon matches
 the MLForecast inputs.
 
-## Verification
-
-Run `python -m benchmarks.verify PATH` on a combined result file. It checks
-all planned cells, requires three replicates and compares matched series
-counts. The enforced limits are the warm statistical times on M4 monthly,
-the daily feature and tabular backtest times, relative MASE on the neural
-samples, and 20% above the same-host smoke baseline. The CI smoke job
-also times the base revision on the candidate's runner. A first push with
-no base revision produces an initial timing artifact.
-
-On a new benchmark machine, first build the previous revision in release
-mode on the same host and run `python -m benchmarks smoke --output /tmp/base.json`.
-After measuring the candidate, use
-`python -m benchmarks.verify target/release-run.json --baseline /tmp/base.json`.
-
-The documentation notebook reads the JSON file listed in
-`benchmarks/results/latest.txt`. A full manual run updates that file only
-after verification. A single suite produces a workflow artifact. For separate
-forecast-vector diagnostics, run `python -m tools.reference.diagnose`
-and `python -m tools.reference.neural` in the corresponding environments
-with `PYTHONPATH=src`. The [benchmark notebook](../docs/benchmarks/results.ipynb)
-describes the statistical and neural holdouts and displays the results.
+For separate forecast-vector diagnostics, run `python -m tools.reference.diagnose`
+and `python -m tools.reference.neural` with `PYTHONPATH=src` in the reference
+environment.

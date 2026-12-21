@@ -7,9 +7,9 @@ import numpy as np
 import polars as pl
 import pytest
 
-from benchmarks.report import regressions, store, summarize
+from benchmarks.report import read_results
 from benchmarks.runners.common import Data, accuracy, naive2
-from benchmarks.runners.zukunft import run
+from benchmarks.runners.zukunft import prepare
 from benchmarks.suites import Cell, cells
 
 
@@ -27,7 +27,7 @@ def example() -> Data:
 def test_seasonal_naive_scores():
     data = example()
     cell = Cell("statistical", "SeasonalNaive", "zukunft", "m4.yearly")
-    pred = run(cell, data).result
+    pred = prepare(cell, data)()
     metrics = accuracy(data, pred, cell)
     assert metrics["mase"] == 1.5
     assert metrics["owa"] == 1
@@ -39,7 +39,7 @@ def test_seasonal_naive_scores():
 def test_backtest_scores():
     data = example()
     cell = Cell("backtest", "SeasonalNaive", "zukunft", "synthetic")
-    result = run(cell, data).result
+    result = prepare(cell, data)()
     assert len(result) == 10
     assert accuracy(data, result, cell)["mase"] == 1.5
 
@@ -49,29 +49,54 @@ def test_seasonal_naive2():
     np.testing.assert_allclose(naive2(y, 4, 8), y[:8])
 
 
-def test_replicates_and_regressions(tmp_path):
-    cell = cells("smoke")[0]
-    rows = [
-        dict(fit=v, predict=0.0, total=v, versions='{"numpy":"2.1"}', h=5, series=4)
-        for v in [2.0, 20.0, 1.0]
-    ]
-    row = {**asdict(cell), **summarize(rows), "machine": "test", "season": 3}
-    assert row["total"] == 2
-    path = tmp_path / "test.json"
-    baseline = store([row], path)
-    current = store([dict(row, total=2.4)], path)
-    assert not len(regressions(current, baseline))
-    slower = store([dict(row, total=2.5)], path)
-    assert len(regressions(slower, baseline)) == 1
-    records = json.loads(path.read_text(encoding="utf-8"))
-    assert len(records) == 1
-    assert records[0]["versions"] == {"numpy": "2.1"}
-    assert records[0]["total"] == 2.5
-    with pytest.raises(ValueError, match="JSON"):
-        store([row], tmp_path / "obsolete.parquet")
-    with pytest.raises(ValueError):
-        store([dict(row, total=float("nan"))], path)
-    assert json.loads(path.read_text(encoding="utf-8")) == records
+@pytest.mark.parametrize("model", ["SeasonalNaive", "lags"])
+def test_native_report_and_archived_smoke_budget(tmp_path, model):
+    from benchmarks.verify import smoke_comparison, violations
+
+    cell = cells("smoke", model=model)[0]
+    scores = {} if cell.suite == "features" else {"mase": 1.5, "smape": 2.5}
+    report = {
+        "version": "5.3.1",
+        "machine_info": {
+            "system": "Darwin",
+            "cpu": {"brand_raw": "Apple M2 Pro", "count": 10},
+            "python_version": "3.13.12",
+        },
+        "commit_info": {"id": "candidate"},
+        "benchmarks": [
+            {
+                "params": {"cell": asdict(cell)},
+                "extra_info": {
+                    "versions": {"numpy": "2.1"},
+                    "series": 4,
+                    "h": 18,
+                    "season": 12,
+                    **scores,
+                },
+                "stats": {"median": 2.4, "total": 53.0, "rounds": 21},
+            }
+        ],
+    }
+    path = tmp_path / "report.json"
+    path.write_text(json.dumps(report))
+    data = read_results(path)
+    assert violations(data, [cell]) == []
+    assert "sample" in str(violations(data.with_columns(sample=pl.lit(2)), [cell]))
+    row = data.row(0, named=True)
+    assert row["total"] == 2.4
+    assert row["revision"] == "candidate"
+    assert row["machine"] == "Darwin-Apple-M2-Pro"
+    assert row["mase"] == scores.get("mase")
+    assert json.loads(row["versions"]) == {"numpy": "2.1"}
+
+    prior = dict(**asdict(cell), machine=row["machine"], series=4, h=18, season=12, total=2.0)
+    path.write_text(json.dumps([prior]))
+    baseline = read_results(path)
+    assert smoke_comparison(data, baseline)["within_budget"].item()
+    slower = data.with_columns(total=pl.lit(2.5))
+    other = data.with_columns(threads=pl.lit(2, dtype=pl.Int64))
+    assert not smoke_comparison(slower, baseline)["within_budget"].item()
+    assert smoke_comparison(other, baseline)["previous"].item() is None
 
 
 def test_plan():
@@ -89,39 +114,18 @@ def test_plan():
     assert {c.library for c in cells("tabular")} == {"zukunft", "mlforecast"}
 
 
-def test_benchmark_timeouts_and_matched_samples(monkeypatch, tmp_path):
-    import subprocess
-
-    from benchmarks import release
-
-    invocations = []
-
-    def execute(cell, timeout):
-        invocations.append((cell.library, cell.sample))
-        if cell.library == "statsforecast" and (cell.sample is None or cell.sample > 8):
-            raise subprocess.TimeoutExpired("test", timeout)
-        return dict(
-            series=cell.sample or 96,
-            fit=0.1,
-            predict=0.1,
-            total=0.2,
-            h=5,
-            season=12,
-            versions='{"numpy":"2.1"}',
-        )
-
-    monkeypatch.setattr(release, "execute", execute)
-    plan = cells("statistical", dataset="m4.monthly", model="AutoTheta")
-    path = tmp_path / "measures.json"
-    release.measure(plan, path, timeout=2)
-    timed = pl.read_json(path).sort("series", "library")
-    assert timed["series"].to_list() == [8, 8, 96]
-    assert timed["timed_out"].to_list() == [True, False, False]
-    assert timed["repeats"].to_list() == [3, 3, 3]
-    assert invocations.count(("statsforecast", 8)) == 3
-    invocations.clear()
-    release.measure(plan, path, timeout=2)
-    assert not invocations
+def test_release_cohorts_are_fixed_for_both_engines():
+    for suite, dataset, model, size in [
+        ("statistical", "m4.monthly", "SeasonalNaive", None),
+        ("statistical", "m4.monthly", "AutoARIMA", 8),
+        ("backtest", "vn1", "AutoARIMA", 2),
+        ("features", "m4.daily", "efficient", 32),
+        ("neural", "m4.hourly", "TFT", 128),
+    ]:
+        pair = cells(suite, dataset=dataset, model=model)
+        assert [c.sample for c in pair] == [size, size]
+        pair = cells(suite, dataset=dataset, model=model, sample=5)
+        assert [c.sample for c in pair] == [5, 5]
 
 
 def test_release_comparison_keeps_largest_shared_sample():
@@ -242,8 +246,7 @@ def test_smoke_nhits_preserves_baseline_configuration(monkeypatch):
         assert model.batch_size == 32
 
     monkeypatch.setattr(zukunft.zk, "Forecaster", capture)
-    monkeypatch.setattr(zukunft, "time_call", lambda *args: None)
-    run(cells("smoke", model="NHITS")[0], example())
+    prepare(cells("smoke", model="NHITS")[0], example())
 
 
 def test_nonseasonal_mstl_on_short_histories():
@@ -253,52 +256,6 @@ def test_nonseasonal_mstl_on_short_histories():
 
     data = example()
     cell = Cell("statistical", "MSTL", "statsforecast", "synthetic")
-    reference = statsforecast.run(cell, data).result
-    predicted = run(cell, data).result
+    reference = statsforecast.prepare(cell, data)()
+    predicted = prepare(cell, data)()
     np.testing.assert_allclose(predicted["pred"], reference["pred"], rtol=1e-3)
-
-
-def test_release_resume_is_scoped_to_revision(monkeypatch, tmp_path):
-    from benchmarks import release
-
-    invocations = []
-
-    def execute(cell, timeout):
-        invocations.append(cell)
-        return dict(
-            series=2, fit=0.1, predict=0.1, total=0.2, h=5, season=12, versions='{"numpy":"2.1"}'
-        )
-
-    monkeypatch.setattr(release, "execute", execute)
-    path = tmp_path / "measurements.json"
-    plan = cells("statistical", dataset="synthetic", model="AutoTheta", library="zukunft")
-    for revision in ["first", "first", "next"]:
-        monkeypatch.setenv("GITHUB_SHA", revision)
-        release.measure(plan, path, timeout=1)
-    assert len(invocations) == 6
-    assert pl.read_json(path)["revision"].to_list() == ["next"]
-
-
-def test_terminal_sample_gets_a_recorded_extended_budget(monkeypatch, tmp_path):
-    import subprocess
-
-    from benchmarks import release
-
-    seen = []
-
-    def execute(cell, timeout):
-        seen.append((cell.sample, timeout))
-        if timeout == 2:
-            raise subprocess.TimeoutExpired("worker", timeout)
-        return dict(
-            series=1, fit=0.1, predict=0.1, total=0.2, h=5, season=12, versions='{"numpy":"2.1"}'
-        )
-
-    monkeypatch.setattr(release, "execute", execute)
-    path = tmp_path / "timings.json"
-    plan = cells("statistical", dataset="m4.monthly", model="AutoARIMA", library="statsforecast")
-    release.measure(plan, path, timeout=2, terminal_timeout=30)
-    assert seen == [(n, 2) for n in (None, 32, 8, 2, 1)] + [(1, 30)] * 3
-    row = pl.read_json(path).row(0, named=True)
-    assert row["timed_out"] and row["timeout_seconds"] == 2
-    assert row["sample_timeout_seconds"] == 30

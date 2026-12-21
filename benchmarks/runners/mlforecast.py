@@ -4,10 +4,10 @@ from mlforecast import MLForecast
 from mlforecast.lag_transforms import RollingMean
 
 from ..suites import Cell
-from .common import Data, Timed, regressor, time_call
+from .common import Data, Workload, regressor
 
 
-def run(cell: Cell, data: Data) -> Timed:
+def prepare(cell: Cell, data: Data) -> Workload:
     fc = MLForecast(
         models={"pred": regressor(cell)},
         freq=1,
@@ -22,14 +22,10 @@ def run(cell: Cell, data: Data) -> Timed:
     }
     train = data.train
     if cell.suite == "features":
-        return time_call(
-            lambda: fc.preprocess(train, static_features=[], dropna=False), features=True
-        )
+        return lambda: fc.preprocess(train, static_features=[], dropna=False)
     if cell.suite == "backtest":
-        return time_call(
-            lambda: fc.cross_validation(
-                data.all, n_windows=cell.folds, h=data.h, step_size=data.h, **options
-            )
+        return lambda: fc.cross_validation(
+            data.all, n_windows=cell.folds, h=data.h, step_size=data.h, **options
         )
     test = data.test.drop("y")
-    return time_call(lambda: fc.fit(train, **options), lambda fit: fit.predict(h=data.h, X_df=test))
+    return lambda: fc.fit(train, **options).predict(h=data.h, X_df=test)

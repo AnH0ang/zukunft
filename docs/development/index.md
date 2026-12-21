@@ -32,10 +32,10 @@ outputs before committing. Zensical executes the notebooks during the build.
 | Data or model behavior | Unit, property, integration and golden reference tests |
 | Optional dependency | Isolated tests for its extra and combined Python line coverage |
 | Numerical kernel | Rust tests and coverage from both direct calls and the instrumented Polars plugin |
-| Forecast performance | Repeated runs with the release extension and a fixed benchmark machine |
+| Forecast performance | Run `just bench` with pytest-benchmark and the release extension on a fixed machine |
 
 The [benchmark notebook](../benchmarks/results.ipynb) compares stored
-measurements and explains the sample sizes, timeouts and accuracy checks.
+measurements and explains the sample sizes, timing protocol and accuracy checks.
 
 The **Tests** workflow runs the core Python and Rust suites once on
 Linux with Python 3.13. The nightly **Reference parity** workflow runs

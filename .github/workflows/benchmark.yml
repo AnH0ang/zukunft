@@ -26,6 +26,8 @@ on:
 
 permissions:
   contents: read
+env:
+  PYTHONHASHSEED: '82'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
@@ -54,12 +56,14 @@ jobs:
           path: previous
           persist-credentials: false
       - name: Store the previous revision's baseline on the same runner
-        if: hashFiles('previous/benchmarks/__main__.py') != ''
+        if: hashFiles('previous/pyproject.toml') != ''
         working-directory: previous
         run: |
           uv sync --locked --no-install-project --extra gbm --extra torch
           uv run --no-sync maturin develop --release --locked
-          uv run --no-sync python -m benchmarks smoke --output ../baseline.json
+          # Use identical workloads and pytest IDs even when the base predates pytest-benchmark.
+          cp -R ../candidate/benchmarks/. benchmarks/
+          uv run --no-sync --with pytest-benchmark python -m pytest benchmarks --suite smoke --benchmark-json=../baseline.json
           # Keep the timing file and free the disposable baseline build.
           rm -rf .venv target
       - name: Compare smoke medians or bootstrap the first revision
@@ -69,9 +73,9 @@ jobs:
           uv run --no-sync maturin develop --release --locked
           flags=()
           if [[ -f ../baseline.json ]]; then
-            flags+=(--baseline ../baseline.json)
+            flags+=(--benchmark-compare=../baseline.json --benchmark-compare-fail=median:20%)
           fi
-          uv run --no-sync python -m benchmarks smoke --output ../candidate.json "${flags[@]}"
+          uv run --no-sync python -m pytest benchmarks --suite smoke --benchmark-json=../candidate.json "${flags[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -92,17 +96,15 @@ jobs:
       - uses: ./.github/actions/setup
       - run: uv sync --locked --no-install-project --group reference --extra gbm --extra torch
       - run: uv run --no-sync maturin develop --release --locked
-      - name: Collect and verify isolated medians
+      - name: Collect and verify forecast benchmarks
         id: collect
         env:
           SUITE: ${{ inputs.suite }}
         run: |
-          flags=()
-          if [[ "$SUITE" != all ]]; then flags+=(--suite "$SUITE"); fi
-          output="benchmarks/results/$(date +%F)-$(uv run --no-sync python -c 'from benchmarks.report import machine; print(machine()["machine"])')-${GITHUB_SHA:0:12}.json"
+          output="benchmarks/results/$(date +%F)-${GITHUB_SHA:0:12}.json"
           if [[ "$SUITE" != all ]]; then output="$RUNNER_TEMP/$SUITE.json"; fi
           echo "path=$output" >> "$GITHUB_OUTPUT"
-          uv run --no-sync python -m benchmarks.release --output "$output" "${flags[@]}"
+          uv run --no-sync python -m pytest benchmarks --suite "$SUITE" --benchmark-json="$output"
           if [[ "$SUITE" == all ]]; then
             uv run --no-sync python -m benchmarks.verify "$output"
             basename "$output" > benchmarks/results/latest.txt
