@@ -9,6 +9,20 @@ split and score definitions.
 3. [Explore the model catalogue](reference/models.md) and [forecast schema](reference/schemas.md).
 4. [Browse every public feature](reference/index.md) and jump to a working example.
 
+## Read the charts
+
+The tutorials and how-to guides include interactive charts. To run the chart
+cells locally, add the `plots` extra to your [installation](reference/dependencies.md),
+for example `pip install "zukunft[plots]"`. On forecast charts, the dashed line
+shows actual values when available. Shaded bands span the outermost forecast
+quantiles.
+
+Try [comparing validation folds](tutorials/backtesting.ipynb),
+[tracing a simulated week](tutorials/intervals.ipynb) or
+[spotting unusual observations](how-to/detectors.ipynb).
+The [plotting guide](how-to/plots.ipynb) shows how to select a series and
+customize the charts.
+
 ## Technical details
 
 [Trace a forecast from input rows to scores](technical/index.md). Follow
