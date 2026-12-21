@@ -6,6 +6,7 @@ import json
 import os
 import platform
 import subprocess
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 from statistics import median
@@ -123,3 +124,26 @@ def store(rows: list[dict], path: Path) -> pl.DataFrame:
         merged = pl.concat([older, data], how="diagonal_relaxed")
     write_results(merged.sort(KEYS), path)
     return data
+
+
+def show_results(rows: list[dict], output: Path, baseline: Path | None) -> None:
+    """Display and compare only the cells measured by this invocation."""
+    data = pl.DataFrame(rows, infer_schema_length=None)
+    metrics = [k for k in ("mase", "smape", "owa") if k in data]
+    table = data.select("suite", "library", "model", "fit", "predict", "peak_mb", *metrics)
+    sys.stdout.write(f"{table}\nSaved {output}\n")
+    if baseline is None:
+        if not rows[0]["smoke"]:
+            return
+        baseline = Path(__file__).parent / "baselines" / f"{rows[0]['machine']}.json"
+        if not baseline.exists():
+            sys.stderr.write(f"No baseline yet for this machine at {baseline}.\n")
+            return
+    reference = read_results(baseline)
+    missing = data.join(reference, on=KEYS, how="anti")
+    if len(missing):
+        raise SystemExit(f"No matching baseline for {missing.select(KEYS)}")
+    slow = regressions(data, reference)
+    if len(slow):
+        details = slow.select("suite", "dataset", "model", "library", "total", "previous")
+        raise SystemExit(f"Benchmark regression exceeding 20%\n{details}")

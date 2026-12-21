@@ -7,7 +7,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from benchmarks.report import regressions, store, summarize
+from benchmarks.report import read_results, regressions, store, summarize
 from benchmarks.runners.common import Data, accuracy, naive2
 from benchmarks.runners.zukunft import run
 from benchmarks.suites import Cell, cells
@@ -242,8 +242,7 @@ def test_smoke_nhits_preserves_baseline_configuration(monkeypatch):
         assert model.batch_size == 32
 
     monkeypatch.setattr(zukunft.zk, "Forecaster", capture)
-    monkeypatch.setattr(zukunft, "time_call", lambda *args: None)
-    run(cells("smoke", model="NHITS")[0], example())
+    zukunft.prepare(cells("smoke", model="NHITS")[0], example())
 
 
 def test_nonseasonal_mstl_on_short_histories():
@@ -302,3 +301,86 @@ def test_terminal_sample_gets_a_recorded_extended_budget(monkeypatch, tmp_path):
     row = pl.read_json(path).row(0, named=True)
     assert row["timed_out"] and row["timeout_seconds"] == 2
     assert row["sample_timeout_seconds"] == 30
+
+
+def test_smoke_reruns_and_compares_only_selected_cells(monkeypatch, tmp_path):
+    from benchmarks import __main__, release
+
+    invocations = []
+    host = {"machine": "test", "python": "3.13"}
+    monkeypatch.setattr(release, "machine", lambda: host)
+
+    def execute(cell, timeout):
+        invocations.append(cell)
+        return dict(
+            series=4, h=18, season=12, versions="{}", fit=1.0, predict=0.0, total=1.0, peak_mb=1.0
+        )
+
+    monkeypatch.setattr(release, "execute", execute)
+    path = tmp_path / "smoke.json"
+    baseline = tmp_path / "base.json"
+    args = ["smoke", "--model", "lags", "--repeats", "2", "--output", str(path)]
+    __main__.main(args)
+    (row,) = read_results(path).to_dicts()
+    assert row["repeats"] == 2
+    store([dict(row, model="other")], path)
+    store([row], baseline)
+    __main__.main([*args, "--baseline", str(baseline)])
+    assert invocations == cells("smoke", model="lags") * 4
+    assert len(json.loads(path.read_text())) == 2
+    store([dict(row, total=0.5)], baseline)
+    with pytest.raises(SystemExit, match="regression exceeding 20%"):
+        __main__.main([*args, "--baseline", str(baseline)])
+
+
+def test_release_filters_and_synthetic_override(capsys):
+    from benchmarks import __main__, release
+
+    release.main(
+        ["--suite", "statistical", "--dataset", "m4.monthly", "--model", "AutoETS", "--list"]
+    )
+    expected = cells("statistical", dataset="m4.monthly", model="AutoETS")
+    assert [json.loads(line) for line in capsys.readouterr().out.splitlines()] == [
+        asdict(cell) for cell in expected
+    ]
+    __main__.main(
+        [
+            "features",
+            "--model=lags",
+            "--dataset=synthetic",
+            "--sample=3",
+            "--library=zukunft",
+            "--list",
+        ]
+    )
+    assert json.loads(capsys.readouterr().out) == asdict(
+        Cell("features", "lags", "zukunft", "synthetic", sample=3)
+    )
+
+
+@pytest.mark.parametrize(
+    ("cell", "fresh", "sizes"),
+    [
+        (cells("smoke")[0], False, [4]),
+        (cells("neural")[0], False, [128]),
+        (cells("statistical", sample=10)[0], True, [10]),
+        (cells("statistical")[0], True, [None, 32]),
+    ],
+)
+def test_timeout_respects_sample_policy(cell, fresh, sizes, monkeypatch, tmp_path):
+    import subprocess
+
+    from benchmarks import release
+
+    seen = []
+
+    def execute(candidate, timeout):
+        seen.append(candidate.sample)
+        raise subprocess.TimeoutExpired("worker", timeout)
+
+    monkeypatch.setattr(release, "execute", execute)
+    output = tmp_path / "timings.json"
+    with pytest.raises(RuntimeError, match="incomplete"):
+        release.measure([cell], output, timeout=1, fresh=fresh)
+    assert seen == sizes
+    assert not output.exists()

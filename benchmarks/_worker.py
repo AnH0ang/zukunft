@@ -3,12 +3,47 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
+from dataclasses import asdict
 from importlib import import_module
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from .suites import Cell
+
+THREADS = (
+    "POLARS_MAX_THREADS",
+    "NUMBA_NUM_THREADS",
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "MKL_NUM_THREADS",
+    "BLIS_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def execute(cell: Cell, timeout: float) -> dict:
+    """Run one replicate in a clean process with all thread counts fixed before import."""
+    env = dict(os.environ)
+    env.update({k: str(cell.threads) for k in THREADS})
+    env["PYTHONPATH"] = os.pathsep.join([str(ROOT / "src"), env.get("PYTHONPATH", "")])
+    env["PYTHONHASHSEED"] = "82"
+    with TemporaryDirectory() as work:
+        result = Path(work) / "result.json"
+        command = [
+            sys.executable,
+            "-m",
+            "benchmarks._worker",
+            json.dumps(asdict(cell)),
+            str(result),
+        ]
+        subprocess.run(command, env=env, cwd=ROOT, timeout=timeout, check=True)
+        return json.loads(result.read_text())
 
 
 def memory_mb() -> float:

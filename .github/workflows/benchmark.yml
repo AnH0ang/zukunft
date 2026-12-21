@@ -57,6 +57,11 @@ jobs:
             flags+=(--baseline ../baseline.json)
           fi
           uv run --no-sync python -m benchmarks smoke --output ../candidate.json "${flags[@]}"
+      - name: Check synthetic workloads once without timing
+        working-directory: candidate
+        env:
+          POLARS_MAX_THREADS: '1'
+        run: uv run --no-sync python -m pytest -q benchmarks/micro --benchmark-disable
       - uses: actions/upload-artifact@v6
         if: always()
         with:

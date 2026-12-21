@@ -1,5 +1,7 @@
 """Measure the public zukunft API."""
 
+from collections.abc import Callable
+
 import zukunft as zk
 
 from ..suites import NETWORKS, TABULAR, Cell
@@ -22,7 +24,8 @@ def tabular_model(cell: Cell, data: Data, estimator):
     )
 
 
-def run(cell: Cell, data: Data) -> Timed:
+def prepare(cell: Cell, data: Data) -> tuple[Callable, Callable | None]:
+    """Build the same untimed inputs for local and isolated measurements."""
     tabular = cell.model in TABULAR
     panel = data.panel(calendar=tabular or cell.model == "lags")
     train = panel.as_of(0)
@@ -34,16 +37,15 @@ def run(cell: Cell, data: Data) -> Timed:
             zk.lag("y", 1).rolling_mean(7).alias("rolling_mean_7"),
         ]
         if cell.model == "efficient":
-            return time_call(
-                lambda: (
-                    data.train.lazy().group_by("unique_id").agg(*zk.ts.efficient("y")).collect()
-                ),
-                features=True,
-            )
+
+            def efficient():
+                return data.train.lazy().group_by("unique_id").agg(*zk.ts.efficient("y")).collect()
+
+            return efficient, None
         if cell.model == "lags":
             # Start both feature timers with the same materialized history.
             history = panel.replace(frame=data.train)
-            return time_call(lambda: history.featurize(features).collect(), features=True)
+            return lambda: history.featurize(features).collect(), None
         raise ValueError(f"Unknown feature benchmark {cell.model}")
     elif cell.model in NETWORKS:
         # Keep the original smoke workload fixed as the full architecture's
@@ -68,5 +70,10 @@ def run(cell: Cell, data: Data) -> Timed:
     fc = zk.Forecaster({"predicted": model})
     if cell.suite == "backtest":
         cv = zk.splits.expanding(h=data.h, folds=cell.folds)
-        return time_call(lambda: zk.backtest(fc, panel, cv))
-    return time_call(lambda: fc.fit(train, h=data.h), lambda fitted: fitted.predict())
+        return lambda: zk.backtest(fc, panel, cv), None
+    return lambda: fc.fit(train, h=data.h), lambda fitted: fitted.predict()
+
+
+def run(cell: Cell, data: Data) -> Timed:
+    fit, predict = prepare(cell, data)
+    return time_call(fit, predict, features=cell.suite == "features")

@@ -150,12 +150,12 @@ Each cell records fit seconds, predict seconds, peak resident memory and accurac
 
 ### From run to page
 
-1. `just bench <suite>` writes `benchmarks/results/{date}-{machine}.json`, which is committed.
+1. `just bench-release` writes `benchmarks/results/{date}-{machine}.json` by default. Use `--suite <suite>` for a subset. Only verified full reports are published.
 2. A notebook in `docs/benchmarks/` reads that file and draws the tables and charts, so the published page can be rebuilt from the repository.
 3. The `smoke` suite runs in CI on every change and fails when a cell is more than 20% slower than the stored baseline.
 4. The full suites run on the benchmark machine at the end of every milestone that changes them.
 
-The harness is four small parts: a command line in `benchmarks/__main__.py`, declarative suites in `suites/`, one `run(cell)` function per library in `runners/`, and `report.py`.
+For local development, `just bench` runs the synthetic pytest-benchmark cases in `benchmarks/micro/`. The isolated smoke and release commands share the measurement loop in `benchmarks/release.py`. See the [benchmark protocol](benchmarks/README.md) for setup and comparisons.
 
 ## Documentation
 

@@ -28,8 +28,11 @@ Python lines.
   and NumPy versions. For SciPy 1.16 and later on Linux x86-64, use
   the same OpenBLAS kernel for generation and testing. The filename
   records the kernel loaded by SciPy.
-- Run the relevant benchmark suite with `just bench`. Record the host,
-  dataset, model, sample size, lock file and thread count with published results.
+- Time local changes with `just bench` or select a workload with
+  `just bench -k predict`. Use `just bench-smoke` for the isolated CI checks
+  and `just bench-release --suite <suite>` for release measurements.
+  Record the host, dataset, model, sample size, lock file and thread count
+  with published results.
 
 See the [implementation guide](IMPLEMENATION_GUIDE.md) for the numerical
 tolerances, benchmark protocol, and release coverage targets.

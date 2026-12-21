@@ -43,8 +43,20 @@ docs:
     python -m pytest -q --doctest-modules src/zukunft
     zensical build --clean
 
-bench suite="smoke" *args:
-    python -m benchmarks {{suite}} {{args}}
+# Time local synthetic workloads with pytest-benchmark.
+[positional-arguments]
+bench *args:
+    POLARS_MAX_THREADS=1 python -m pytest benchmarks/micro "$@"
+
+# Compare isolated smoke measurements against a same-machine baseline.
+[positional-arguments]
+bench-smoke *args:
+    python -m benchmarks smoke --output target/bench-smoke.json "$@"
+
+# Collect the resumable release matrix, optionally filtered with --suite.
+[positional-arguments]
+bench-release *args:
+    python -m benchmarks.release "$@"
 
 benchmark-check path="":
     result="{{path}}"; python -m benchmarks.verify "${result:-benchmarks/results/$(cat benchmarks/results/latest.txt)}"

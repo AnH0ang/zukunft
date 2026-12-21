@@ -1,4 +1,48 @@
-# Reproduce the release measurements
+# Benchmarks
+
+## Time a local change
+
+Run `just setup` from the repository root. For comparable timings, build
+the optimized extension with `uv run --no-sync maturin develop --release --locked`
+after setup and after any Rust changes.
+
+```sh
+just bench
+just bench -k 'fit or predict'
+just bench --benchmark-save=before
+# After making a change, compare with the last saved run.
+just bench --benchmark-compare --benchmark-compare-fail=median:20%
+```
+
+`just bench` runs [pytest-benchmark](https://pytest-benchmark.readthedocs.io/en/latest/comparing.html)
+on eight seeded synthetic series with one Polars thread. It times lag features,
+SeasonalNaive and AutoTheta fit and prediction separately, and a five-fold
+SeasonalNaive backtest. The benchmarks share setup with the isolated runner.
+Data loading, estimator construction and result checks happen outside the
+timer. No downloads or optional models are needed.
+
+Saved timings stay in the ignored `.benchmarks/` directory. Compare runs made
+with the same build settings on the same machine. The plugin measures repeated
+calls in one process. Its results are separate from the release JSON files.
+Normal pytest discovery covers `tests/`. CI also runs each local workload
+once with `--benchmark-disable` to check the results.
+
+## Run the isolated smoke checks
+
+```sh
+uv sync --python 3.13 --locked --extra gbm --extra torch
+uv run --no-sync maturin develop --release --locked
+just bench-smoke
+```
+
+This runs five M3 monthly workloads in fresh processes and writes
+`target/bench-smoke.json`. Every invocation remeasures the selected cells.
+Use `--model lags` to focus on one workload, `--output PATH` to keep a run,
+or `--baseline PATH` to compare against a specific same-machine run.
+By default the runner checks the stored machine baseline when available.
+The smoke check fails if a warm median exceeds the baseline by more than 20%.
+
+## Reproduce the release measurements
 
 Run these commands from the repository root. Build the optimized extension
 before timing. Each fresh Python process imports it from `src/zukunft`.
@@ -7,16 +51,28 @@ The harness fixes thread counts before importing numerical libraries.
 ```sh
 uv sync --python 3.13 --locked --extra gbm --extra torch --group reference
 uv run --no-sync maturin develop --release --locked
-uv run --no-sync python -m benchmarks.release --timeout 120 --output target/release-run.json
+just bench-release --output target/release-run.json
 just benchmark-check target/release-run.json
 ```
 
-Without an explicit output path the runner writes one JSON file per date and machine under
-`benchmarks/results`. Give `--output` a new path when changing the build,
+Use `just bench-release --suite statistical --model AutoETS --list` to
+preview a selection. Omit `--list` to measure it. Verification requires
+the full matrix.
+
+By default the release runner writes one JSON file per date and machine
+under `benchmarks/results`. Give `--output` a new path when changing the build,
 dependencies or data. Reusing the same output path resumes completed
 measurements after an interruption. GitHub Actions uses the commit ID as
 part of the file name. Use `--suite`, `--dataset`, `--model` or `--library`
 to select a subset. Each option can be repeated.
+
+For a fresh run with a custom dataset or sample size, use the single-suite
+interface. This example times lag features on 32 synthetic series.
+
+```sh
+python -m benchmarks features --model lags --library zukunft \
+  --dataset synthetic --sample 32 --output target/lags.json
+```
 
 ### JSON format
 
@@ -119,7 +175,7 @@ also times the base revision on the candidate's runner. A first push with
 no base revision produces an initial timing artifact.
 
 On a new benchmark machine, first build the previous revision in release
-mode on the same host and run `python -m benchmarks smoke --output /tmp/base.json`.
+mode on the same host and run `just bench-smoke --output /tmp/base.json`.
 After measuring the candidate, use
 `python -m benchmarks.verify target/release-run.json --baseline /tmp/base.json`.
 

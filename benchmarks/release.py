@@ -1,4 +1,4 @@
-"""Resumable release measurements with equal-size samples after timeouts.
+"""Isolated benchmarks for fresh suite runs and resumable release measurements.
 
 Run from the reference environment with the release extension installed. Each
 successful row is saved before starting the next cell. No measurements from
@@ -8,6 +8,7 @@ partial runs contribute to a median.
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
@@ -16,29 +17,53 @@ from dataclasses import asdict, replace
 from datetime import date
 from pathlib import Path
 
-from .__main__ import ROOT, execute
-from .report import machine, read_results, store, summarize
+from ._worker import ROOT, execute
+from .report import machine, read_results, show_results, store, summarize
 from .suites import DATASETS, Cell, cells
 
 FALLBACK = (32, 8, 2, 1)
 TERMINAL_TIMEOUT = 900
 
 
+def _attempts(
+    cell: Cell, timeout: float, terminal_timeout: float, *, fresh: bool
+) -> list[tuple[int | None, float]]:
+    """Plan sample sizes and per-replicate budgets in retry order."""
+    attempts = [(cell.sample, timeout)]
+    if cell.smoke or cell.suite == "neural":
+        return attempts
+    if fresh:
+        # Keep explicit samples fixed. A full panel gets one retry.
+        if cell.sample is None:
+            attempts.append((FALLBACK[0], timeout))
+        return attempts
+    attempts.extend((n, timeout) for n in FALLBACK if cell.sample is None or n < cell.sample)
+    if terminal_timeout > timeout:
+        attempts.append((1, terminal_timeout))
+    return attempts
+
+
 def measure(
-    plan: list[Cell], output: Path, timeout: float, *, terminal_timeout: float = TERMINAL_TIMEOUT
-) -> None:
-    """Save three cold/warm runs per cell, retaining larger successful results."""
+    plan: list[Cell],
+    output: Path,
+    timeout: float,
+    *,
+    repeats: int = 3,
+    fresh: bool = False,
+    terminal_timeout: float = TERMINAL_TIMEOUT,
+) -> list[dict]:
+    """Record isolated replicates, resuming only for the release protocol."""
     host = machine()
     revision = os.environ.get("GITHUB_SHA")
     if revision:
         host["revision"] = revision
-    previous = read_results(output).to_dicts() if output.exists() else []
+    previous = read_results(output).to_dicts() if not fresh and output.exists() else []
     results = {}
     for row in previous:
         if (
             row["machine"] != host["machine"]
             or row["python"] != host["python"]
-            or row["repeats"] != 3
+            or row["repeats"] != repeats
             or row.get("revision") != revision
             or row.get("timeout_seconds", timeout) != timeout
         ):
@@ -54,29 +79,19 @@ def measure(
                 sample = replace(cell, sample=n)
                 if sample in results and results[sample]["timed_out"]:
                     return sample
-        attempts = [cell.sample, *(n for n in FALLBACK if cell.sample is None or n < cell.sample)]
-        for size in attempts:
+        attempts = _attempts(cell, timeout, terminal_timeout, fresh=fresh)
+        for size, budget in attempts:
             candidate = replace(cell, sample=size)
             if candidate in results:
                 return candidate
-            sys.stderr.write(f"{candidate}\n")
-            budget = timeout
+            sys.stderr.write(f"{candidate} ({budget:g}s per replicate)\n")
             try:
-                rows = [execute(candidate, budget) for _ in range(3)]
+                rows = [execute(candidate, budget) for _ in range(repeats)]
             except subprocess.TimeoutExpired:
-                if cell.suite == "neural" or cell.smoke:
+                if (size, budget) == attempts[-1]:
                     raise
-                if size != 1:
-                    sys.stderr.write(
-                        f"Timed out after {timeout:g}s per replicate. Retrying on a smaller sample.\n"
-                    )
-                    continue
-                if terminal_timeout <= timeout:
-                    raise
-                # One series cannot be split. Restart all three runs at the same limit.
-                budget = terminal_timeout
-                sys.stderr.write(f"One series exceeded {timeout:g}s. Retrying at {budget:g}s.\n")
-                rows = [execute(candidate, budget) for _ in range(3)]
+                sys.stderr.write("Timed out. Restarting all replicates.\n")
+                continue
             row = {
                 **host,
                 **asdict(candidate),
@@ -102,6 +117,8 @@ def measure(
             except subprocess.SubprocessError as e:
                 sys.stderr.write(f"Failed {cell}: {e}\n")
                 failed.append(cell)
+        if fresh:
+            continue
         # Compare zukunft to each upstream implementation at its largest common size.
         local = next((c for c in finished if c.library == "zukunft"), None)
         if local is None:
@@ -119,39 +136,73 @@ def measure(
                 sys.stderr.write(f"Failed matching sample for {other}: {e}\n")
                 failed.append(other)
     if failed:
-        raise RuntimeError(f"{len(failed)} incomplete measurements. Resume with the same command.")
+        message = f"{len(failed)} incomplete measurements."
+        if not fresh:
+            message += " Resume with the same command."
+        raise RuntimeError(message)
+    return list(results.values())
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--suite", choices=list(DATASETS), action="append")
+def main(argv: list[str] | None = None, *, fresh: bool = False) -> None:
+    """Run a fresh suite or collect resumable release measurements."""
+    parser = argparse.ArgumentParser(description="Run isolated cold and warm benchmarks.")
+    if fresh:
+        parser.add_argument("suite", nargs=1, choices=tuple(DATASETS))
+        parser.add_argument("--sample", type=int)
+        parser.add_argument("--repeats", type=int)
+        parser.add_argument("--baseline", type=Path)
+    else:
+        parser.add_argument("--suite", choices=tuple(DATASETS), action="append")
+        parser.add_argument(
+            "--terminal-timeout",
+            type=float,
+            help="final limit for a single series after a timeout",
+        )
     parser.add_argument("--dataset", action="append")
     parser.add_argument("--model", action="append")
     parser.add_argument("--library", action="append")
     parser.add_argument("--threads", type=int, default=1)
-    parser.add_argument("--timeout", type=float, default=120)
     parser.add_argument(
-        "--terminal-timeout",
-        type=float,
-        default=TERMINAL_TIMEOUT,
-        help="final limit for a single series after a timeout",
+        "--timeout", type=float, default=1800 if fresh else 120, help="seconds per replicate"
     )
     parser.add_argument("--output", type=Path)
-    args = parser.parse_args()
-    output = (
-        args.output or ROOT / "benchmarks/results" / f"{date.today()}-{machine()['machine']}.json"
-    )
+    parser.add_argument("--list", action="store_true", help="list cells without running them")
+    parser.set_defaults(sample=None, repeats=3, terminal_timeout=TERMINAL_TIMEOUT)
+    args = parser.parse_args(argv)
+    if min(args.threads, args.timeout, args.repeats, args.terminal_timeout) <= 0:
+        parser.error("threads, timeouts and repeats must be positive")
+    if args.sample is not None and args.sample < 1:
+        parser.error("sample must be positive")
+    # Ad hoc runs allow dataset overrides, including the offline synthetic panel.
+    datasets = args.dataset if fresh and args.dataset else [None]
     plan = [
         cell
-        for suite in (args.suite or DATASETS)
-        for cell in cells(suite, threads=args.threads)
+        for suite in args.suite or DATASETS
+        for dataset in datasets
+        for cell in cells(suite, threads=args.threads, dataset=dataset, sample=args.sample)
         if (not args.dataset or cell.dataset in args.dataset)
         and (not args.model or cell.model in args.model)
         and (not args.library or cell.library in args.library)
     ]
-    if not plan or args.timeout <= 0:
-        parser.error("Choose at least one benchmark and a positive timeout")
-    measure(plan, output, args.timeout, terminal_timeout=args.terminal_timeout)
+    if not plan:
+        parser.error("no benchmark cells match the selected filters")
+    if args.list:
+        for cell in plan:
+            sys.stdout.write(json.dumps(asdict(cell)) + "\n")
+        return
+    output = (
+        args.output or ROOT / "benchmarks/results" / f"{date.today()}-{machine()['machine']}.json"
+    )
+    rows = measure(
+        plan,
+        output,
+        args.timeout,
+        repeats=args.repeats,
+        fresh=fresh,
+        terminal_timeout=args.terminal_timeout,
+    )
+    if fresh:
+        show_results(rows, output, args.baseline)
 
 
 if __name__ == "__main__":
