@@ -43,7 +43,7 @@ The **Tests** workflow runs the core Python and Rust suites once on
 Linux with Python 3.13. The nightly **Reference parity** workflow runs
 the reference tests on the same platform with current upstream packages
 and stable Polars. It refreshes the Linux volatility, neural, tabular,
-TimeGPT, metric, feature and hierarchy fixtures in the checkout.
+metric, feature and hierarchy fixtures in the checkout.
 The other statistical checks use the saved forecasts from Apple Silicon
 to preserve the numerical backend used for the published comparisons.
 

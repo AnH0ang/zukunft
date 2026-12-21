@@ -93,13 +93,12 @@ Install the torch extra. Multivariate networks need aligned series and the same 
 
 ## Pretrained models
 
-Choose the extra matching the lowercase class name. Native quantiles can be interpolated within the checkpoint’s range. TimeGPT sends its inputs to Nixtla.
+Choose the extra matching the lowercase class name. Native quantiles can be interpolated within the checkpoint’s range.
 
 | Class | Family | Inputs | Intervals |
 | --- | --- | --- | --- |
 | [Chronos](api/models.md#zukunft.models.Chronos) | Checkpoint | Target, known and observed (Chronos-2 and Chronos-3) | Native |
 | [TimesFM](api/models.md#zukunft.models.TimesFM) | Checkpoint | Target, plus static and known with JAX and scikit-learn | Native |
-| [TimeGPT](api/models.md#zukunft.models.TimeGPT) | Hosted | Target, known and observed | Native |
 
 ## Combined models
 

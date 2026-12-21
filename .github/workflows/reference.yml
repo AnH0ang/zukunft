@@ -25,14 +25,14 @@ jobs:
 
       - name: Install current reference packages and stable Polars
         run: >-
-          uv sync --group reference --extra gbm --extra torch --extra timegpt
+          uv sync --group reference --extra gbm --extra torch
           --upgrade-group reference --upgrade-package polars --prerelease disallow
 
       # Keep the published statistical fits generated with Apple Accelerate.
       # Volatility needs the runner's own SciPy and OpenBLAS combination.
       - name: Refresh Linux reference fixtures
         run: |
-          for fixture in volatility tensors neural_windows timegpt tabular metrics ts ts_extra hierarchy; do
+          for fixture in volatility tensors neural_windows tabular metrics ts ts_extra hierarchy; do
             uv run --no-sync python -m "tools.reference.$fixture"
           done
 

@@ -32,19 +32,12 @@ def model_row(module: ModuleType, name: str) -> tuple[str, str, str]:
             "Quantile and distribution losses",
         )
     if module is pretrained:
-        m = (
-            cls()
-            if name == "TimeGPT"
-            else cls("amazon/chronos-2" if name == "Chronos" else "checkpoint")
-        )
         roles = "Target"
         if name == "TimesFM":
             roles += ", plus static and known with JAX and scikit-learn"
-        elif m.capabilities.known:
-            roles += ", known and observed"
-            if name == "Chronos":
-                roles += " (Chronos-2 and Chronos-3)"
-        return ("Hosted" if name == "TimeGPT" else "Checkpoint"), roles, "Native"
+        elif name == "Chronos" and cls("amazon/chronos-2").capabilities.known:
+            roles += ", known and observed (Chronos-2 and Chronos-3)"
+        return "Checkpoint", roles, "Native"
     roles = {
         "Stack": "Member predictions",
         "Ensemble": "Member predictions",
@@ -91,7 +84,7 @@ def catalogue() -> str:
             "Pretrained models",
             pretrained,
             "Choose the extra matching the lowercase class name. Native quantiles can be "
-            "interpolated within the checkpoint’s range. TimeGPT sends its inputs to Nixtla.",
+            "interpolated within the checkpoint’s range.",
         ),
         (
             "Combined models",
