@@ -31,5 +31,5 @@
 - Aligned training windows, scaling, losses and the NHITS, NBEATS,
   PatchTST and TFT training runs with NeuralForecast.
 
-The [verification report](https://anh0ang.github.io/zukunft/development/verification/)
-records the tested combinations, measurements and operational limits.
+The [benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
+compares runtime, memory use and forecast accuracy.

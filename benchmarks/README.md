@@ -128,5 +128,5 @@ The documentation notebook reads the JSON file listed in
 after verification. A single suite produces a workflow artifact. For separate
 forecast-vector diagnostics, run `python -m tools.reference.diagnose`
 and `python -m tools.reference.neural` in the corresponding environments
-with `PYTHONPATH=src`. These diagnostics use the fixture and neural splits
-described in the verification report.
+with `PYTHONPATH=src`. The [benchmark notebook](../docs/benchmarks/results.ipynb)
+describes the statistical and neural holdouts and displays the results.
