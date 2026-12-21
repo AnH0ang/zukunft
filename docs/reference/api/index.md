@@ -162,7 +162,6 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`Ensemble`](models.md#zukunft.models.Ensemble) | Combine named members on their original target scale. |
 | [`Ensemble.replace`](models.md#zukunft.models.Ensemble.replace) | Return a variant of the combination. |
 | [`FEDformer`](models.md#zukunft.models.FEDformer) | Fourier mode mixing with trend decomposition. |
-| [`FlowState`](models.md#zukunft.models.FlowState) | Use a FlowState checkpoint for point and quantile forecasts. |
 | [`GARCH`](models.md#zukunft.models.GARCH) | Model conditional variance with lagged squared innovations and variances. |
 | [`GRU`](models.md#zukunft.models.GRU) | Gated recurrent encoder. |
 | [`HINT`](models.md#zukunft.models.HINT) | Mixture forecasting with optional linear hierarchical reconciliation. |
@@ -179,7 +178,6 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`MLP`](models.md#zukunft.models.MLP) | Feed-forward model over flattened windows. |
 | [`MLPMultivariate`](models.md#zukunft.models.MLPMultivariate) | Dense forecasts of all series in one output layer. |
 | [`MSTL`](models.md#zukunft.models.MSTL) | Decompose multiple seasonal cycles by LOESS and forecast the adjusted series. |
-| [`Moirai`](models.md#zukunft.models.Moirai) | Use a Moirai or Moirai 2 checkpoint. |
 | [`MultiOutput`](models.md#zukunft.models.MultiOutput) | Fit a single regressor with a matrix of targets. |
 | [`NBEATS`](models.md#zukunft.models.NBEATS) | Residual stacks with learned backcast and forecast bases. |
 | [`NBEATSx`](models.md#zukunft.models.NBEATSx) | Residual basis expansion with exogenous inputs. |
@@ -208,11 +206,8 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`TSB`](models.md#zukunft.models.TSB) | Smooth demand size and the probability of occurrence. |
 | [`TSMixer`](models.md#zukunft.models.TSMixer) | Alternating temporal and cross-series mixing. |
 | [`TSMixerx`](models.md#zukunft.models.TSMixerx) | Time and series mixing with exogenous inputs. |
-| [`TTM`](models.md#zukunft.models.TTM) | Use a Tiny Time Mixer checkpoint for point or multi-quantile forecasts. |
-| [`TTM.capabilities`](models.md#zukunft.models.TTM.capabilities) | Check local quantile settings and defer hub head validation to fit. |
 | [`Theta`](models.md#zukunft.models.Theta) | Combine the trend and smoothed theta lines. |
 | [`TiDE`](models.md#zukunft.models.TiDE) | Residual dense encoder with a temporal decoder. |
-| [`TiRex`](models.md#zukunft.models.TiRex) | Use the TiRex PyTorch inference backend. |
 | [`TimeGPT`](models.md#zukunft.models.TimeGPT) | Send declared model inputs to the Nixtla service when predicting. |
 | [`TimeLLM`](models.md#zukunft.models.TimeLLM) | Reprogram temporal patches into a frozen language model. |
 | [`TimeMixer`](models.md#zukunft.models.TimeMixer) | Mix trend and seasonal signals at multiple temporal resolutions. |
@@ -220,7 +215,6 @@ For a task-based route, start with the [feature guide](../index.md).
 | [`TimesFM`](models.md#zukunft.models.TimesFM) | Load a TimesFM 2.5 PyTorch checkpoint. |
 | [`TimesFM.capabilities`](models.md#zukunft.models.TimesFM.capabilities) | Enable XReg when both optional regression dependencies are available. |
 | [`TimesNet`](models.md#zukunft.models.TimesNet) | Two-dimensional convolutions over dominant temporal periods. |
-| [`Toto`](models.md#zukunft.models.Toto) | Forecast with Datadog Toto and its sampling decoder. |
 | [`VanillaTransformer`](models.md#zukunft.models.VanillaTransformer) | Self-attention over time with positional embeddings. |
 | [`WindowAverage`](models.md#zukunft.models.WindowAverage) | Average the last window observations. |
 | [`XLinear`](models.md#zukunft.models.XLinear) | Cross-series linear regression on smooth and residual components. |
@@ -236,7 +230,7 @@ The links below show each shared method on one model in the family. Each class a
 | --- | --- |
 | Combined | [`replace`](models.md#zukunft.models.Bag.replace) |
 | Neural | [`capabilities`](models.md#zukunft.models.Autoformer.capabilities), [`fit`](models.md#zukunft.models.Autoformer.fit), [`inputs`](models.md#zukunft.models.Autoformer.inputs), [`replace`](models.md#zukunft.models.Autoformer.replace) |
-| Pretrained | [`fit`](models.md#zukunft.models.Chronos.fit), [`inputs`](models.md#zukunft.models.Chronos.inputs), [`replace`](models.md#zukunft.models.Chronos.replace), [`capabilities`](models.md#zukunft.models.FlowState.capabilities) |
+| Pretrained | [`fit`](models.md#zukunft.models.Chronos.fit), [`inputs`](models.md#zukunft.models.Chronos.inputs), [`replace`](models.md#zukunft.models.Chronos.replace), [`capabilities`](models.md#zukunft.models.TimeGPT.capabilities) |
 | Statistical | [`bind`](models.md#zukunft.models.ADIDA.bind), [`fit_frame`](models.md#zukunft.models.ADIDA.fit_frame), [`inputs`](models.md#zukunft.models.ADIDA.inputs), [`insample_frame`](models.md#zukunft.models.ADIDA.insample_frame), [`predict_frame`](models.md#zukunft.models.ADIDA.predict_frame), [`replace`](models.md#zukunft.models.ADIDA.replace), [`update_frame`](models.md#zukunft.models.ADIDA.update_frame) |
 | Tabular | [`capabilities`](models.md#zukunft.models.Direct.capabilities), [`fit`](models.md#zukunft.models.Direct.fit), [`inputs`](models.md#zukunft.models.Direct.inputs), [`replace`](models.md#zukunft.models.Direct.replace), [`training_frame`](models.md#zukunft.models.Direct.training_frame) |
 
