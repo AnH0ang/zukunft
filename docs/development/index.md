@@ -42,14 +42,20 @@ reads stored measurements.
 ## Distribution
 
 The workspace version in `Cargo.toml` supplies the Python package version.
+Update `Cargo.lock`, the source-only version fallback in
+`src/zukunft/__init__.py` and `CHANGELOG.md` together with that version.
 The release workflow builds a source distribution and one CPython 3.13
 stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
 The same wheel is tested on each supported CPython minor release.
 
-Manual dispatch builds and tests artifacts. The optional TestPyPI input
-enables a separate trusted publisher. A pushed version tag must match the
+Running **Wheels and release** manually builds and tests artifacts. The optional
+TestPyPI input enables a separate trusted publisher. Wait for this dry run,
+Lint, Tests, Documentation and Benchmark to pass on the same commit before
+tagging. A pushed version tag must match the
 built distributions before the PyPI publisher can run. The GitHub release
 uses the changelog and attaches the distributions. The documentation
-workflow deploys the tagged site to GitHub Pages. These publication jobs
+workflow deploys the tagged site to GitHub Pages. You can also publish the
+site independently by running **Documentation** manually on `main`.
+These publication jobs
 require the corresponding repository environments and hosting settings.

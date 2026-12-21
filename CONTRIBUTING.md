@@ -2,7 +2,7 @@
 
 Use Python 3.13 or later, Rust from `rust-toolchain.toml`, uv and just.
 Run `just setup` from the repository root. For local work on the optional
-families use `uv sync --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays --group docs`.
+families use `uv sync --python 3.13 --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays --group docs`.
 Run `just build` after editing Rust. The extension and the installed Polars
 runtime must use compatible plugin interfaces.
 
@@ -25,7 +25,9 @@ Python lines.
   Run `uv run --no-sync python tools/reference/volatility_host.py` before
   the first test run on a platform without a checked-in volatility fixture.
   It runs StatsForecast in an isolated environment with the host's SciPy
-  and NumPy versions.
+  and NumPy versions. For SciPy 1.16 and later on Linux x86-64, use
+  the same OpenBLAS kernel for generation and testing. The filename
+  records the kernel loaded by SciPy.
 - Run the relevant benchmark suite with `just bench`. Record the host,
   dataset, model, sample size, lock file and thread count with published results.
 
@@ -58,5 +60,7 @@ environment on every supported CPython version. Confirm that GitHub Pages
 uses the Actions deployment source and that PyPI trusts the
 `AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
 For the first publication, register a pending publisher in the PyPI account.
+Wait for Lint, Tests, Documentation, Benchmark and the dry run of Wheels
+and release to pass on that exact commit before pushing the version tag.
 Pushing the corresponding `v` tag triggers another wheel build, smoke tests,
 publication, the GitHub release and documentation deployment.

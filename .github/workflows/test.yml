@@ -47,6 +47,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - run: uv sync --locked --extra ${{ matrix.extra }}
       - run: uv pip check
+      - run: uv run --no-sync python tools/reference/volatility_host.py
       - name: Load the upstream inference code with the tested Python 3.13 runtime
         if: matrix.extra == 'moirai' || matrix.extra == 'toto'
         env:
@@ -79,6 +80,7 @@ jobs:
           python-version: '3.13'
       - uses: Swatinem/rust-cache@v2
       - run: uv sync --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays
+      - run: uv run --no-sync python tools/reference/volatility_host.py
       - uses: actions/download-artifact@v7
         with:
           pattern: coverage-*
@@ -115,4 +117,5 @@ jobs:
       - run: rustup component add llvm-tools-preview
       - run: cargo install cargo-llvm-cov --version 0.9.4 --locked
       - run: uv sync --locked --no-install-project
+      - run: uv run --no-sync python tools/reference/volatility_host.py
       - run: uv run --no-sync bash tools/rust_coverage.sh
