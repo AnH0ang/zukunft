@@ -397,7 +397,7 @@ The links below show each shared method on one model in the family. Each class a
 | [`count_below`](ts.md#zukunft.ts.count_below) | Return the fraction of observations less than or equal to a threshold. |
 | [`count_below_mean`](ts.md#zukunft.ts.count_below_mean) | Count observations strictly less than the series mean. |
 | [`cwt_coefficients`](ts.md#zukunft.ts.cwt_coefficients) | Extract a Mexican-hat wavelet coefficient at a given scale and position. |
-| [`efficient`](ts.md#zukunft.ts.efficient) | Build the preset of 782 time-series summaries and parameter combinations. |
+| [`efficient`](ts.md#zukunft.ts.efficient) | Build the preset of 784 time-series summaries and parameter combinations. |
 | [`energy_ratio_by_chunks`](ts.md#zukunft.ts.energy_ratio_by_chunks) | Measure the fraction of total squared energy in one consecutive segment. |
 | [`fft_aggregated`](ts.md#zukunft.ts.fft_aggregated) | Summarize the frequency indices weighted by Fourier magnitude. |
 | [`fft_coefficient`](ts.md#zukunft.ts.fft_coefficient) | Extract a component of one discrete Fourier coefficient. |

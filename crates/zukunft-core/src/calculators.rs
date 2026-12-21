@@ -1,6 +1,7 @@
 //! Scalar time-series reductions that require numerical kernels.
 use crate::numerics::{autocorrelation, mean};
 use nalgebra::{DMatrix, DVector};
+use rustfft::{num_complex::Complex, FftPlanner};
 use serde::Deserialize;
 use serde_json::Value;
 use statrs::distribution::{ContinuousCDF, StudentsT};
@@ -144,12 +145,11 @@ fn coefficient(y: &[f64], k: usize) -> (f64, f64) {
 }
 
 fn spectral_moment(y: &[f64], kind: &str) -> f64 {
-    let weights: Vec<_> = (0..=y.len() / 2)
-        .map(|k| {
-            let (a, b) = coefficient(y, k);
-            a.hypot(b)
-        })
-        .collect();
+    let mut bins: Vec<_> = y.iter().map(|&v| Complex::new(v, 0.)).collect();
+    FftPlanner::new()
+        .plan_fft_forward(y.len())
+        .process(&mut bins);
+    let weights: Vec<_> = bins[..=y.len() / 2].iter().map(|bin| bin.norm()).collect();
     let sum = weights.iter().sum::<f64>();
     let moment = |power: i32, center: f64| {
         weights
@@ -165,7 +165,7 @@ fn spectral_moment(y: &[f64], kind: &str) -> f64 {
         "centroid" => c,
         "variance" => v,
         "skew" if v >= 0.5 => moment(3, c) / v.powf(1.5),
-        "kurtosis" if v >= 0.5 => (moment(4, c) + 3. * (c.powi(4) - c)) / (v * v),
+        "kurtosis" if v >= 0.5 => moment(4, c) / (v * v),
         _ => f64::NAN,
     }
 }
@@ -180,18 +180,19 @@ fn welch(y: &[f64]) -> Vec<f64> {
         .collect();
     let denom = hann.iter().map(|w| w * w).sum::<f64>();
     let mut spectrum = vec![0.; n / 2 + 1];
+    let fft = FftPlanner::new().plan_fft_forward(n);
+    let mut scratch = vec![Complex::default(); fft.get_inplace_scratch_len()];
+    let mut bins = vec![Complex::default(); n];
     let mut frames = 0;
     for segment in y.windows(n).step_by(n - n / 2) {
         let baseline = mean(segment);
-        let x: Vec<_> = segment
-            .iter()
-            .zip(&hann)
-            .map(|(v, w)| (v - baseline) * w)
-            .collect();
+        for ((bin, v), w) in bins.iter_mut().zip(segment).zip(&hann) {
+            *bin = Complex::new((v - baseline) * w, 0.);
+        }
+        fft.process_with_scratch(&mut bins, &mut scratch);
         for (k, p) in spectrum.iter_mut().enumerate() {
-            let (a, b) = coefficient(&x, k);
             let scale = if k == 0 || k * 2 == n { 1. } else { 2. };
-            *p += scale * (a * a + b * b) / denom;
+            *p += scale * bins[k].norm_sqr() / denom;
         }
         frames += 1;
     }

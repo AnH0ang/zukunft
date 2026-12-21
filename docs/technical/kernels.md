@@ -171,3 +171,12 @@ Their inputs and output shapes differ from the forecasting kernels.
 For example, `ndiffs` returns a single unsigned integer, while
 `stl_seasonal` returns a seasonal value for each input row and requires
 two complete cycles.
+
+For `fft_aggregated`, RustFFT computes the spectrum once per reduction.
+The weights are the magnitudes of bins from zero through half the input
+length, inclusive. The centroid is the weighted mean bin index. Variance,
+skewness and kurtosis use distances from this centroid. Kurtosis is the
+fourth central moment divided by the squared variance. Both higher moments
+are undefined below a variance of 0.5. Welch power estimates use overlapping
+windows of up to 256 values, subtract each window's mean, apply a Hann
+window and average the resulting power spectra.
