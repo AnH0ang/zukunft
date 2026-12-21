@@ -83,10 +83,6 @@ class Native(Uncertainty):
 def native() -> Native:
     """Ask each fitted model for its own quantiles.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     Uncertainty
@@ -123,10 +119,6 @@ class QuantileRegression(Uncertainty):
 
 def quantile_regression() -> QuantileRegression:
     """Train a separate direct estimator for each quantile.
-
-    Parameters
-    ----------
-    None
 
     Returns
     -------

@@ -16,15 +16,8 @@ from .base import Stage
 class Transform(Protocol):
     """Frame protocol for custom path-dependent transforms.
 
-    Parameters
-    ----------
-    name : str
-        Unique identifier of the state frame.
-
-    Returns
-    -------
-    Transform
-        A stage implementing fit, apply and invert.
+    Give each stage a unique `name` to identify the state frame returned by
+    `fit`. Both `apply` and `invert` receive that frame.
 
     Examples
     --------

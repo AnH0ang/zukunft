@@ -68,21 +68,9 @@ class Capabilities(Spec):
 class LocalModel(Protocol):
     """One dictionary of Polars-compatible state per series.
 
-    Parameters
-    ----------
-    y : pl.Series
-        Target history for one series.
-    X : pl.DataFrame | None
-        Optional frame of available covariates.
-    h : int
-        Forecast horizon resolved to a whole number of steps.
-    quantiles : Sequence[float] | None
-        Requested quantile probabilities between zero and one.
-
-    Returns
-    -------
-    dict or DataFrame
-        Fit returns one state record. Predict returns one row per future time.
+    Both methods receive the horizon `h` in steps and the requested `quantiles`
+    as probabilities between zero and one, or `None` for point forecasts.
+    The covariate frame `X` is `None` when no covariates are available.
 
     Examples
     --------
@@ -101,7 +89,10 @@ class LocalModel(Protocol):
     def fit(
         self, y: pl.Series, X: pl.DataFrame | None, *, h: int, quantiles: Sequence[float] | None
     ) -> dict[str, Any]:
-        """Estimate one series and return its state as named values."""
+        """Fit the target history `y` and covariates `X` for one series.
+
+        Return a state dictionary whose names do not overlap the series keys.
+        """
         ...
 
     def predict(
@@ -112,28 +103,18 @@ class LocalModel(Protocol):
         h: int,
         quantiles: Sequence[float] | None,
     ) -> pl.DataFrame:
-        """Return one prediction per future step for this series."""
+        """Predict from the fitted `state` and future covariates `X`.
+
+        Return `h` rows with a `pred` column and any requested quantile columns.
+        """
         ...
 
 
 class GlobalModel(Protocol):
     """A model trained on batches of complete series.
 
-    Parameters
-    ----------
-    batches : Iterator[Batch]
-        Iterator of complete batches for training.
-    batch : Batch
-        A panel batch including future rows for prediction.
-    h : int
-        Forecast horizon resolved to a whole number of steps.
-    quantiles : Sequence[float] | None
-        Requested quantile probabilities between zero and one.
-
-    Returns
-    -------
-    object or DataFrame
-        Fitting returns a payload. Prediction includes series keys and time.
+    Both methods receive the horizon `h` in steps and the requested `quantiles`
+    as probabilities between zero and one, or `None` for point forecasts.
 
     Examples
     --------
@@ -151,11 +132,14 @@ class GlobalModel(Protocol):
     capabilities: Capabilities
 
     def fit(self, batches: Iterator[Batch], *, h: int, quantiles: Sequence[float] | None) -> Any:
-        """Learn shared parameters from batches of complete series."""
+        """Iterate over training `batches` and return a shared fitted state."""
         ...
 
     def predict(
         self, state: Any, batch: Batch, *, h: int, quantiles: Sequence[float] | None
     ) -> pl.DataFrame:
-        """Return forecasts with key and timestamp columns for each series."""
+        """Predict from the fitted `state` and a `batch` of history and future rows.
+
+        Include the series keys and timestamp alongside each prediction.
+        """
         ...

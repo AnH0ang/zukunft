@@ -24,10 +24,6 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The tests under tests/ported adapt cases from Nixtla's statsforecast and
-mlforecast under Apache-2.0 and statsmodels under its BSD license below.
-Each file identifies the source revision. The tests use zukunft's public API.
-
 AirPassengers is the monthly airline passenger series from the R datasets
 package (Box and Jenkins, Time Series Analysis, Forecasting and Control).
 M3 and M4 reference samples originate from the Makridakis forecasting
