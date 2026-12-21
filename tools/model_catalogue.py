@@ -44,11 +44,7 @@ def _row(module: ModuleType, name: str) -> tuple[str, str, str]:
             roles += ", known and observed"
             if name == "Chronos":
                 roles += " (Chronos-2 and Chronos-3)"
-        return (
-            ("Hosted" if name == "TimeGPT" else "Checkpoint"),
-            roles,
-            ("Native with a multi-quantile head" if name == "TTM" else "Native"),
-        )
+        return ("Hosted" if name == "TimeGPT" else "Checkpoint"), roles, "Native"
     roles = {
         "Stack": "Member predictions",
         "Ensemble": "Member predictions",
