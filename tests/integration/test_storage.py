@@ -1,14 +1,15 @@
 """Model payloads, portable input snapshots and version checks."""
 
 import json
+from contextlib import contextmanager
 
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
-from zukunft import _engine, features
-from zukunft.models import combined
+from zukunft import engine, features
+from zukunft.models.combined.hurdle import PositiveRegressor, ProbabilityRegressor
 
 
 def test_nested_snapshot(tmp_path):
@@ -41,17 +42,30 @@ def test_incompatible_versions(tmp_path):
         zk.load(tmp_path)
 
 
-def _save_legacy(fit, path, monkeypatch):
+@contextmanager
+def historical_name(patch, cls, module, name):
+    """Make pickle emit the class path used by a previous release."""
+    patch.setattr(module, name, cls, raising=False)
+    patch.setattr(cls, "__module__", module.__name__)
+    original = cls.__qualname__
+    cls.__qualname__ = name
+    try:
+        yield
+    finally:
+        cls.__qualname__ = original
+
+
+def save_legacy(fit, path, monkeypatch):
     """Write the old pickle names and state dictionaries with the installed Polars."""
-    families = (
-        zk.adjustments.Adjustment,
-        features.Scope,
-        zk.Metric,
-        zk.outliers.Detector,
-        zk.preprocessing.Stage,
-        zk.transforms.Stage,
-        zk.uncertainty.Uncertainty,
-    )
+    families = {
+        zk.adjustments.Adjustment: "zukunft.adjustments",
+        features.Scope: "zukunft.features",
+        zk.Metric: "zukunft.metrics",
+        zk.outliers.Detector: "zukunft.outliers",
+        zk.preprocessing.Stage: "zukunft.preprocessing",
+        zk.transforms.Stage: "zukunft.transforms",
+        zk.uncertainty.Uncertainty: "zukunft.uncertainty",
+    }
 
     def legacy_state(value):
         base = next(cls for cls in families if isinstance(value, cls))
@@ -61,12 +75,14 @@ def _save_legacy(fit, path, monkeypatch):
         return object.__new__, (base,), state
 
     with monkeypatch.context() as patch:
-        for cls in families:
+        for cls, module in families.items():
+            patch.setattr(cls, "__module__", module)
             patch.setattr(cls, "__reduce__", legacy_state)
-        for cls in (combined._Positive, combined._Probability):
-            patch.setattr(cls, "__module__", _engine.__name__)
-            patch.setattr(_engine, cls.__name__, cls, raising=False)
-        fit.save(path)
+        with (
+            historical_name(patch, PositiveRegressor, engine, "_Positive"),
+            historical_name(patch, ProbabilityRegressor, engine, "_Probability"),
+        ):
+            fit.save(path)
     versions = path / "versions.json"
     stamp = json.loads(versions.read_text())
     del stamp["format"]
@@ -91,7 +107,7 @@ def test_legacy_intervals_and_stages(tmp_path, monkeypatch, uncertainty, transfo
     )
     fit = fc.fit(p, 3, [0.25, 0.75])
     expected = fit.predict()
-    _save_legacy(fit, tmp_path, monkeypatch)
+    save_legacy(fit, tmp_path, monkeypatch)
     loaded = zk.load(tmp_path)
     assert loaded.spec.models["last"].transforms == (transform,)
     assert loaded.spec.preprocessing == fc.preprocessing
@@ -113,7 +129,7 @@ def test_legacy_metric_formulas_survive_renaming(tmp_path, monkeypatch):
         f"blend{i}": zk.models.Ensemble("last", metric=score) for i, score in enumerate(metrics)
     }
     fc = zk.Forecaster({"last": zk.models.Naive(), **models})
-    _save_legacy(fc.fit(zk.datasets.air_passengers().train, 2), tmp_path, monkeypatch)
+    save_legacy(fc.fit(zk.datasets.air_passengers().train, 2), tmp_path, monkeypatch)
     restored = zk.load(tmp_path).spec.models
     for i, expected in enumerate(metrics):
         actual = restored[f"blend{i}"].metric
@@ -122,13 +138,37 @@ def test_legacy_metric_formulas_survive_renaming(tmp_path, monkeypatch):
         assert actual.expr.meta.eq(expected.expr)
 
 
+def test_snapshot_from_before_the_module_split(tmp_path, monkeypatch):
+    p = zk.datasets.synthetic(3, length=30, h=2).train
+    scale = zk.transforms.scale(by="id")
+    score = zk.metrics.mase(2)
+    fc = zk.Forecaster(
+        {
+            "last": zk.models.Naive(transforms=[scale]),
+            "average": zk.models.HistoricAverage(),
+            "best": zk.models.Ensemble("last", "average", method="best", metric=score),
+        }
+    )
+    fit = fc.fit(p, 2)
+    with monkeypatch.context() as patch:
+        patch.setattr(zk.Fitted, "__module__", "zukunft.forecaster")
+        with (
+            historical_name(patch, type(scale), zk.transforms, "_Scale"),
+            historical_name(patch, type(score), zk.metrics, "_MASE"),
+        ):
+            fit.save(tmp_path)
+    restored = zk.load(tmp_path)
+    assert_frame_equal(restored.predict(), fit.predict())
+    assert_frame_equal(restored.spec.forecast(p, 2), fit.predict())
+
+
 def test_legacy_nested_estimators_and_scopes(tmp_path, monkeypatch):
     sklearn = pytest.importorskip("sklearn.linear_model")
     feature = zk.window(zk.lag("y", 1).mean().alias("mean"), 2)
     model = zk.models.Hurdle(sklearn.LogisticRegression(), sklearn.Ridge(), features=[feature])
     p = zk.datasets.synthetic(3, length=30, h=2).train
     fit = zk.Forecaster({"hurdle": model}).fit(p, 2)
-    _save_legacy(fit, tmp_path, monkeypatch)
+    save_legacy(fit, tmp_path, monkeypatch)
     loaded = zk.load(tmp_path)
     assert_frame_equal(loaded.predict(), fit.predict())
     assert_frame_equal(loaded.predict(data=p), fit.predict())
@@ -140,7 +180,7 @@ def test_unknown_legacy_kind(tmp_path, monkeypatch):
     fit = fc.fit(zk.datasets.air_passengers().train, 2)
     with monkeypatch.context() as patch:
         patch.setattr(type(fc.uncertainty), "kind", "obsolete")
-        _save_legacy(fit, tmp_path, patch)
+        save_legacy(fit, tmp_path, patch)
     with pytest.raises(ValueError, match="Unknown saved Uncertainty kind 'obsolete'"):
         zk.load(tmp_path)
 

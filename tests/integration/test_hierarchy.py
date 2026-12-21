@@ -31,7 +31,7 @@ def test_additive(method):
     ].to_list() == pytest.approx([sum(df["y"][7::8])] * 3, rel=1e-5)
 
 
-def _grouped():
+def grouped_panel():
     df = pl.DataFrame(
         {
             "store": ["A"] * 26 + ["B"] * 26,
@@ -56,7 +56,7 @@ def _grouped():
 
 
 def test_crossed_and_static_dimensions():
-    p = _grouped()
+    p = grouped_panel()
     hier = zk.Hierarchy([], ["region"], ["category"], p.keys)
     grouped = p.aggregate(hier, covariates={"price": "mean", "visits": pl.col("visits").max()})
     df = grouped.frame.collect()
@@ -79,7 +79,7 @@ def test_crossed_and_static_dimensions():
 
 
 def test_structurally_absent_covariates():
-    p = _grouped()
+    p = grouped_panel()
     hier = zk.Hierarchy([], ["store"], p.keys)
     grouped = p.aggregate(hier)
     assert grouped.frame.filter(pl.col("level") == "total").collect()["price"].null_count() == 13
@@ -98,7 +98,7 @@ def test_structurally_absent_covariates():
 
 
 def test_reconcile_paths_then_quantiles():
-    p = _grouped()
+    p = grouped_panel()
     hier = zk.Hierarchy([], ["store"], p.keys)
     panel = p.aggregate(hier, covariates={"price": "mean"})
     fc = zk.Forecaster(
@@ -130,7 +130,7 @@ def test_tabular_null_keys_survive_aggregation():
         def predict(self, X):
             return np.asarray(X[:, -1], dtype=float)
 
-    p = _grouped()
+    p = grouped_panel()
     hier = zk.Hierarchy([], ["store"], p.keys)
     levels = p.aggregate(hier, covariates={"price": "mean"})
     m = zk.models.Recursive(Lag(), features=[zk.lag("y", 1)], exclude=["region"])
@@ -143,7 +143,7 @@ def test_tabular_null_keys_survive_aggregation():
 
 @pytest.mark.parametrize("method", ["bottom_up", "ols", "wls_struct"])
 def test_bare_frame_per_model_and_missing_levels(method):
-    p = _grouped()
+    p = grouped_panel()
     hier = zk.Hierarchy([], ["store"], p.keys)
     panel = p.aggregate(hier, covariates={"price": "mean"})
     fc = zk.Forecaster({"a": zk.models.Constant(-2), "b": zk.models.Constant(1)})
@@ -159,7 +159,7 @@ def test_bare_frame_per_model_and_missing_levels(method):
 
 
 def test_conformal_paths_stay_coherent():
-    p = _grouped()
+    p = grouped_panel()
     hier = zk.Hierarchy([], ["region"], p.keys)
     panel = p.aggregate(hier, covariates={"price": "mean"})
     fc = zk.Forecaster(
@@ -203,7 +203,7 @@ def test_invalid_hierarchy(levels, message):
 
 
 def test_weighted_aggregates_and_validation():
-    base = _grouped()
+    base = grouped_panel()
     p = base.replace(frame=base.frame.with_columns(w=pl.lit(2.5)), weight="w")
     hier = zk.Hierarchy([], p.keys)
     alternative = hier.replace(levels=[[], ["store"], p.keys])

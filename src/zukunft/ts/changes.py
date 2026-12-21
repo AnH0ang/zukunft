@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from .expressions import Column, _alias, _input
+from .expressions import Column, feature_alias, input_expr
 
 
 def absolute_sum_of_changes(x: Column) -> pl.Expr:
@@ -30,8 +30,8 @@ def absolute_sum_of_changes(x: Column) -> pl.Expr:
     >>> df.select(ts.absolute_sum_of_changes("value")).item()
     4.0
     """
-    y = _input(x)
-    return (y.diff().abs().sum()).alias(_alias(x, "absolute_sum_of_changes"))
+    y = input_expr(x)
+    return (y.diff().abs().sum()).alias(feature_alias(x, "absolute_sum_of_changes"))
 
 
 def change_quantiles(x: Column, ql: float, qh: float, isabs: bool, f_agg: str) -> pl.Expr:
@@ -67,7 +67,7 @@ def change_quantiles(x: Column, ql: float, qh: float, isabs: bool, f_agg: str) -
     >>> df.select(ts.change_quantiles("value", 0.2, 0.8, True, "mean")).item()
     1.5
     """
-    y = _input(x)
+    y = input_expr(x)
     if not 0 <= ql < qh <= 1:
         raise ValueError("change_quantiles requires 0 <= ql < qh <= 1.")
     low = y.quantile(ql, "linear")
@@ -86,7 +86,7 @@ def change_quantiles(x: Column, ql: float, qh: float, isabs: bool, f_agg: str) -
         pl.when(low < high)
         .then(expr.fill_null(0.0))
         .otherwise(0.0)
-        .alias(_alias(x, "change_quantiles", ql=ql, qh=qh, isabs=isabs, f_agg=f_agg))
+        .alias(feature_alias(x, "change_quantiles", ql=ql, qh=qh, isabs=isabs, f_agg=f_agg))
     )
 
 
@@ -113,8 +113,8 @@ def mean_abs_change(x: Column) -> pl.Expr:
     >>> df.select(ts.mean_abs_change("value")).item()
     1.0
     """
-    y = _input(x)
-    return (y.diff().abs().mean()).alias(_alias(x, "mean_abs_change"))
+    y = input_expr(x)
+    return (y.diff().abs().mean()).alias(feature_alias(x, "mean_abs_change"))
 
 
 def mean_change(x: Column) -> pl.Expr:
@@ -141,8 +141,8 @@ def mean_change(x: Column) -> pl.Expr:
     >>> df.select(ts.mean_change("value")).item()
     1.0
     """
-    y = _input(x)
-    return (y.diff().mean()).alias(_alias(x, "mean_change"))
+    y = input_expr(x)
+    return (y.diff().mean()).alias(feature_alias(x, "mean_change"))
 
 
 def mean_second_derivative_central(x: Column) -> pl.Expr:
@@ -169,5 +169,5 @@ def mean_second_derivative_central(x: Column) -> pl.Expr:
     >>> df.select(ts.mean_second_derivative_central("value")).item()
     1.0
     """
-    y = _input(x)
-    return (y.diff().diff().mean() / 2).alias(_alias(x, "mean_second_derivative_central"))
+    y = input_expr(x)
+    return (y.diff().diff().mean() / 2).alias(feature_alias(x, "mean_second_derivative_central"))

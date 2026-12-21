@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ._utils import Spec
+from .utils import Spec
 
 if TYPE_CHECKING:
     from .panel import Panel
@@ -91,7 +91,7 @@ class Split(Spec):
                 pl.col(panel.time).filter(pl.col(panel.target).is_not_null()).max().alias("cutoff")
             ).collect()
         else:
-            end = panel._cutoffs().select(pl.col("cutoff").max()).collect()
+            end = panel.cutoffs().select(pl.col("cutoff").max()).collect()
         if end.item() is None:
             raise ValueError("split requires at least one target")
         values = end.select(

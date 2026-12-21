@@ -7,7 +7,7 @@ import pytest
 
 torch = pytest.importorskip("torch")
 
-from zukunft.models.neural._losses import _location_scale, _normalize, _objective  # noqa: E402
+from zukunft.models.neural.losses import location_scale, normalize, training_loss  # noqa: E402
 
 DATA = Path(__file__).with_name("data")
 
@@ -21,8 +21,8 @@ def test_temporal_normalization(row: dict) -> None:
     method = {"std": "standard", "identity": None}.get(row["name"], row["name"])
     x = torch.tensor(row["past"])
     mask = torch.tensor(row["mask"]) if row["masked"] else None
-    center, scale = _location_scale(x, method, mask)
-    result = _normalize(x, center, scale, method)
+    center, scale = location_scale(x, method, mask)
+    result = normalize(x, center, scale, method)
     torch.testing.assert_close(result, torch.tensor(row["expected"]), rtol=1e-6, atol=0)
 
 
@@ -34,7 +34,7 @@ def test_temporal_normalization(row: dict) -> None:
 def test_neural_objective(row: dict) -> None:
     forecast = torch.tensor(row["forecast"], requires_grad=True)
     mask = torch.tensor(row["mask"]) if row["masked"] else None
-    result = _objective(
+    result = training_loss(
         row["name"],
         forecast,
         torch.tensor(row["y"]),

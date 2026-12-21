@@ -1,7 +1,7 @@
 //! Multiple seasonal-trend decomposition by LOESS. Smoothing and boundary
 //! conventions follow statsmodels 0.15.0's STL (BSD-3-Clause). The repeated
 //! backfitting and trend forecast follow StatsForecast 2.1.1 (Apache-2.0).
-use crate::{ets, Fit, Result, Spec, State};
+use crate::{ets, Fit, Forecast, Result, Spec, State};
 
 // Full vector blocks round their products before summation. The scalar tail
 // uses fused multiply-add. Fix this order so very small components of nearly
@@ -137,4 +137,15 @@ pub fn fit(spec: &Spec, y: &[f64], previous: Option<&State>) -> Result<Fit> {
         fit.state.seasonals.push(values[y.len() - p..].to_vec());
     }
     Ok(fit)
+}
+
+pub(super) fn predict(spec: &Spec, state: &State, h: usize) -> Forecast {
+    let mut forecast = ets::predict(spec, state, h);
+    for season in &state.seasonals {
+        for i in 0..h {
+            forecast.point[i] += season[i % season.len()];
+            forecast.seasonal[i] += season[i % season.len()];
+        }
+    }
+    forecast
 }

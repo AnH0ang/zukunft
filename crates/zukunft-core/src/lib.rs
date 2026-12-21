@@ -1,6 +1,6 @@
 //! Single-series kernels. Rows are ordered and partitioned by the caller.
-mod advanced;
 mod arima;
+mod autoregressive;
 mod basic;
 pub mod calculators;
 mod ces;
@@ -8,14 +8,15 @@ mod ets;
 pub mod garch;
 mod intervals;
 mod mfles;
+mod model;
 mod mstl;
 pub mod numerics;
 mod sarima;
-mod simulation;
 mod smoothing;
 mod tbats;
 mod theta;
 
+pub use model::Model;
 use serde::{Deserialize, Serialize};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -127,56 +128,8 @@ impl Forecast {
     }
 }
 
-/// A fit or fixed-parameter update, followed by any number of forecasts.
-pub trait Model {
-    fn fit(&self, y: &[f64], x: &[Vec<f64>], previous: Option<&State>) -> Result<Fit>;
-    fn predict(&self, state: &State, h: usize, x: &[Vec<f64>]) -> Result<Forecast>;
-}
-
 impl Spec {
     fn period(&self) -> usize {
         self.periods.first().copied().unwrap_or(1)
-    }
-}
-
-impl Model for Spec {
-    fn fit(&self, y: &[f64], x: &[Vec<f64>], previous: Option<&State>) -> Result<Fit> {
-        if y.is_empty() || y.iter().any(|v| !v.is_finite()) {
-            return Err(
-                "target must contain finite values; impute missing history before fitting".into(),
-            );
-        }
-        if x.iter()
-            .any(|col| col.len() != y.len() || col.iter().any(|v| !v.is_finite()))
-        {
-            return Err("known regressors must be complete and finite".into());
-        }
-        match self.kind.as_str() {
-            "AutoCES" => ces::fit(self, y, previous),
-            "AutoETS" | "Holt" | "HoltWinters" | "ARIMA" | "AutoARIMA" | "AutoRegressive"
-            | "Theta" | "AutoTheta" | "MSTL" | "TBATS" | "AutoTBATS" | "MFLES" | "AutoMFLES" => {
-                advanced::fit(self, y, x, previous)
-            }
-            "GARCH" | "ARCH" => garch::fit(self, y, previous),
-            _ => basic::fit(self, y, previous),
-        }
-    }
-
-    fn predict(&self, state: &State, h: usize, x: &[Vec<f64>]) -> Result<Forecast> {
-        if x.iter()
-            .any(|col| col.len() != h || col.iter().any(|v| !v.is_finite()))
-        {
-            return Err("known regressors must be complete and finite over the horizon".into());
-        }
-        if matches!(self.kind.as_str(), "GARCH" | "ARCH") {
-            return Ok(garch::predict(self, state, h));
-        }
-        if self.kind == "AutoCES" {
-            return Ok(ces::predict(self, state, h));
-        }
-        if !state.payload.is_empty() || self.kind == "AutoRegressive" || arima::supported(self) {
-            return advanced::predict(self, state, h, x);
-        }
-        basic::predict(self, state, h)
     }
 }

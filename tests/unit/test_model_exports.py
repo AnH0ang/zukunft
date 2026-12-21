@@ -1,11 +1,13 @@
 """Model discovery and compatibility with saved forecasts."""
 
+import json
 from importlib import import_module
 
 import pytest
 
 from zukunft import models, spaces
 from zukunft.models import combined, neural, pretrained, statistical, tabular
+from zukunft.persistence import restore, version_stamp
 
 
 def test_each_model_has_one_module_and_two_public_imports():
@@ -31,21 +33,32 @@ def test_neural_search_space_lives_with_its_model(name):
 
 
 @pytest.mark.parametrize(
-    "original, current, names",
+    "original, old_name, current, name",
     [
-        ("models.combined", "models.combined.hurdle", ("_Positive", "_Probability")),
-        ("models._estimators", "models.tabular._estimators", ("Encoder", "_LightGBMPoint")),
-        ("models.tabular", "models.tabular._fitted", ("_EstimatorSet", "_Fitted")),
-        ("models.pretrained", "models.pretrained._base", ("_Fitted",)),
-        ("models._training", "models.neural._training", ("FittedNetwork",)),
+        ("models.combined", "_Positive", "models.combined.hurdle", "PositiveRegressor"),
+        ("_engine", "_Probability", "models.combined.hurdle", "ProbabilityRegressor"),
+        ("models._estimators", "Encoder", "models.tabular.estimators", "Encoder"),
+        ("models._estimators", "_LightGBMPoint", "models.tabular.lightgbm", "LightGBMPoint"),
+        ("models.tabular", "_EstimatorSet", "models.tabular.fitted", "EstimatorSet"),
+        ("models.tabular", "_Fitted", "models.tabular.fitted", "FittedTabular"),
+        ("models.pretrained", "_Fitted", "models.pretrained.base", "FittedPretrained"),
+        ("models._training", "FittedNetwork", "models.neural.training", "FittedNetwork"),
+        ("models.neural._training", "_Module", "models.neural.module", "ForecastModule"),
+        ("models.neural._networks.dense", "_Dense", "torch.nn", "Module"),
+        ("models.neural.networks.dense", "JointMLP", "torch.nn", "Module"),
+        ("transforms._scale", "_Scale", "transforms.scaling", "Scale"),
+        ("panel", "_Offsets", "panel", "Offsets"),
     ],
 )
-def test_saved_state_resolves_original_class_paths(original, current, names):
-    if original == "models._training":
+def test_saved_state_resolves_original_class_paths(tmp_path, original, old_name, current, name):
+    if current.startswith("models.neural"):
         pytest.importorskip("lightning")
+    if current == "torch.nn":
+        module = pytest.importorskip(current)
+    else:
+        module = import_module(f"zukunft.{current}")
 
-    # Pickle resolves the module and class names recorded when the forecast was saved.
-    old = import_module(f"zukunft.{original}")
-    new = import_module(f"zukunft.{current}")
-    for name in names:
-        assert getattr(old, name) is getattr(new, name)
+    # A protocol 0 GLOBAL instruction records the original module and class.
+    (tmp_path / "versions.json").write_text(json.dumps(version_stamp()))
+    (tmp_path / "spec.bin").write_bytes(f"czukunft.{original}\n{old_name}\n.".encode())
+    assert restore(tmp_path) is getattr(module, name)

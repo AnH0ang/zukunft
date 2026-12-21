@@ -9,17 +9,17 @@ from typing import Any, overload
 
 import polars as pl
 
-from ._utils import Frame, collect, finish, identity
 from .evaluation import with_actual
 from .forecaster import Fitted, Forecaster
 from .panel import Length, Panel, steps
+from .utils import Frame, collect, finish, identity
 
 __all__ = ["predict", "sample", "compare", "check", "sweep", "counterfactual"]
 Edits = Mapping[str, pl.Expr | float | int | str]
 Scenarios = Mapping[str, Edits]
 
 
-def _edit(f: Fitted, edits: Edits, h: int, models: Sequence[str] | None) -> Panel:
+def edit_panel(f: Fitted, edits: Edits, h: int, models: Sequence[str] | None) -> Panel:
     panel = f.panel.as_of(None).extend(h)
     inputs = f.spec.inputs(panel)
 
@@ -45,10 +45,10 @@ def _edit(f: Fitted, edits: Edits, h: int, models: Sequence[str] | None) -> Pane
             .otherwise(pl.col(col))
             .alias(col)
         )
-    return panel.replace(frame=panel._with_cutoff().with_columns(expressions).drop("cutoff"))
+    return panel.replace(frame=panel.with_cutoff().with_columns(expressions).drop("cutoff"))
 
 
-def _run(
+def run_scenarios(
     f: Fitted,
     s: Scenarios,
     h: Length | None,
@@ -59,17 +59,13 @@ def _run(
 ) -> Frame:
     horizon = f.h if h is None else steps(h, f.panel.freq)
     if models is not None:
-        keep = set(models)
-        if not keep or keep - set(f.spec.models):
+        if not models or set(models) - set(f.spec.models):
             raise ValueError("models must name fitted models")
-        for name in reversed(tuple(f.spec.models)):
-            if name in keep:
-                keep.update(getattr(f.spec.models[name], "members", ()))
-        spec = f.spec.replace(models={k: v for k, v in f.spec.models.items() if k in keep})
-        f = replace(f, spec=spec, _leaves={k: v for k, v in f._leaves.items() if k in keep})
+        spec = f.spec.replace(models=f.spec.dependencies(models))
+        f = replace(f, spec=spec, _leaves={k: v for k, v in f._leaves.items() if k in spec.models})
     results = []
     for label, edits in s.items():
-        edited = _edit(f, edits, horizon, models) if edits else None
+        edited = edit_panel(f, edits, horizon, models) if edits else None
         pred = (
             f.predict(h=horizon, data=edited, **kwargs)
             if n is None
@@ -149,7 +145,7 @@ def predict(
     >>> zk.scenarios.predict(f, s)['scenario'].to_list()
     ['base', 'base']
     """
-    return _run(fitted, s, h, models, sink, None, dict(quantiles=quantiles, where=where))
+    return run_scenarios(fitted, s, h, models, sink, None, dict(quantiles=quantiles, where=where))
 
 
 @overload
@@ -228,7 +224,7 @@ def sample(
     >>> zk.scenarios.sample(f, s, n=3).height
     6
     """
-    return _run(fitted, s, h, models, sink, n, dict(seed=seed, where=where, **kwargs))
+    return run_scenarios(fitted, s, h, models, sink, n, dict(seed=seed, where=where, **kwargs))
 
 
 def compare(pred: Frame, base: str = "base") -> Frame:
@@ -299,9 +295,9 @@ def check(fitted: Fitted, s: Scenarios, *, models: Sequence[str] | None = None) 
     """
     rows = []
     for label, edits in s.items():
-        p = _edit(fitted, edits, fitted.h, models)
+        p = edit_panel(fitted, edits, fitted.h, models)
         for col in edits:
-            frame = p._indexed()
+            frame = p.indexed()
             train = frame.filter(pl.col("__step") <= 0).select(col).collect()[col].drop_nulls()
             future = (
                 frame.filter(pl.col("__step").is_between(1, fitted.h)).select(col).collect()[col]
@@ -389,7 +385,7 @@ def counterfactual(
     if h is None:
         p = panel.replace(cutoff=cutoff)
         h = (
-            p._indexed()
+            p.indexed()
             .filter(pl.col(p.target).is_not_null())
             .select(pl.col("__step").max())
             .collect()

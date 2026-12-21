@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ._base import _Regression
+from .base import BaseRegression
 
 
 @dataclass(frozen=True)
-class ARIMA(_Regression):
+class ARIMA(BaseRegression):
     """Fit an ARIMA(p, d, q) model with optional seasonal terms and regressors.
 
     Parameters

@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,17 +43,22 @@ class NLinear(Neural):
 
     covariates: ClassVar[bool] = False
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a linear forecast of deviations from the last observation."""
         from torch import Tensor, nn
+
+        from .network import Network
 
         c, h, d, _, _ = shape
 
-        class NLinearNetwork(nn.Module):
+        class NLinearNetwork(Network):
             def __init__(self, m: NLinear):
-                super().__init__()
+                super().__init__(shape)
                 self.readout = nn.Linear(c, h * d)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 base = x[..., -1:]
                 return self.readout(x - base).reshape(*x.shape[:2], h, d) + base.unsqueeze(-1)
 

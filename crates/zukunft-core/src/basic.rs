@@ -233,6 +233,26 @@ pub(super) fn predict(spec: &Spec, s: &State, h: usize) -> Result<Forecast> {
     Ok(out)
 }
 
+pub(super) fn propagate(spec: &Spec, s: &State, paths: std::slice::ChunksMut<'_, f64>) {
+    use crate::numerics::integrate;
+    match spec.kind.as_str() {
+        "Naive" | "RandomWalkWithDrift" => paths.for_each(|path| integrate(path, 1)),
+        "SeasonalNaive" => paths.for_each(|path| integrate(path, spec.period())),
+        "SimpleExponentialSmoothing" | "SeasonalExponentialSmoothing" => {
+            for path in paths {
+                let mut delta = vec![0.; s.params.len()];
+                for (i, e) in path.iter_mut().enumerate() {
+                    let j = i % s.params.len();
+                    let residual = *e;
+                    *e += delta[j];
+                    delta[j] += s.params[j] * residual;
+                }
+            }
+        }
+        _ => (),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

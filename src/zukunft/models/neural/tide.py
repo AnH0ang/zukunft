@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,9 +78,14 @@ class TiDE(Neural):
         ):
             raise ValueError("TiDE decoder and temporal dimensions must be positive")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a residual encoder with a temporal decoder shared across steps."""
         import torch
         from torch import Tensor, nn
+
+        from .network import Network
+
+        c, h, d, _, roles = shape
 
         class DenseResidual(nn.Module):
             def __init__(self, n: int, w: int, d: int, m: TiDE):
@@ -94,14 +99,14 @@ class TiDE(Neural):
             def forward(self, x: Tensor) -> Tensor:
                 return self.norm(self.main(x) + self.skip(x))
 
-        class DenseTemporal(nn.Module):
+        class DenseTemporal(Network):
             """Compress whole windows, then decode one representation per horizon step."""
 
-            encodes_covariates = True
+            handles_covariates = True
 
-            def __init__(self, m: TiDE, c: int, h: int, d: int, roles: tuple[int, int, int]):
-                super().__init__()
-                self.h, self.d, self.roles = h, d, roles
+            def __init__(self, m: TiDE):
+                super().__init__(shape)
+                self.roles = roles
                 stat, known, hist = roles
                 w = m.hidden_size
                 past = m.temporal_width if hist else 0
@@ -134,7 +139,7 @@ class TiDE(Neural):
                 residual = self.time_head(torch.cat((latent, plan[:, -self.h :]), -1))
                 return (baseline + residual).unflatten(0, x.shape[:2])
 
-        return DenseTemporal(self, shape.context, shape.horizon, shape.outputs, shape.roles)
+        return DenseTemporal(self)
 
 
 def tide(trial: Any) -> TiDE:

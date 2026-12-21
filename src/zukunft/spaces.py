@@ -35,7 +35,7 @@ from .models.neural.ts_mixerx import tsmixerx
 from .models.neural.vanilla_transformer import vanillatransformer
 from .models.neural.xlinear import xlinear
 from .models.neural.xlstm import xlstm
-from .models.tabular._spaces import (
+from .models.tabular.spaces import (
     catboost,
     elastic_net,
     lasso,

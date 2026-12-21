@@ -18,8 +18,8 @@ import numpy as np
 import polars as pl
 
 from . import metrics
-from ._sources import AIR, SOURCES
 from .panel import Panel, offset
+from .sources import AIR, SOURCES
 
 __all__ = [
     "Dataset",
@@ -80,7 +80,7 @@ class Dataset:
     info: dict[str, Any]
 
 
-def _bundle(
+def make_bundle(
     frame: pl.LazyFrame | pl.DataFrame,
     name: str,
     h: int,
@@ -172,7 +172,7 @@ def synthetic(
             "y": y.ravel(),
         }
     )
-    return _bundle(data, "synthetic", h, season, freq, seed=seed)
+    return make_bundle(data, "synthetic", h, season, freq, seed=seed)
 
 
 def air_passengers() -> Dataset:
@@ -199,10 +199,10 @@ def air_passengers() -> Dataset:
             "y": pl.Series(AIR, dtype=pl.Float64),
         }
     )
-    return _bundle(data, "air_passengers", 12, 12, "1mo", source="R datasets, AirPassengers")
+    return make_bundle(data, "air_passengers", 12, 12, "1mo", source="R datasets, AirPassengers")
 
 
-def _archive(name: str, root: Path) -> Path:
+def read_archive(name: str, root: Path) -> Path:
     url, digest = SOURCES[name]
     archive = root / f"{name}.zip"
     if not archive.exists():
@@ -210,16 +210,16 @@ def _archive(name: str, root: Path) -> Path:
         try:
             with temp, urlopen(url, timeout=120) as response:
                 shutil.copyfileobj(response, temp)
-            _verify(Path(temp.name), digest)
+            verify_checksum(Path(temp.name), digest)
             os.replace(temp.name, archive)
         finally:
             Path(temp.name).unlink(missing_ok=True)
     else:
-        _verify(archive, digest)
+        verify_checksum(archive, digest)
     return archive
 
 
-def _verify(path: Path, digest: str) -> None:
+def verify_checksum(path: Path, digest: str) -> None:
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != digest:
             raise ValueError(
@@ -230,7 +230,7 @@ def _verify(path: Path, digest: str) -> None:
 Cache = Path | str | None
 
 
-def _cached(
+def cached_file(
     name: str, cache_dir: Cache, read: Callable[[ZipFile], pl.DataFrame], suffix: str = ""
 ) -> pl.LazyFrame:
     if name not in SOURCES:
@@ -241,7 +241,7 @@ def _cached(
     root.mkdir(exist_ok=True, parents=True)
     path = root / f"{name}{suffix}-{SOURCES[name][1][:10]}.parquet"
     if not path.exists():
-        with ZipFile(_archive(name, root)) as z:
+        with ZipFile(read_archive(name, root)) as z:
             frame = read(z)
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as temp:
             temporary = Path(temp.name)
@@ -253,7 +253,7 @@ def _cached(
     return pl.scan_parquet(path)
 
 
-def _tsf(archive: ZipFile) -> pl.DataFrame:
+def read_tsf(archive: ZipFile) -> pl.DataFrame:
     member = next(path for path in archive.namelist() if path.lower().endswith(".tsf"))
     text = archive.read(member).decode("latin-1").splitlines()
     start = next(i + 1 for i, line in enumerate(text) if line.strip().lower() == "@data")
@@ -313,7 +313,7 @@ def monash(name: str, *, h: int | None = None, cache_dir: Cache = None) -> Datas
         "vn2-inventory-competition",
     }:
         raise ValueError(f"{name!r} is not a Monash collection. Use its dedicated dataset loader.")
-    data = _cached(name, cache_dir, _tsf)
+    data = cached_file(name, cache_dir, read_tsf)
     horizon, freq = data.select("_h", "_freq").head(1).collect().row(0)
     season = {
         "yearly": 1,
@@ -329,7 +329,7 @@ def monash(name: str, *, h: int | None = None, cache_dir: Cache = None) -> Datas
     if name in {"m4_weekly", "m4_daily"}:
         # The competition scales errors by one-step naive differences here.
         season = 1
-    return _bundle(
+    return make_bundle(
         data.drop("_h", "_freq"),
         name,
         h if h is not None else (horizon or season),
@@ -435,7 +435,7 @@ def tourism(group: str = "monthly", *, cache_dir: Cache = None) -> Dataset:
     return monash("tourism_" + group.lower(), cache_dir=cache_dir)
 
 
-def _sales(z: ZipFile) -> pl.DataFrame:
+def read_sales(z: ZipFile) -> pl.DataFrame:
     parts = [f for f in z.namelist() if f.endswith("Sales.csv")]
     if "Week" in parts[0]:
         parts = [parts[-1]]
@@ -471,7 +471,9 @@ def vn1(*, cache_dir: Cache = None) -> Dataset:
     >>> data.h
     13
     """
-    return _bundle(_cached("vn1-forecasting-competition", cache_dir, _sales), "vn1", 13, 52, "1w")
+    return make_bundle(
+        cached_file("vn1-forecasting-competition", cache_dir, read_sales), "vn1", 13, 52, "1w"
+    )
 
 
 def vn2(*, cache_dir: Cache = None) -> Dataset:
@@ -493,7 +495,9 @@ def vn2(*, cache_dir: Cache = None) -> Dataset:
     >>> data.h
     8
     """
-    return _bundle(_cached("vn2-inventory-competition", cache_dir, _sales), "vn2", 8, 52, "1w")
+    return make_bundle(
+        cached_file("vn2-inventory-competition", cache_dir, read_sales), "vn2", 8, 52, "1w"
+    )
 
 
 def m5(*, cache_dir: Cache = None) -> Dataset:
@@ -536,7 +540,9 @@ def m5(*, cache_dir: Cache = None) -> Dataset:
             )
         return pl.concat(pieces).select("id", "time", "y")
 
-    return _bundle(_cached("m5", cache_dir, read), "m5", 28, 7, "1d", source=SOURCES["m5"][0])
+    return make_bundle(
+        cached_file("m5", cache_dir, read), "m5", 28, 7, "1d", source=SOURCES["m5"][0]
+    )
 
 
 _HIER = {
@@ -559,7 +565,7 @@ _LONG = {
 }
 
 
-def _lookup(name: str, groups: dict[str, Any]) -> str:
+def lookup_dataset(name: str, groups: dict[str, Any]) -> str:
     for key in groups:
         if name.lower() == key.lower():
             return key
@@ -587,7 +593,7 @@ def hierarchical(group: str = "TourismSmall", *, cache_dir: Cache = None) -> Dat
     >>> data.h
     4
     """
-    key = _lookup(group, _HIER)
+    key = lookup_dataset(group, _HIER)
     h, season = _HIER[key]
 
     def read(z: ZipFile) -> pl.DataFrame:
@@ -603,9 +609,9 @@ def hierarchical(group: str = "TourismSmall", *, cache_dir: Cache = None) -> Dat
         raw = pl.read_csv(z.read(f"{key}/agg_mat.csv"))
         return raw.rename({raw.columns[0]: "node"})
 
-    source = _cached("hierarchy", cache_dir, read, key)
-    summing = _cached("hierarchy", cache_dir, matrix, key + "_matrix")
-    return _bundle(
+    source = cached_file("hierarchy", cache_dir, read, key)
+    summing = cached_file("hierarchy", cache_dir, matrix, key + "_matrix")
+    return make_bundle(
         source,
         "hierarchical",
         h,
@@ -639,7 +645,7 @@ def long_horizon(group: str = "ETTh1", *, h: int = 96, cache_dir: Cache = None) 
     >>> data.h
     96
     """
-    key = _lookup(group, _LONG)
+    key = lookup_dataset(group, _LONG)
     freq, season = _LONG[key]
 
     def read(z: ZipFile) -> pl.DataFrame:
@@ -653,8 +659,8 @@ def long_horizon(group: str = "ETTh1", *, h: int = 96, cache_dir: Cache = None) 
             pl.col("y").cast(pl.Float64),
         )
 
-    return _bundle(
-        _cached("long", cache_dir, read, key),
+    return make_bundle(
+        cached_file("long", cache_dir, read, key),
         "long_horizon",
         h,
         season,

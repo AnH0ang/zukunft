@@ -10,9 +10,9 @@ from typing import Any
 
 import polars as pl
 
-from ..._utils import qname
 from ...panel import Panel
-from ._base import _COVARIATES, Pretrained
+from ...utils import qname
+from .base import _COVARIATES, Pretrained
 
 
 @dataclass(frozen=True)
@@ -55,16 +55,18 @@ class TimeGPT(Pretrained):
         """Exclude credentials and runtime clients from saved specifications."""
         return {**vars(self), "api_key": None}
 
-    def _load(self, panel: Panel, h: int, context: int) -> Any:
+    def load_model(self, panel: Panel, h: int, context: int) -> Any:
+        """Initialize TimeGPT for the configured checkpoint."""
         key = self.api_key or os.getenv("NIXTLA_API_KEY")
         if not key:
             raise ValueError("TimeGPT needs api_key= or NIXTLA_API_KEY")
         client = import_module("nixtla").NixtlaClient
         return client(api_key=key)
 
-    def _predict_batch(
+    def predict_batch(
         self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
     ) -> pl.DataFrame:
+        """Convert the panel batch to TimeGPT inputs and return aligned forecasts."""
         # Do not transmit key values or any undeclared columns.
         series = pl.concat(
             [g.with_columns(pl.lit(str(i)).alias("_zk_id")) for i, g in enumerate(groups)]

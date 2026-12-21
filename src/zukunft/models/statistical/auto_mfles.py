@@ -42,7 +42,8 @@ class AutoMFLES(MFLES):
         if type(self.test_size) is not int or self.test_size < 1:
             raise ValueError("test_size requires a positive integer")
 
-    def _settings(self) -> dict[str, Any]:
-        args = super()._settings()
+    def settings(self) -> dict[str, Any]:
+        """Use the holdout length as the kernel’s validation horizon."""
+        args = super().settings()
         args["horizon"] = args.pop("test_size")
         return args

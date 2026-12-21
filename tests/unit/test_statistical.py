@@ -120,7 +120,7 @@ def test_batch_and_single_group_agree(model: statistical.Statistical) -> None:
     data = pl.concat([frame(21 + i).with_columns(id=pl.lit(i)) for i in range(7)]).sample(
         fraction=1.0, shuffle=True, seed=2
     )
-    batched = model._fit_batches(data.lazy(), ["id"], "t", "y", size=2)
+    batched = model.fit_batches(data.lazy(), ["id"], "t", "y", size=2)
     assert_frame_equal(batched, model.fit_frame(data, ["id"], "t", "y"))
     future_rows = data.group_by("id").tail(3)
     pred = model.predict_frame(batched, future_rows, ["id"], "t")
@@ -130,12 +130,12 @@ def test_batch_and_single_group_agree(model: statistical.Statistical) -> None:
 def test_batch_rejects_missing_training_targets() -> None:
     bad = frame().with_columns(y=pl.when(pl.col("t") != 4).then(pl.col("y")))
     with pytest.raises(ValueError, match="impute missing history"):
-        m.Naive()._fit_batches(bad.lazy(), ["id"], "t", "y", size=16)
+        m.Naive().fit_batches(bad.lazy(), ["id"], "t", "y", size=16)
 
 
 def test_training_requires_a_series_and_complete_history() -> None:
     with pytest.raises(ValueError, match="at least one series"):
-        m.Naive()._fit_batches(frame(0).lazy(), ["id"], "t", "y", size=3)
+        m.Naive().fit_batches(frame(0).lazy(), ["id"], "t", "y", size=3)
     with pytest.raises(ValueError, match="SeasonalNaive fit failed.*need at least 7"):
         m.SeasonalNaive(season=7).fit_frame(frame(3), ["id"], "t", "y")
 
@@ -145,7 +145,7 @@ def test_prediction_rejects_missing_or_damaged_state() -> None:
     state = model.fit_frame(frame(), ["id"], "t", "y")
     broken = state.with_columns(__state=pl.lit(b""))
     with pytest.raises(ValueError, match="Naive predict failed"):
-        model._predict_grid(broken, future(), 5)
+        model.predict_grid(broken, future(), 5)
     with pytest.raises(ValueError, match="no fitted state for series"):
         model.predict_frame(state, future().with_columns(id=pl.lit("missing")), ["id"], "t")
 
@@ -226,21 +226,21 @@ def test_batch_kernels_require_an_exact_model_and_no_transforms() -> None:
     class CustomAverage(m.WindowAverage):
         pass
 
-    assert m.WindowAverage(3)._batchable
-    assert m.SeasonalWindowAverage(3, season=7)._batchable
-    assert not CustomAverage(3)._batchable
-    assert not m.Holt()._batchable
-    assert not m.Naive(transforms=[object()])._batchable
+    assert m.WindowAverage(3).batchable
+    assert m.SeasonalWindowAverage(3, season=7).batchable
+    assert not CustomAverage(3).batchable
+    assert not m.Holt().batchable
+    assert not m.Naive(transforms=[object()]).batchable
 
 
 def test_kernel_settings_preserve_model_parameters() -> None:
     autoregression = m.AutoRegressive(lags="1d")
-    assert autoregression.bind("6h")._settings()["lags"] == [1, 2, 3, 4]
+    assert autoregression.bind("6h").settings()["lags"] == [1, 2, 3, 4]
     assert autoregression.lags == "1d"
-    assert m.ARCH(p=2)._settings()["order"] == [2, 0, 0]
-    assert m.GARCH(p=2, q=3)._settings()["order"] == [2, 0, 3]
-    assert m.AutoMFLES(test_size=9)._settings()["horizon"] == 9
-    settings = m.TSB(alpha_d=0.2, alpha_p=0.7)._settings()
+    assert m.ARCH(p=2).settings()["order"] == [2, 0, 0]
+    assert m.GARCH(p=2, q=3).settings()["order"] == [2, 0, 3]
+    assert m.AutoMFLES(test_size=9).settings()["horizon"] == 9
+    settings = m.TSB(alpha_d=0.2, alpha_p=0.7).settings()
     assert (settings["alpha"], settings["beta"]) == (0.2, 0.7)
     assert "alpha_d" not in settings and "alpha_p" not in settings
 
@@ -249,10 +249,10 @@ def test_deferred_croston_fitted_values() -> None:
     model = m.Croston(method="optimized")
     hist = frame(40).with_columns(y=pl.when(pl.col("t") % 4 == 0).then(pl.col("y")).otherwise(0.0))
     direct = model.fit_frame(hist, ["id"], "t", "y")
-    delayed = model._fit_batches(hist.lazy(), ["id"], "t", "y", 1, defer_fitted=True)
+    delayed = model.fit_batches(hist.lazy(), ["id"], "t", "y", 1, defer_fitted=True)
     assert delayed["fitted"].list.len().item() == 0
     assert_frame_equal(
-        model._predict_grid(delayed, future(), 5), model._predict_grid(direct, future(), 5)
+        model.predict_grid(delayed, future(), 5), model.predict_grid(direct, future(), 5)
     )
     assert_frame_equal(
         model.insample_frame(delayed, hist, ["id"], "t"),

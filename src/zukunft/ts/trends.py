@@ -7,8 +7,8 @@ from typing import Any
 
 import polars as pl
 
-from .._expressions import numerical
-from .expressions import Column, Params, _alias, _input, _kernel
+from ..expressions import numerical
+from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
 def agg_linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -45,7 +45,7 @@ def agg_linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
     >>> df.select(feature).item()
     2.0
     """
-    return _kernel(x, "agg_linear_trend", param, **kwargs)
+    return kernel_expr(x, "agg_linear_trend", param, **kwargs)
 
 
 def friedrich_coefficients(
@@ -82,7 +82,7 @@ def friedrich_coefficients(
     >>> round(df.select(ts.friedrich_coefficients("value", m=1, r=4, coeff=0)).item(), 4)
     -0.5959
     """
-    return _kernel(x, "friedrich_coefficients", param, **kwargs)
+    return kernel_expr(x, "friedrich_coefficients", param, **kwargs)
 
 
 def linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -116,7 +116,7 @@ def linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | li
     >>> df.select(ts.linear_trend("value", attr="slope")).item()
     2.0
     """
-    return _kernel(x, "linear_trend", param, **kwargs)
+    return kernel_expr(x, "linear_trend", param, **kwargs)
 
 
 def linear_trend_timewise(
@@ -153,7 +153,7 @@ def linear_trend_timewise(
     >>> df.select(ts.linear_trend_timewise("value", attr="slope")).item()
     -2.0
     """
-    return _kernel(x, "linear_trend_timewise", param, **kwargs)
+    return kernel_expr(x, "linear_trend_timewise", param, **kwargs)
 
 
 def max_langevin_fixed_point(x: Column, r: int, m: int) -> pl.Expr:
@@ -186,9 +186,9 @@ def max_langevin_fixed_point(x: Column, r: int, m: int) -> pl.Expr:
     >>> round(df.select(ts.max_langevin_fixed_point("value", r=4, m=1)).item(), 4)
     5.714
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         numerical(
             y, "calculate", kind="max_langevin_fixed_point", params=json.dumps(dict(r=r, m=m))
         )
-    ).alias(_alias(x, "max_langevin_fixed_point", r=r, m=m))
+    ).alias(feature_alias(x, "max_langevin_fixed_point", r=r, m=m))

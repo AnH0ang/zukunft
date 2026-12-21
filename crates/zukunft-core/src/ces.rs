@@ -11,7 +11,7 @@ fn advance(level: &mut [f64], a: f64, b: f64, error: f64) {
     level[1] = (a + b).mul_add(error, (1. - a).mul_add(imag, real));
 }
 
-pub(super) fn step(
+fn step(
     levels: &mut [f64],
     period: usize,
     t: usize,
@@ -228,4 +228,29 @@ pub(super) fn predict(spec: &Spec, s: &State, h: usize) -> Forecast {
         }
     }
     out
+}
+
+pub(super) fn propagate(spec: &Spec, s: &State, path: &mut [f64]) {
+    let mut impulse = vec![0.; s.levels.len()];
+    for (i, error) in path.iter_mut().enumerate() {
+        let mut copy = impulse.clone();
+        let predicted = step(
+            &mut copy,
+            spec.period(),
+            s.n + i,
+            &s.selected,
+            &s.params,
+            None,
+        )
+        .0;
+        *error += predicted;
+        step(
+            &mut impulse,
+            spec.period(),
+            s.n + i,
+            &s.selected,
+            &s.params,
+            Some(*error),
+        );
+    }
 }

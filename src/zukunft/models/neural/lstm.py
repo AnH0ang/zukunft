@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -41,21 +41,26 @@ class LSTM(Neural):
     >>> model = zk.models.LSTM(context=24, max_updates=10)
     """
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build an LSTM encoder with a direct readout for all forecast steps."""
         from torch import Tensor, nn
+
+        from .network import Network
 
         h, d = shape.horizon, shape.outputs
 
-        class LSTMNetwork(nn.Module):
+        class LSTMNetwork(Network):
             def __init__(self, m: LSTM):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.out = nn.Linear(w, h * d)
                 self.rnn = nn.LSTM(
                     1, w, m.n_layers, batch_first=True, dropout=m.dropout if m.n_layers > 1 else 0.0
                 )
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 batch, series, context = x.shape
                 sequence = x.reshape(-1, context, 1)
                 last = self.rnn(sequence)[0][:, -1]

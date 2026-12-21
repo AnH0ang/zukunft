@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ._base import Statistical
+from .base import Statistical
 
 if TYPE_CHECKING:
-    from ..._engine import Leaf
-    from ..._paths import _PathSampler
+    from ...engine import Leaf
+    from ...paths import PathSampler
 
 
 @dataclass(frozen=True)
@@ -49,6 +49,7 @@ class Constant(Statistical):
         if self.value is not None and not isfinite(self.value):
             raise ValueError("Constant requires a finite value or None")
 
-    def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+    def sample_paths(self, sampler: PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+        """Repeat the constant forecast for each requested sample."""
         samples = pl.int_range(sampler.n, dtype=pl.UInt32, eager=True).alias("sample")
         return base.join(samples.to_frame(), how="cross")

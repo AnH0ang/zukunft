@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 import numpy as np
 import polars as pl
 
-from ._utils import Spec
+from .utils import Spec
 
 if TYPE_CHECKING:
     from .panel import Panel, Roles
@@ -208,15 +208,17 @@ class Kernel(Spec):
     capabilities: Capabilities
     transforms: tuple = ()
 
-    def _fit_groups(self, data: pl.DataFrame, panel: Panel, cols: tuple[str, ...]) -> pl.DataFrame:
+    def fit_groups(self, data: pl.DataFrame, panel: Panel, cols: tuple[str, ...]) -> pl.DataFrame:
+        """Fit the expression kernel once per series."""
         x = [pl.col(c) for c in cols if c != panel.target]
         return data.group_by(panel.keys).agg(
             self.fit(pl.col(panel.target), x or None).alias("state")
         )
 
-    def _predict_groups(
+    def predict_groups(
         self, state: pl.DataFrame, future: pl.DataFrame, panel: Panel, cols: tuple[str, ...], h: int
     ) -> pl.DataFrame:
+        """Apply the expression kernel to each series and its future inputs."""
         x = [c for c in cols if c != panel.target]
         by_series = future.group_by(panel.keys).agg(pl.col(c).sort_by(panel.time) for c in x)
         state = state.join(by_series, on=panel.keys, nulls_equal=True)

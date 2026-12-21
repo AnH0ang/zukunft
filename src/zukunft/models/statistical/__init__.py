@@ -1,6 +1,5 @@
 """Local statistical models and their grouped Polars expressions."""
 
-from ._base import Statistical as Statistical
 from .adida import ADIDA
 from .arch import ARCH
 from .arima import ARIMA
@@ -11,6 +10,7 @@ from .auto_mfles import AutoMFLES
 from .auto_regressive import AutoRegressive
 from .auto_tbats import AutoTBATS
 from .auto_theta import AutoTheta
+from .base import Statistical as Statistical
 from .constant import Constant
 from .croston import Croston
 from .garch import GARCH

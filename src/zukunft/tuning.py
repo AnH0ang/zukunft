@@ -10,12 +10,13 @@ from typing import Any, Literal
 import numpy as np
 import polars as pl
 
-from ._engine import restrict
-from ._utils import Frame, Spec, finish
-from .evaluation import _folds, evaluate
-from .forecaster import Fitted, Forecaster, _cv, _FitPlan, _inner_fits
+from .batches import restrict
+from .evaluation import evaluate, iter_folds
+from .forecaster import Fitted, Forecaster
 from .metrics import Metric
 from .panel import Length, Panel, steps
+from .planning import FitPlan, cv_split, inner_fits
+from .utils import Frame, Spec, finish
 
 __all__ = ["objective", "tune", "Tuned", "Routed", "Result"]
 
@@ -43,7 +44,7 @@ class Objective:
 
         fc = self.build(trial)
         scores = []
-        for i, fold in enumerate(_folds(fc, self.panel, self.cv, quantiles=self.quantiles)):
+        for i, fold in enumerate(iter_folds(fc, self.panel, self.cv, quantiles=self.quantiles)):
             result = evaluate(fold, self.metrics, by=None, panel=self.panel)
             scores.append(result.row(0))
             trial.set_user_attr("folds", scores.copy())
@@ -209,7 +210,7 @@ def tune(
     return Result(study, build)
 
 
-class _Procedure(Spec, ABC):
+class BaseProcedure(Spec, ABC):
     @abstractmethod
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Any: ...
     def forecast(
@@ -220,7 +221,7 @@ class _Procedure(Spec, ABC):
 
 
 @dataclass(frozen=True)
-class Tuned(_Procedure):
+class Tuned(BaseProcedure):
     """Run a fresh study entirely inside each training cutoff.
 
     Parameters
@@ -256,20 +257,21 @@ class Tuned(_Procedure):
     n_trials: int = 30
     seed: int = 0
 
-    def _plan_fits(self, panel: Panel, horizon: int) -> _FitPlan:
+    def plan_fits(self, panel: Panel, horizon: int) -> FitPlan:
+        """List the model fits required by this procedure and its child forecasts."""
         import optuna
 
         trial = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=self.seed)).ask()
         template = self.build(trial)
-        trial_fits = _inner_fits(template, panel, _cv(self.cv, horizon), "tune")
-        return trial_fits * self.n_trials + template._plan_fits(panel, horizon)
+        trial_fits = inner_fits(template, panel, cv_split(self.cv, horizon), "tune")
+        return trial_fits * self.n_trials + template.plan_fits(panel, horizon)
 
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Fitted:
         """Rebuild and fit the winning specification on all available history."""
         result = tune(
             self.build,
             panel,
-            _cv(self.cv, steps(h, panel.freq)),
+            cv_split(self.cv, steps(h, panel.freq)),
             self.metric,
             self.n_trials,
             seed=self.seed,
@@ -279,7 +281,7 @@ class Tuned(_Procedure):
 
 
 @dataclass(frozen=True, init=False)
-class Routed(_Procedure):
+class Routed(BaseProcedure):
     """Partition series by the first matching predicate on their training profiles.
 
     Parameters
@@ -317,13 +319,14 @@ class Routed(_Procedure):
             *changes.get("rules", self.rules), default=changes.get("default", self.default)
         )
 
-    def _plan_fits(self, panel: Panel, horizon: int) -> _FitPlan:
-        fits: _FitPlan = []
+    def plan_fits(self, panel: Panel, horizon: int) -> FitPlan:
+        """List the model fits required by this procedure and its child forecasts."""
+        fits: FitPlan = []
         for _, route in self.rules:
-            fits.extend(route._plan_fits(panel, horizon))
-        return fits + self.default._plan_fits(panel, horizon)
+            fits.extend(route.plan_fits(panel, horizon))
+        return fits + self.default.plan_fits(panel, horizon)
 
-    def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> _Routes:
+    def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Routes:
         """Fit each procedure using only its assigned keys."""
         profile = panel.as_of(None).profile()
         routes = []
@@ -332,15 +335,15 @@ class Routed(_Procedure):
             if selected.height:
                 routes.append((selected, fc.fit(restrict(panel, selected), h, quantiles)))
             profile = profile.filter(~condition.fill_null(False))
-        return _Routes(panel, routes)
+        return Routes(panel, routes)
 
 
 @dataclass
-class _Routes:
+class Routes:
     panel: Panel
     routes: list
 
-    def _call(self, method: str, **kwargs: Any) -> Frame:
+    def dispatch(self, method: str, **kwargs: Any) -> Frame:
         frames = []
         data = kwargs.pop("data", None)
         sink = kwargs.pop("sink", None)
@@ -351,13 +354,13 @@ class _Routes:
         return finish(pl.concat(frames, how="diagonal_relaxed"), self.panel, sink)
 
     def predict(self, **kwargs: Any) -> Frame:
-        return self._call("predict", **kwargs)
+        return self.dispatch("predict", **kwargs)
 
     def sample(self, n: int, **kwargs: Any) -> Frame:
-        return self._call("sample", n=n, **kwargs)
+        return self.dispatch("sample", n=n, **kwargs)
 
     def report(self) -> Frame:
-        return self._call("report")
+        return self.dispatch("report")
 
     def insample(self) -> Frame:
-        return self._call("insample")
+        return self.dispatch("insample")

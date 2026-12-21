@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import Statistical
+from .base import Statistical
 
 
 @dataclass(frozen=True)
@@ -46,5 +46,6 @@ class Croston(Statistical):
         if self.method not in ("classic", "optimized", "sba"):
             raise ValueError("Croston method must be classic, optimized or sba")
 
-    def _can_defer_fitted(self) -> bool:
+    def can_defer_fitted(self) -> bool:
+        """Allow the optimized variant to compute fitted demand on request."""
         return self.method == "optimized"

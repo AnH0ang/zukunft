@@ -201,7 +201,7 @@ def test_sink_cleans_failed_partial_runs(tmp_path):
 @pytest.mark.parametrize("dependence", ["joint", "independent"])
 @pytest.mark.parametrize("calibrate", [False, True])
 def test_sample_batches_preserve_realizations(monkeypatch, tmp_path, dependence, calibrate):
-    from zukunft import _paths
+    from zukunft import paths
 
     p = zk.datasets.synthetic(n_series=5, length=40, h=2).train
     method = zk.uncertainty.conformal(cv=4) if calibrate else zk.uncertainty.native()
@@ -210,7 +210,7 @@ def test_sample_batches_preserve_realizations(monkeypatch, tmp_path, dependence,
     ).fit(p, 2)
     expected = f.sample(4, dependence=dependence, seed=12)
     monkeypatch.setenv("ZUKUNFT_BATCH_SIZE", "2")
-    original = _paths.sample
+    original = paths.sample
     sizes = []
 
     def limited(*args):
@@ -218,7 +218,7 @@ def test_sample_batches_preserve_realizations(monkeypatch, tmp_path, dependence,
             sizes.append(batch["id"].n_unique())
             yield batch
 
-    monkeypatch.setattr(_paths, "sample", limited)
+    monkeypatch.setattr(paths, "sample", limited)
     actual = f.sample(4, dependence=dependence, seed=12, sink=tmp_path)
     assert sizes == [2, 2, 1]
     assert_frame_equal(actual.collect(), expected)

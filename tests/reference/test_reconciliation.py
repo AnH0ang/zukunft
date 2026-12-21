@@ -22,7 +22,7 @@ NESTED = (
 )
 
 
-def _long(table: pl.DataFrame, *columns: str) -> pl.DataFrame:
+def long_format(table: pl.DataFrame, *columns: str) -> pl.DataFrame:
     return (
         table.select(*KEYS, *columns)
         .explode(*columns)
@@ -43,12 +43,12 @@ def test_reconciliation(crossed: bool, name: str) -> None:
     if crossed:
         levels.append(["item"])
     hier = zk.Hierarchy(*levels, ["store", "item"])
-    history = _long(data, "history", "residual")
+    history = long_format(data, "history", "residual")
     bottom = history.filter(pl.col("level") == "store/item").select("store", "item", "t", "history")
     panel = zk.Panel(
         bottom, keys=["store", "item"], time="t", target="history", freq="1i"
     ).aggregate(hier)
-    actual = _long(data, "pred", name).with_columns(cutoff=pl.lit(history["t"].max()))
+    actual = long_format(data, "pred", name).with_columns(cutoff=pl.lit(history["t"].max()))
     fitted = SimpleNamespace(panel=panel, _history=panel, residuals=lambda: history)
     method, shares = name, "historical"
     if name in NESTED:

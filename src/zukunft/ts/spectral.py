@@ -7,8 +7,8 @@ from typing import Any
 
 import polars as pl
 
-from .._expressions import numerical
-from .expressions import Column, Params, _alias, _input, _kernel
+from ..expressions import numerical
+from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
 def cwt_coefficients(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -43,7 +43,7 @@ def cwt_coefficients(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
     >>> round(df.select(ts.cwt_coefficients("value", w=2, coeff=2)).item(), 4)
     3.1677
     """
-    return _kernel(x, "cwt_coefficients", param, **kwargs)
+    return kernel_expr(x, "cwt_coefficients", param, **kwargs)
 
 
 def fft_aggregated(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -77,7 +77,7 @@ def fft_aggregated(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | 
     >>> round(df.select(ts.fft_aggregated("value", aggtype="centroid")).item(), 4)
     0.2818
     """
-    return _kernel(x, "fft_aggregated", param, **kwargs)
+    return kernel_expr(x, "fft_aggregated", param, **kwargs)
 
 
 def fft_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -114,7 +114,7 @@ def fft_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr |
     >>> df.select(ts.fft_coefficient("value", parts, coeff=0)).row(0)
     (10.0, 0.0)
     """
-    return _kernel(x, "fft_coefficient", param, **kwargs)
+    return kernel_expr(x, "fft_coefficient", param, **kwargs)
 
 
 def fourier_entropy(x: Column, bins: int) -> pl.Expr:
@@ -143,10 +143,10 @@ def fourier_entropy(x: Column, bins: int) -> pl.Expr:
     >>> round(df.select(ts.fourier_entropy("value", 2)).item(), 4)
     0.6365
     """
-    y = _input(x)
+    y = input_expr(x)
     return (
         numerical(y, "calculate", kind="fourier_entropy", params=json.dumps(dict(bins=bins)))
-    ).alias(_alias(x, "fourier_entropy", bins=bins))
+    ).alias(feature_alias(x, "fourier_entropy", bins=bins))
 
 
 def spkt_welch_density(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -179,4 +179,4 @@ def spkt_welch_density(x: Column, param: Params = None, **kwargs: Any) -> pl.Exp
     >>> round(df.select(ts.spkt_welch_density("value", coeff=1)).item(), 4)
     2.0532
     """
-    return _kernel(x, "spkt_welch_density", param, **kwargs)
+    return kernel_expr(x, "spkt_welch_density", param, **kwargs)

@@ -27,13 +27,13 @@ QUANTILES = {
 }
 
 
-def _model(name: str, period: int):
+def make_model(name: str, period: int):
     if name in THETA:
         return models.Theta(method=THETA[name], season=period)
     return getattr(models, name)(season=period)
 
 
-def _criterion(fit: dict, n: int) -> float:
+def information_criterion(fit: dict, n: int) -> float:
     k = round(fit["aic"] / 2 + fit["loglik"])
     return fit["aic"] + 2 * k * (k + 1) / (n - k - 1)
 
@@ -49,7 +49,7 @@ def test_statsforecast_optimized(name: str) -> None:
     accuracy = {"m3": [], "m4": []}
     for (period,), group in rows.filter(pl.col("unsupported").is_null()).group_by("season"):
         group = group.sort("series")
-        model = _model(name, period)
+        model = make_model(name, period)
         history = (
             group.select("series", "y")
             .explode("y")
@@ -79,14 +79,16 @@ def test_statsforecast_optimized(name: str) -> None:
                 )
             elif r["aicc"] is not None:
                 # A deterministic fit can attain a strictly better score.
-                assert _criterion(fit, len(r["y"])) <= r["aicc"] + abs(r["aicc"]) * 1e-6, key
+                assert (
+                    information_criterion(fit, len(r["y"])) <= r["aicc"] + abs(r["aicc"]) * 1e-6
+                ), key
             if r["selected"] is not None:
                 matched = fit["selected"] == r["selected"]
                 choices.append(matched)
                 if not matched:
                     # Only allow alternative selections with a better AICc.
                     assert r["aicc"] is not None
-                    assert _criterion(fit, len(r["y"])) <= r["aicc"], key
+                    assert information_criterion(fit, len(r["y"])) <= r["aicc"], key
             if r["target"] is not None:
                 y = np.asarray(r["y"])
                 scale = np.abs(y[period:] - y[:-period]).mean()
@@ -164,7 +166,7 @@ def test_auto_arima_orders_and_holdouts() -> None:
             matched = [p, d, q, sp, sd, sq] == r["order"] and constant == r["constant"]
             agreement.append(matched)
             if not matched:
-                assert _criterion(fit, len(r["y"]) - d - sd * period) <= r["aicc"], key
+                assert information_criterion(fit, len(r["y"]) - d - sd * period) <= r["aicc"], key
             elif np.isfinite(r["aic"]):
                 np.testing.assert_allclose(fit["aic"], r["aic"], rtol=1e-6, atol=0.0, err_msg=key)
             for col, expected in [("pred", "pred"), ("q0.1", "lower"), ("q0.9", "upper")]:
@@ -297,7 +299,7 @@ def test_competition_inputs() -> None:
     """The offline panel must preserve every history, period and held-out value."""
     import json
 
-    from zukunft._sources import SOURCES
+    from zukunft.sources import SOURCES
 
     inputs = json.loads((DATA / "competition_inputs.json").read_text())
     actual = pl.read_parquet(DATA / "advanced.parquet").filter(

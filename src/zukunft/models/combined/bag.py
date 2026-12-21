@@ -7,12 +7,13 @@ from typing import Any
 
 import polars as pl
 
+from ...batches import inputs
 from ...panel import Panel
-from ._base import _Nested
+from .base import BaseNestedModel
 
 
 @dataclass(frozen=True)
-class Bag(_Nested):
+class Bag(BaseNestedModel):
     """Refit a stochastic model with several independent seeds.
 
     Parameters
@@ -42,11 +43,10 @@ class Bag(_Nested):
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the columns used by each replica."""
-        from ..._engine import inputs
-
         return inputs(self.model, panel)
 
-    def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
+    def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:
+        """Train independently seeded replicas on the same panel."""
         from ...forecaster import Forecaster
 
         seeds = range(self.seeds) if isinstance(self.seeds, int) else self.seeds
@@ -56,12 +56,13 @@ class Bag(_Nested):
         for seed in seeds:
             if hasattr(self.model, "seed"):
                 replica = self.model.replace(seed=seed)
-            elif hasattr(self.model, "_seeded"):
-                replica = self.model._seeded(seed)
+            elif hasattr(self.model, "with_seed"):
+                replica = self.model.with_seed(seed)
             else:
                 raise ValueError("Bag needs a model with seed or random_state")
             fits.append(Forecaster({"inner": replica}).fit(panel, h, q))
         return tuple(fits)
 
-    def _reduce(self, values: pl.Expr) -> pl.Expr:
+    def reduce_values(self, values: pl.Expr) -> pl.Expr:
+        """Average the replica predictions."""
         return values.mean()

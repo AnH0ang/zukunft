@@ -479,7 +479,7 @@ fn select(periods: Vec<(usize, usize)>, y: &[f64], auto: bool) -> Result<Candida
             };
             let mut candidate = cfg.fit(y);
             if auto && candidate.filtered.ss > 0. && candidate.filtered.ss.is_finite() {
-                (cfg.ar, cfg.ma) = crate::arima::stationary_order(&candidate.filtered.errors);
+                (cfg.ar, cfg.ma) = crate::sarima::stationary_order(&candidate.filtered.errors);
                 if cfg.ar + cfg.ma > 0 {
                     let alternative = cfg.fit(y);
                     if alternative.aic < candidate.aic {

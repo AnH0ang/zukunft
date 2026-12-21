@@ -10,11 +10,11 @@ import polars as pl
 
 from ...panel import Panel
 from ..tabular import Direct
-from ._base import _Nested
+from .base import BaseNestedModel
 
 
 @dataclass(frozen=True)
-class Hurdle(_Nested):
+class Hurdle(BaseNestedModel):
     """Multiply the probability of nonzero demand by conditional positive demand.
 
     Parameters
@@ -50,26 +50,31 @@ class Hurdle(_Nested):
         """Resolve the shared inputs of the probability and size models."""
         return Direct(self.regressor, features=self.features).inputs(panel)
 
-    def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
+    def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:
+        """Train separate estimators for occurrence and positive magnitude."""
         from ...forecaster import Forecaster
 
         features = self.features or [pl.col(panel.time).cast(pl.Float64).alias("_time")]
-        probability = Direct(_Probability(self.classifier), features=features)
-        size = Direct(_Positive(self.regressor), features=features)
+        probability = Direct(ProbabilityRegressor(self.classifier), features=features)
+        size = Direct(PositiveRegressor(self.regressor), features=features)
         return (
             Forecaster({"inner": probability}).fit(panel, h, q),
             Forecaster({"inner": size}).fit(panel, h, q),
         )
 
-    def _reduce(self, values: pl.Expr) -> pl.Expr:
+    def reduce_values(self, values: pl.Expr) -> pl.Expr:
+        """Multiply the occurrence probability by the conditional magnitude."""
         return values.product()
 
 
 @dataclass
-class _Positive:
+class PositiveRegressor:
+    """Estimate the target conditional on a positive observation."""
+
     estimator: Any
 
     def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: Any) -> None:
+        """Fit the regressor on positive observations and their weights."""
         mask = y > 0
         if "sample_weight" in kwargs:
             kwargs["sample_weight"] = kwargs["sample_weight"][mask]
@@ -79,15 +84,19 @@ class _Positive:
             self.estimator = None
 
     def predict(self, X: np.ndarray) -> np.ndarray:
+        """Predict conditional magnitudes, returning zeros without positive history."""
         return np.zeros(len(X)) if self.estimator is None else self.estimator.predict(X)
 
 
 @dataclass
-class _Probability:
+class ProbabilityRegressor:
+    """Estimate the probability of observing a positive target."""
+
     estimator: Any
     constant: float | None = None
 
     def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: Any) -> None:
+        """Train a classifier or record the sole observed class."""
         labels = y > 0
         if labels.all() or not labels.any():
             self.constant = float(labels[0])
@@ -95,6 +104,7 @@ class _Probability:
             self.estimator.fit(X, labels, **kwargs)
 
     def predict(self, X: np.ndarray) -> np.ndarray:
+        """Return the probability of a positive target."""
         return (
             np.full(len(X), self.constant)
             if self.constant is not None

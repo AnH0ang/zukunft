@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,14 +43,17 @@ class MLPMultivariate(Neural):
 
     multivariate: ClassVar[bool] = True
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build one dense network over the joint history of all series."""
         from torch import Tensor, nn
+
+        from .network import Network
 
         c, h, d, s, _ = shape
 
-        class MLPMultivariateNetwork(nn.Module):
+        class MLPMultivariateNetwork(Network):
             def __init__(self, m: MLPMultivariate):
-                super().__init__()
+                super().__init__(shape)
                 size = s * c
                 layers: list[nn.Module] = []
                 for _ in range(m.n_layers):
@@ -60,7 +63,9 @@ class MLPMultivariate(Neural):
                     size = m.hidden_size
                 self.readout = nn.Sequential(*layers, nn.Linear(size, s * h * d))
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 return self.readout(x.flatten(1)).reshape(*x.shape[:2], h, d)
 
         return MLPMultivariateNetwork(self)

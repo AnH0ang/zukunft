@@ -8,7 +8,7 @@ import scipy.linalg
 import threadpoolctl
 
 
-def _scipy_blas_core() -> str:
+def scipy_blas_core() -> str:
     """Identify the OpenBLAS kernel loaded by scipy.linalg from the Linux wheel."""
     for lib in threadpoolctl.threadpool_info():
         if Path(lib["filepath"]).parent.name == "scipy.libs" and lib.get("architecture"):
@@ -29,5 +29,5 @@ def fixture_name() -> str:
     elif target == "linux_x86_64":
         # Modern SLSQP calls BLAS. The reduction order changes subsequent
         # finite differences and can send constrained fits to different optima.
-        suffix += f"_{_scipy_blas_core()}"
+        suffix += f"_{scipy_blas_core()}"
     return f"volatility{suffix}.parquet"

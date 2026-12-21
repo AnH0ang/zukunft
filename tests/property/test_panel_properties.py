@@ -8,7 +8,7 @@ from polars.testing import assert_frame_equal
 import zukunft as zk
 
 
-def _example(seed):
+def make_example(seed):
     p = zk.datasets.synthetic(n_series=3, length=22, h=5, seed=seed, freq="1i").panel
     return p.replace(
         frame=p.frame.with_columns(observed=pl.col("y") * 3, known=pl.col("time") * 2),
@@ -22,7 +22,7 @@ def _example(seed):
 @given(seed=st.integers(1, 10000), cutoff=st.integers(4, 17), dt=st.integers(0, 4))
 @settings(max_examples=15, deadline=None)
 def test_cutoff_composes_and_shuffling_is_inert(seed, cutoff, dt):
-    p = _example(seed)
+    p = make_example(seed)
     shuffled = p.replace(frame=p.frame.collect().sample(fraction=1, shuffle=True, seed=seed))
     early = p.as_of(cutoff)
     twice = shuffled.as_of(cutoff + dt).as_of(cutoff)
@@ -34,7 +34,7 @@ def test_cutoff_composes_and_shuffling_is_inert(seed, cutoff, dt):
 @given(seed=st.integers(1, 10000), cutoff=st.integers(4, 17), step=st.integers(1, 4))
 @settings(max_examples=12, deadline=None)
 def test_unavailable_values_do_not_change_features(seed, cutoff, step):
-    p = _example(seed)
+    p = make_example(seed)
     f = p.frame.with_columns(
         pl.when(pl.col(p.time) > cutoff + limit).then(100_000_000).otherwise(pl.col(c)).alias(c)
         for c, limit in (("y", 0), ("observed", -2), ("known", 4))
@@ -50,7 +50,7 @@ def test_unavailable_values_do_not_change_features(seed, cutoff, step):
 )
 @settings(max_examples=10, deadline=None)
 def test_inverse_restores_target_and_quantiles(seed, method):
-    p = _example(seed).as_of(16)
+    p = make_example(seed).as_of(16)
     stages = [zk.transforms.log1p(), zk.transforms.scale(method, by=p.keys)]
     fit, states = zk.transforms.fit_transforms(stages, p)
     raw = p.frame.select(
@@ -77,7 +77,7 @@ def test_recursive_windows_match_recomputing_each_step(seed, lag, width, horizon
         def predict(self, X):
             return X.mean(axis=1)
 
-    p = _example(seed)
+    p = make_example(seed)
     source = (
         p.frame.with_columns(
             known=pl.col("known").cast(pl.Float64),

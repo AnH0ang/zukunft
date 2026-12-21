@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,25 +43,30 @@ class StemGNN(Neural):
 
     multivariate: ClassVar[bool] = True
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a spectral filter over a learned graph of the series."""
         import math
 
         import torch
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         c, h, d, s, _ = shape
 
-        class StemGNNNetwork(nn.Module):
+        class StemGNNNetwork(Network):
             def __init__(self, m: StemGNN):
-                super().__init__()
+                super().__init__(shape)
                 self.trend = nn.Linear(c, h * d)
                 self.season = nn.Linear(c, h * d)
                 self.nodes = nn.Parameter(torch.randn(s, m.hidden_size) / math.sqrt(m.hidden_size))
                 self.graph_filter = nn.Linear(s, s)
                 self.weight = nn.Parameter(torch.randn(c // 2 + 1, 2) * 0.1)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
                 residual = x - smooth

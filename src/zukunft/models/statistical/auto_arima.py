@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import _Regression
+from .base import BaseRegression
 
 
 @dataclass(frozen=True)
-class AutoARIMA(_Regression):
+class AutoARIMA(BaseRegression):
     """Select seasonal ARIMA orders through a stepwise search.
 
     Parameters

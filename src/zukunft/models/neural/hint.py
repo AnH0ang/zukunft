@@ -5,11 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 from .mlp import MLP
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -51,11 +51,12 @@ class HINT(Neural):
     reconciliation: Any = None
     loss: str = "gmm"
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build the nested network, defaulting to a multilayer perceptron."""
         model = self.model or MLP(
             context=shape.context, hidden_size=self.hidden_size, n_layers=self.n_layers
         )
-        return model._build(shape)
+        return model.build_network(shape)
 
 
 def hint(trial: Any) -> HINT:

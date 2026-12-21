@@ -15,13 +15,13 @@ DATA = Path(__file__).with_name("data")
 ID = ["unique_id", "ds"]
 
 
-def _panel() -> tuple[zk.Panel, pl.DataFrame]:
+def sample_panel() -> tuple[zk.Panel, pl.DataFrame]:
     expected = pl.read_parquet(DATA / "mlforecast_features.parquet").sort(ID)
     rows = expected.select(*ID, "y").sample(fraction=1, shuffle=True, seed=12)
     return zk.Panel(rows, keys="unique_id", time="ds", target="y", freq="1i"), expected
 
 
-def _features(direct: bool = False) -> list[pl.Expr]:
+def make_features(direct: bool = False) -> list[pl.Expr]:
     lag = zk.lag("y", 1)
     return [
         lag.alias("lag1"),
@@ -33,9 +33,9 @@ def _features(direct: bool = False) -> list[pl.Expr]:
 
 
 def test_mlforecast_features() -> None:
-    panel, expected = _panel()
-    actual = panel.featurize(_features()).sort(ID).collect()
-    for feature in _features():
+    panel, expected = sample_panel()
+    actual = panel.featurize(make_features()).sort(ID).collect()
+    for feature in make_features():
         name = feature.meta.output_name()
         np.testing.assert_allclose(
             actual[name],
@@ -48,7 +48,7 @@ def test_mlforecast_features() -> None:
 
 @pytest.mark.parametrize("method", ["standard", "minmax", "diff"])
 def test_mlforecast_transforms(method: str) -> None:
-    panel, expected = _panel()
+    panel, expected = sample_panel()
     stage = (
         zk.transforms.diff(7) if method == "diff" else zk.transforms.scale(method, by=panel.keys)
     )
@@ -62,8 +62,8 @@ def test_mlforecast_lightgbm(strategy: str) -> None:
     backend = pytest.importorskip("lightgbm")
     config = json.loads((DATA / "mlforecast_manifest.json").read_text())
     estimator = backend.LGBMRegressor(**config["params"])
-    panel, _ = _panel()
-    model = getattr(zk.models, strategy)(estimator, features=_features(strategy == "Direct"))
+    panel, _ = sample_panel()
+    model = getattr(zk.models, strategy)(estimator, features=make_features(strategy == "Direct"))
     actual = zk.Forecaster({strategy: model}).forecast(panel, config["h"]).sort(ID)
     expected = (
         pl.read_parquet(DATA / "mlforecast_predictions.parquet")
@@ -77,7 +77,7 @@ def test_mlforecast_lightgbm(strategy: str) -> None:
 @pytest.mark.parametrize("method", ["distribution", "error"])
 def test_mlforecast_conformal(method: str) -> None:
     config = json.loads((DATA / "mlforecast_manifest.json").read_text())["conformal"]
-    panel, _ = _panel()
+    panel, _ = sample_panel()
     method_spec = zk.uncertainty.conformal(cv=config["windows"], by="unique_id", method=method)
     fc = zk.Forecaster({"last": zk.models.Naive()}, uncertainty=method_spec)
     quantiles = zk.interval(*(level / 100 for level in config["levels"]))
