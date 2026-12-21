@@ -69,6 +69,7 @@ include = [
     { path = "tests/reference/data/*", format = "sdist" },
     { path = "benchmarks/**/*.py", format = "sdist" },
     { path = "tools/smoke.py", format = "sdist" },
+    { path = "tools/release.py", format = "sdist" },
     { path = "tools/reference/neural_fixture.py", format = "sdist" },
     { path = "tools/reference/volatility*.py", format = "sdist" },
 ]

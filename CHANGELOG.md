@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- GitHub releases now include a `SHA256SUMS` file for the seven wheels and
+  source distribution, along with highlights and a list of changes.
+
 ## 0.1.0
 
 - Requires Python 3.13 or newer. The native extension uses the CPython 3.13

@@ -52,7 +52,11 @@ benchmark-check path="":
 rust-coverage:
     bash tools/rust_coverage.sh
 
+prepare-release version:
+    python tools/release.py --prepare {{quote(version)}}
+
 release-check *reports:
+    python tools/release.py
     just check
     python -m pytest -q tests --doctest-modules src/zukunft --cov=zukunft --cov-report=term-missing
     if [[ -n "{{reports}}" ]]; then coverage combine --append --keep {{reports}}; fi

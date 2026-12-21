@@ -64,6 +64,42 @@ to the relevant presets in `ts/presets.py`.
 - Run the relevant benchmark suite with `just bench`. Record the host,
   dataset, model, sample size, lock file and thread count with published results.
 
+## Release notes
+
+Release Drafter updates the [draft](https://github.com/AnH0ang/zukunft/releases)
+on pushes to `main`. It includes merged PRs and direct commits. Use a short
+user-facing PR title. Labels and Conventional Commit titles both work.
+
+| Change | Label or title | Suggested bump |
+| --- | --- | --- |
+| Breaking change | `breaking-change` or `feat!:` | Major |
+| Feature | `enhancement` or `feat:` | Minor |
+| Fix | `bug` or `fix:` | Patch |
+| Performance | `perf:` | Patch |
+| Documentation | `documentation` or `docs:` | Patch |
+| Maintenance | `dependencies`, `chore:`, `ci:`, `build:`, `refactor:` or `test:` | Patch |
+
+Other titles land in **Other changes**. The highest suggested bump wins.
+Use `skip-changelog` or a `chore(release):` title for release housekeeping.
+Run **Release Drafter** manually on `main` to refresh after relabeling.
+
+Add highlights, migration advice and numerical tolerance changes to a
+`## Unreleased` section at the top of `CHANGELOG.md`. The workflow regenerates
+the draft at the tagged commit, so keep edits in the changelog and PR titles.
+
+## Prepare a release
+
+1. Review the draft and choose the version. Run `just prepare-release 0.2.0`
+   with that version. It renames the nonempty `## Unreleased` section, updates
+   the workspace version, refreshes `Cargo.lock` and sets the Python fallback.
+   Review the diff and merge the candidate into `main`.
+2. For a prerelease, use a Cargo version such as `0.2.0-rc.1`. Its Python
+   version and changelog heading are `0.2.0rc1` and its tag is `v0.2.0rc1`.
+   Similarly, `-alpha.1` becomes `a1` and `-beta.1` becomes `b1`. Prereleases
+   go to PyPI and get a separate GitHub prerelease.
+3. Complete the checks below. Push the version tag only when ready to publish.
+   Leave the draft unpublished in GitHub.
+
 ## Release verification
 
 Run `just rust-coverage` on macOS or Linux with cargo-llvm-cov 0.9.4 and
@@ -84,13 +120,34 @@ suites. Run `just benchmark-check` to validate the report selected by
 The release recipe includes this check. Review the numerical diagnostics
 and the generated documentation before tagging a release.
 
-Run the Wheels and release workflow manually on the candidate revision
-with TestPyPI disabled. It builds all seven wheels, checks their ABI tags
-and smoke tests the Linux wheels on Python 3.13. Confirm that GitHub Pages
-uses the Actions deployment source and that PyPI trusts the
-`AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
-For the first publication, register a pending publisher in the PyPI account.
-Wait for the applicable CI checks and the dry run of Wheels and release
-to pass on that exact commit before pushing the version tag.
-Pushing the corresponding `v` tag triggers another wheel build, smoke tests,
-publication, the GitHub release and documentation deployment.
+Run **Wheels and release** manually on `main` with TestPyPI disabled. It
+checks all seven wheels' ABI tags and smoke tests the four Linux wheels
+on Python 3.13. It checks the wheels and source distribution with Twine
+and saves `release-bundle`.
+The optional TestPyPI upload requires its own trusted publisher and
+`testpypi` environment.
+
+Wait for the manual build and the **Lint**, **Tests**, **Documentation** and
+**Benchmark** push runs to pass on that exact `main` commit. The tag workflow
+checks these runs before building. For example, to publish version 0.2.0
+after checking out the verified commit, run
+
+```sh
+git tag -a v0.2.0 -m "zukunft 0.2.0"
+git push origin refs/tags/v0.2.0
+```
+
+The tag starts a fresh build. PyPI receives the verified files through
+trusted publishing. The GitHub job refreshes the draft for the tagged SHA,
+adds that version's changelog highlights, attaches the same distributions
+and `SHA256SUMS`, then publishes it. If this last job fails after PyPI
+succeeds, rerun the failed job to reuse the bundle. The documentation
+workflow deploys the tagged site independently.
+
+### Repository setup
+
+Configure GitHub Pages to deploy from Actions. Register PyPI's trusted
+publisher for `AnH0ang/zukunft`, workflow `release.yml`, environment `pypi`.
+Use a pending publisher for the first publication. Restrict deployments
+to `pypi` to version tags and restrict who can create or change `v*` tags
+with a GitHub ruleset. Protect `main` and review release workflow changes.

@@ -1,0 +1,50 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/release-drafter/release-drafter/v8.0.0/schema.json
+name-template: 'v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+tag-prefix: v
+include-commits: true
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE) $CHANGE_AUTHORS'
+change-title-escapes: '\<*_&`@#[]'
+categories:
+  - type: pre-exclude
+    when:
+      - label: skip-changelog
+      - conventional: {type: chore, scope: release, breaking: false}
+  - title: Breaking changes
+    exclusive: true
+    semver-increment: major
+    when:
+      - label: breaking-change
+      - conventional: {breaking: true}
+  - title: New features
+    exclusive: true
+    semver-increment: minor
+    when:
+      - label: enhancement
+      - conventional: {type: feat}
+  - title: Bug fixes
+    exclusive: true
+    when:
+      - label: bug
+      - conventional: {type: fix}
+  - title: Performance
+    exclusive: true
+    when:
+      conventional: {type: perf}
+  - title: Documentation
+    exclusive: true
+    when:
+      - label: documentation
+      - conventional: {type: docs}
+  - title: Maintenance
+    exclusive: true
+    when:
+      - label: dependencies
+      - conventional: {types: [build, chore, ci, refactor, test]}
+  - title: Other changes
+    semver-increment: patch
+
+template: |
+  $CHANGES
+
+  [Full diff](https://github.com/$OWNER/$REPOSITORY/compare/$PREVIOUS_TAG...$RESOLVED_TAG)

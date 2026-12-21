@@ -59,22 +59,27 @@ SHA-256 digest. The timing benchmarks use the original competition panels.
 
 ## Distribution
 
-The workspace version in `Cargo.toml` supplies the Python package version.
-Update `Cargo.lock`, the source-only version fallback in
-`src/zukunft/__init__.py` and `CHANGELOG.md` together with that version.
-The release workflow builds a source distribution and one CPython 3.13
+Release Drafter groups merged pull requests and direct commits on `main`
+and suggests the next version. Maintainers review the draft, write
+highlights under `## Unreleased` in `CHANGELOG.md` and run
+`just prepare-release VERSION`. This updates the workspace version in
+`Cargo.toml`, the Cargo lockfile, the Python fallback and the changelog.
+The [contributor guide](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md#prepare-a-release)
+covers version formats and publication.
+
+**Wheels and release** builds a source distribution and one CPython 3.13
 stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
 The workflow checks every wheel's ABI tag and smoke tests the four Linux
 wheels on Python 3.13.
 
-Running **Wheels and release** manually builds and tests artifacts. The optional
-TestPyPI input enables a separate trusted publisher. Wait for this dry run
-and the applicable CI checks to pass on the same commit before
-tagging. A pushed version tag must match the
-built distributions before the PyPI publisher can run. The GitHub release
-uses the changelog and attaches the distributions. The documentation
-workflow deploys the tagged site to GitHub Pages. You can also publish the
-site independently by running **Documentation** manually on `main`.
-These publication jobs
-require the corresponding repository environments and hosting settings.
+A manual run builds and checks the artifacts. The optional TestPyPI input
+enables a separate trusted publisher. Pushing a matching version tag
+requires a successful manual run and passing Lint, Tests, Documentation and
+Benchmark runs on the same `main` commit. The tag workflow rebuilds and
+verifies the distributions, publishes to PyPI, then publishes the GitHub
+release with highlights, generated notes, distributions and SHA-256 checksums.
+
+The documentation workflow deploys the tagged site to GitHub Pages.
+You can also publish the site independently by running **Documentation**
+manually on `main`.
