@@ -8,9 +8,10 @@ runtime must use compatible plugin interfaces.
 
 Run `just format` before `just check`. Add type annotations, a short NumPy
 docstring and a runnable example to public objects, export them through
-`__all__`, and link to a guide or tutorial. Keep notebooks free of output.
-Build the documentation with `just docs`. Run `just coverage` to see uncovered
-Python lines.
+`__all__`, and link to a guide or tutorial. mkdocstrings uses these exports
+to build each module's API reference. Keep notebooks free of output.
+Run `just docs` to test docstrings and Python examples, execute notebooks
+and build the site. Run `just coverage` to see uncovered Python lines.
 
 For pull requests to `main`, **Tests** runs `just test` and an isolated
 package smoke test on Linux with Python 3.13 and the locked core and
@@ -33,8 +34,9 @@ Each public forecasting model has a module under `src/zukunft/models/`.
 For example, `statistical/auto_arima.py` defines `AutoARIMA`. Both
 `zukunft.models.AutoARIMA` and `zukunft.models.statistical.AutoARIMA`
 refer to that class. When adding a model, import it and include its name in
-`__all__` in both the family and model package initializers. The family list
-sets the order in the [model catalogue](docs/reference/models.md).
+`__all__` in both the family and model package initializers. Describe its
+inputs and interval support in the [model catalogue](docs/reference/models.md)
+and add an example to the family's notebook.
 
 | Family | What belongs in the model module | Shared code |
 | --- | --- | --- |

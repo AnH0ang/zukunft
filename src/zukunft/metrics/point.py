@@ -13,10 +13,6 @@ _error = _actual - _predicted
 def mae() -> Metric:
     """Mean absolute error.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     Metric
@@ -33,10 +29,6 @@ def mae() -> Metric:
 
 def mse() -> Metric:
     """Mean squared error.
-
-    Parameters
-    ----------
-    None
 
     Returns
     -------
@@ -55,10 +47,6 @@ def mse() -> Metric:
 def rmse() -> Metric:
     """Root mean squared error.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     Metric
@@ -76,10 +64,6 @@ def rmse() -> Metric:
 def bias() -> Metric:
     """Mean signed overprediction.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     Metric
@@ -96,10 +80,6 @@ def bias() -> Metric:
 
 def mape() -> Metric:
     """Mean absolute percentage error as a fraction, excluding zero actuals.
-
-    Parameters
-    ----------
-    None
 
     Returns
     -------
@@ -122,10 +102,6 @@ def smape() -> Metric:
     prediction and observation. The score ranges from zero to two. A pair
     of zeros contributes zero.
 
-    Parameters
-    ----------
-    None
-
     Returns
     -------
     Metric
@@ -144,10 +120,6 @@ def smape() -> Metric:
 
 def wape() -> Metric:
     """Total absolute error divided by total absolute demand.
-
-    Parameters
-    ----------
-    None
 
     Returns
     -------

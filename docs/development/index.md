@@ -19,10 +19,12 @@ A development environment needs CPython 3.13 or newer, the toolchain in
 build. The source checkout includes the full contributor instructions in
 `CONTRIBUTING.md` and the commands in `justfile`.
 
-Changes to a public object need a NumPy-style docstring, an executable
-example, a reference entry and a tutorial or how-to section. Link each
-notebook from the [feature guide](../reference/index.md) and clear its
-outputs before committing. Zensical executes the notebooks during the build.
+Export public objects through `__all__` and give each a NumPy-style docstring
+with a runnable example. mkdocstrings renders the [API reference](../reference/api/index.md)
+from those exports. Update the relevant tutorial or how-to guide and link it
+from the [feature guide](../reference/index.md). Clear notebook outputs before
+committing. `just docs` runs the docstring and Markdown examples with pytest,
+then builds the site and executes the notebooks with Zensical.
 
 ## Verification
 
