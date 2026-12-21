@@ -39,6 +39,13 @@ The [verification report](verification.md) describes the checks that ran
 and the scope of the published comparisons. The [benchmark notebook](../benchmarks/results.ipynb)
 reads stored measurements.
 
+The nightly **Reference parity** workflow regenerates the statistical
+fixtures on Apple Silicon using the latest reference packages. This keeps
+the platform and numerical libraries consistent with the published
+comparisons. The **Tests** workflow checks the saved vectors on Linux,
+macOS and Windows. ARCH and GARCH use a native reference for each solver
+and platform combination.
+
 ## Distribution
 
 The workspace version in `Cargo.toml` supplies the Python package version.

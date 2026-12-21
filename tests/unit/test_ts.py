@@ -37,10 +37,18 @@ def test_ts_scope():
 
 def test_comprehensive():
     features = zk.ts.comprehensive("y")
-    assert len(features) > 700
+    assert len(features) == 790
     assert len({x.meta.output_name() for x in features}) == len(features)
     df = pl.DataFrame({"y": list(range(40))})
     assert df.select(features).height == 1
+
+
+def test_absolute_maxima_preset_and_history_length():
+    df = pl.DataFrame({"y": [-5, 2, None, 2]})
+    exprs = [zk.ts.mean_n_absolute_max("y", n) for n in (3, 5, 7)]
+    preset = {x.meta.output_name() for x in zk.ts.efficient("y")}
+    assert df.select(exprs).row(0) == (3.0, None, None)
+    assert {x.meta.output_name() for x in exprs} <= preset
 
 
 def test_fresh_continuous_and_discrete_targets():

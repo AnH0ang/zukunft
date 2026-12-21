@@ -18,8 +18,8 @@ requirements of the optional model runtimes.
 
 We tested each of the 13 extras in a separate Python 3.13 environment,
 then combined their line coverage with the core, documentation and
-source-only checks. Together they covered all 6,402 executable Python
-lines. The instrumented Rust suite covered 97.34% of lines, including
+source-only checks. Together they covered all 6,403 executable Python
+lines. The instrumented Rust suite covered over 97% of lines, including
 calls from Python through the Polars expression plugin. Optional tests
 skip when their runtime is absent from an individual environment.
 
@@ -58,7 +58,7 @@ below use the release build of the Polars extension.
   all-zero input it chose a constant level. Both forecasts were zero and
   both criteria were negative infinity. On the M3 sample the respective
   mean MASE values were 1.871955 and 1.871951. Both scored 2.389925 on M4.
-- The calculator tests compare 782 tsfresh settings and 19 additional
+- The calculator tests compare 784 settings from tsfresh 0.22.0 and 19 additional
   datetime, query and matrix profile cases. The reference suites also
   compare 15 scoring metrics and seven hierarchy methods.
 - MLForecast checks cover the feature and target matrices, LightGBM
@@ -97,7 +97,8 @@ also measured the faster library at the sample sizes its peers completed.
 These warm fit and prediction totals are medians of three independent
 processes on an Apple M2 Pro. Each library used one thread and the same
 sorted series within a comparison. The monthly horizon is 18 months.
-The daily feature comparison uses the complete daily panel.
+The daily lag comparison uses the complete daily panel. The efficient
+preset computes 784 summaries per series.
 
 | Operation | Series | zukunft (s) | Reference (s) |
 | --- | ---: | ---: | ---: |
@@ -108,13 +109,16 @@ The daily feature comparison uses the complete daily panel.
 | M4 monthly AutoCES | 32 | 0.0740 | 0.1242 |
 | M4 monthly MSTL | 32 | 0.1191 | 0.3270 |
 | M4 monthly AutoARIMA | 8 | 0.3202 | 15.1164 |
-| M4 daily features | 4,227 | 0.2310 | 0.3189 |
+| M4 daily lag features | 4,227 | 0.2310 | 0.3189 |
+| M4 daily efficient preset | 32 | 1.7595 | 5.3283 |
+| VN1 efficient preset | 32 | 0.1909 | 2.3540 |
 | M4 daily Recursive, five folds | 32 | 0.8097 | 0.9102 |
 | M4 daily Direct, five folds | 32 | 10.6040 | 10.7687 |
 | M4 daily Recursive, one fit and prediction | 4,227 | 17.5712 | 17.5208 |
 
-The monthly reference is StatsForecast 2.1.1 and the daily reference
-is MLForecast 1.1.0. The sample sizes of 32 and 8 follow timeouts at
+The monthly reference is StatsForecast 2.1.1. The efficient preset uses
+tsfresh 0.22.0 as its reference. The other daily comparisons use
+MLForecast 1.1.0. The sample sizes of 32 and 8 follow timeouts at
 larger sizes. Their speed ratios apply to those particular series. The
 [benchmark report](../benchmarks/results.ipynb) shows individual sizes,
 timeouts, cold and warm times, peak memory and accuracy. The three

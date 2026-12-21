@@ -822,8 +822,9 @@ def energy_ratio_by_chunks(
 def fft_aggregated(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
     """Summarize the frequency indices weighted by Fourier magnitude.
 
-    Include the zero-frequency bin of the one-sided spectrum. Skewness and kurtosis give
-    NaN if the weighted variance is below 0.5.
+    Include the zero-frequency bin of the one-sided spectrum. Spectral kurtosis
+    is the fourth central moment divided by the squared variance. Skewness
+    and kurtosis give NaN if the weighted variance is below 0.5.
 
     Parameters
     ----------
@@ -1614,8 +1615,7 @@ def mean_change(x: Column) -> pl.Expr:
 def mean_n_absolute_max(x: Column, number_of_maxima: int) -> pl.Expr:
     """Average the largest absolute observations, including ties as separate entries.
 
-    The result is null when the number of observations is less than or equal to the
-    requested count.
+    The result is null when fewer observations are available than requested.
 
     Parameters
     ----------
@@ -1638,9 +1638,9 @@ def mean_n_absolute_max(x: Column, number_of_maxima: int) -> pl.Expr:
     2.5
     """
     y = _input(x)
-    return (pl.when(y.len() > number_of_maxima).then(y.abs().top_k(number_of_maxima).mean())).alias(
-        _alias(x, "mean_n_absolute_max", number_of_maxima=number_of_maxima)
-    )
+    return (
+        pl.when(y.len() >= number_of_maxima).then(y.abs().top_k(number_of_maxima).mean())
+    ).alias(_alias(x, "mean_n_absolute_max", number_of_maxima=number_of_maxima))
 
 
 def mean_second_derivative_central(x: Column) -> pl.Expr:
@@ -2605,7 +2605,7 @@ def minimal(x: Column) -> list[pl.Expr]:
 
 
 def efficient(x: Column) -> list[pl.Expr]:
-    """Build the preset of 782 time-series summaries and parameter combinations.
+    """Build the preset of 784 time-series summaries and parameter combinations.
 
     The preset covers distribution, trend, dependence, shape and frequency summaries. It
     omits sample and approximate entropy. Use a smaller subset when window length or
@@ -2625,7 +2625,7 @@ def efficient(x: Column) -> list[pl.Expr]:
     --------
     >>> from zukunft import ts
     >>> len(ts.efficient("y"))
-    782
+    784
     """
     out = [fn(x) for fn in _BASE if fn is not sample_entropy]
 
@@ -2672,7 +2672,8 @@ def efficient(x: Column) -> list[pl.Expr]:
     out.extend(number_crossing_m(x, m) for m in (-1, 0, 1))
     add("energy_ratio_by_chunks", num_segments=[10], segment_focus=range(10))
     out.extend(ratio_beyond_r_sigma(x, r) for r in (0.5, 1, 1.5, 2, 2.5, 3, 5, 6, 7, 10))
-    out.extend([count_above(x, 0), count_below(x, 0), mean_n_absolute_max(x, 7)])
+    out.extend([count_above(x, 0), count_below(x, 0)])
+    out.extend(mean_n_absolute_max(x, n) for n in (3, 5, 7))
     for bins in (2, 3, 5, 10, 100):
         out.extend([lempel_ziv_complexity(x, bins), fourier_entropy(x, bins)])
     out.extend(permutation_entropy(x, 1, d) for d in range(3, 8))
@@ -2700,7 +2701,7 @@ def comprehensive(x: Column) -> list[pl.Expr]:
     --------
     >>> from zukunft import ts
     >>> len(ts.comprehensive("y"))
-    788
+    790
     """
     return [
         *efficient(x),

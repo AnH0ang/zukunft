@@ -5,6 +5,9 @@
 - Requires Python 3.13 or newer. The native extension uses the CPython 3.13
   stable ABI. Core dependencies start at Polars 2.2, NumPy 2.1 and SciPy 1.14.1.
 - Benchmark measurements, baselines and forecast diagnostics use JSON.
+- Matched tsfresh 0.22.0 spectral kurtosis and absolute maxima. The efficient
+  preset now has 784 expressions. Spectral summaries and Welch power
+  estimates use fast Fourier transforms.
 - Added typed Polars panels, cutoff and availability rules, lag features,
   preprocessing stages, reversible transformations and dataset loaders.
 - Added local statistical forecasting with a Rust expression plugin, three

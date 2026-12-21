@@ -10,15 +10,21 @@ env:
   OMP_NUM_THREADS: '1'
   OPENBLAS_NUM_THREADS: '1'
   MKL_NUM_THREADS: '1'
+  VECLIB_MAXIMUM_THREADS: '1'
 jobs:
   reference:
-    runs-on: ubuntu-latest
+    # Generate the canonical statistical fixtures on the same architecture
+    # and BLAS backend as the published comparisons. test.yml exercises
+    # the fixed vectors across Linux, macOS and Windows.
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
         with:
           python-version: '3.13'
       - uses: Swatinem/rust-cache@v2
+      - name: Install the OpenMP runtime for LightGBM and XGBoost
+        run: brew list --versions libomp >/dev/null || brew install libomp
       - run: uv sync --group reference --extra gbm --extra torch --extra timegpt --upgrade
       - run: uv pip install --upgrade --prerelease disallow polars
       - run: uv pip check

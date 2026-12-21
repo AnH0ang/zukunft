@@ -69,6 +69,11 @@ fn frequency_and_wavelet_responses() {
         calculate("fft_aggregated", json!({"aggtype":"centroid"}), &y),
         16.,
     );
+    let kurtosis = |x: &[f64]| calculate("fft_aggregated", json!({"aggtype":"kurtosis"}), x);
+    assert!(kurtosis(&y).is_nan());
+    // A unit impulse has equal magnitudes on bins 0..=4. Their variance
+    // is 2 and their fourth central moment is 34/5.
+    close(kurtosis(&[1., 0., 0., 0., 0., 0., 0., 0.]), 1.7);
     let at = |i| calculate("spkt_welch_density", json!({"coeff":i}), &y);
     assert!(at(16) > at(15) && at(16) > at(17));
     assert!(calculate("fourier_entropy", json!({"bins":5}), &y) > 0.);
