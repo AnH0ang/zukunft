@@ -22,7 +22,7 @@ from ._fusion import TemporalFusion
 from ._losses import _distribution, _location_scale, _normalize, _objective, _positive
 from ._networks import _Basis, architecture
 from ._sequence import Autoregression, DenseTemporal, Perceptron
-from .neural import _DIST, _QUANTILE, HINT, MLP, NBEATS, NHITS, TFT, DeepAR, Neural, PatchTST, TiDE
+from .neural import _DIST, _QUANTILE, Neural
 
 _CONTEXT = (TemporalFusion, Autoregression, DenseTemporal, Perceptron)
 
@@ -67,8 +67,8 @@ class _Module(L.LightningModule):
         if m.scaler == "revin":
             self.gain = nn.Parameter(torch.ones(1, s, 1))
             self.bias = nn.Parameter(torch.zeros(1, s, 1))
-        if isinstance(m, HINT) and m.reconciliation is not None:
-            self.register_buffer("project", torch.as_tensor(m.reconciliation, dtype=torch.float32))
+        if (projection := getattr(m, "reconciliation", None)) is not None:
+            self.register_buffer("project", torch.as_tensor(projection, dtype=torch.float32))
 
     def configure_optimizers(self) -> Any:
         optimizer = torch.optim.Adam(self.parameters(), lr=self.spec.learning_rate, fused=True)
@@ -516,7 +516,7 @@ def fit_network(m: Neural, panel: Panel, h: int, qs: tuple[float, ...]) -> Fitte
                     )
                 validation = windows.loader(m, valid, shuffle=False)
                 callbacks = [best, L.callbacks.EarlyStopping("validation", patience=5)]
-            if isinstance(m, (NHITS, NBEATS, PatchTST, TFT, MLP, TiDE, DeepAR)):
+            if m._sample_windows:
                 data = frame.filter(pl.col("__step") <= -(holdout + gap)) if holdout else frame
                 series = _series(data, panel, cols, levels, h)
                 loader = DataLoader(series, batch_size=m.series_batch_size, shuffle=True)

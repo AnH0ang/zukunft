@@ -65,8 +65,8 @@ Original panel                        Forecast procedure
 | How does each statistical model fit and forecast? | [Statistical algorithms](models.md) | `models/statistical.py` |
 | Where does Polars call Rust? | [Kernels and statistical state](kernels.md) | `_expressions.py` and the Rust crates |
 | How do estimators and networks consume a panel? | [Tabular, neural, and pretrained models](learning.md) | `models/tabular.py`, `models/neural.py`, `models/pretrained.py` |
-| How do point forecasts, intervals, paths, and scenarios differ? | [Prediction and simulation](prediction.md) | `forecaster.py`, `_paths.py`, `scenarios.py` |
-| Which forecasts can train another stage? | [Backtesting, calibration, evaluation, and tuning](validation.md) | `splits.py`, `evaluation.py`, `tuning.py` |
+| How do point forecasts, intervals, paths, and scenarios differ? | [Prediction and simulation](prediction.md) | `forecaster.py`, `uncertainty.py`, `_paths.py`, `scenarios.py` |
+| Which forecasts can train another stage? | [Backtesting, calibration, evaluation, and tuning](validation.md) | `splits.py`, `evaluation.py`, `metrics.py`, `models/combined.py`, `tuning.py` |
 | How do group forecasts add up? | [Hierarchies and reconciliation](hierarchies.md) | `hierarchy.py`, `adjustments.py` |
 | What stays in memory or on disk? | [Batch execution and the fitted object](lifecycle.md) | `_utils.py`, `_persistence.py` |
 

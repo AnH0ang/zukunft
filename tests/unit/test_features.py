@@ -147,6 +147,16 @@ def test_scopes():
     assert frame["avg"].to_list() == [13.5] * 6 + [19.5] * 6
 
 
+def test_window_variants_keep_all_expressions_and_validate_the_new_length():
+    p = example()
+    original = window([pl.col("x").sum().alias("total"), pl.col("x").mean().alias("avg")], 2)
+    longer = original.replace(n=3)
+    assert p.featurize([longer]).select("total", "avg").collect().row(2) == (39, 13.0)
+    assert p.featurize([original]).select("total", "avg").collect().row(2) == (27, 13.5)
+    with pytest.raises(ValueError, match="positive"):
+        original.replace(n=0)
+
+
 def test_helpers():
     assert example().featurize(fourier("t", 4, 1)).collect()["t_sin1"].to_list()[
         :4

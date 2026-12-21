@@ -159,9 +159,14 @@ fit to save back to its own directory after reading the previous scans.
 The replacements occur file by file. Use a fresh directory per version
 if other processes can read the fit during a save.
 
+New saves use format 2. When `zk.load` opens an older directory without a
+format number, it converts the stored settings into the corresponding
+model and stage classes in memory. Loading leaves the original files
+unchanged. Saving the restored fit writes the current format.
+
 | File or directory | Data and restoration behavior |
 | --- | --- |
-| `versions.json` | Python, zukunft, Polars, NumPy, SciPy, and selected model libraries already imported at save time. Loading checks for exact zukunft and Polars versions. Other entries aid diagnosis. |
+| `versions.json` | Storage format, Python, zukunft, Polars, NumPy, SciPy, and selected model libraries already imported at save time. Loading checks for exact zukunft and Polars versions. Other entries aid diagnosis. |
 | `spec.bin` | The serialized fitted object, including its specification and references to separate payloads. |
 | `state/` | Parquet files for the state dictionary. Loading reads these into memory. |
 | `data/` | Parquet snapshots of lazy inputs. Loading opens scans, so these files must remain available. |

@@ -13,7 +13,7 @@ import polars as pl
 from ._engine import restrict
 from ._utils import Frame, Spec, finish
 from .evaluation import _folds, evaluate
-from .forecaster import Fitted, Forecaster, _cv
+from .forecaster import Fitted, Forecaster, _cv, _FitPlan, _inner_fits
 from .metrics import Metric
 from .panel import Length, Panel, steps
 
@@ -256,6 +256,14 @@ class Tuned(_Procedure):
     n_trials: int = 30
     seed: int = 0
 
+    def _plan_fits(self, panel: Panel, horizon: int) -> _FitPlan:
+        import optuna
+
+        trial = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=self.seed)).ask()
+        template = self.build(trial)
+        trial_fits = _inner_fits(template, panel, _cv(self.cv, horizon), "tune")
+        return trial_fits * self.n_trials + template._plan_fits(panel, horizon)
+
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Fitted:
         """Rebuild and fit the winning specification on all available history."""
         result = tune(
@@ -308,6 +316,12 @@ class Routed(_Procedure):
         return Routed(
             *changes.get("rules", self.rules), default=changes.get("default", self.default)
         )
+
+    def _plan_fits(self, panel: Panel, horizon: int) -> _FitPlan:
+        fits: _FitPlan = []
+        for _, route in self.rules:
+            fits.extend(route._plan_fits(panel, horizon))
+        return fits + self.default._plan_fits(panel, horizon)
 
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> _Routes:
         """Fit each procedure using only its assigned keys."""

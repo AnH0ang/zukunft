@@ -213,6 +213,29 @@ def test_duration_binding() -> None:
         m.SeasonalNaive(season="7h").bind("1d")
 
 
+def test_batch_kernels_require_an_exact_model_and_no_transforms() -> None:
+    class CustomAverage(m.WindowAverage):
+        pass
+
+    assert m.WindowAverage(3)._batchable
+    assert m.SeasonalWindowAverage(3, season=7)._batchable
+    assert not CustomAverage(3)._batchable
+    assert not m.Holt()._batchable
+    assert not m.Naive(transforms=[object()])._batchable
+
+
+def test_kernel_settings_preserve_model_parameters() -> None:
+    autoregression = m.AutoRegressive(lags="1d")
+    assert autoregression.bind("6h")._settings()["lags"] == [1, 2, 3, 4]
+    assert autoregression.lags == "1d"
+    assert m.ARCH(p=2)._settings()["order"] == [2, 0, 0]
+    assert m.GARCH(p=2, q=3)._settings()["order"] == [2, 0, 3]
+    assert m.AutoMFLES(test_size=9)._settings()["horizon"] == 9
+    settings = m.TSB(alpha_d=0.2, alpha_p=0.7)._settings()
+    assert (settings["alpha"], settings["beta"]) == (0.2, 0.7)
+    assert "alpha_d" not in settings and "alpha_p" not in settings
+
+
 def test_deferred_croston_fitted_values() -> None:
     model = m.Croston(method="optimized")
     hist = frame(40).with_columns(y=pl.when(pl.col("t") % 4 == 0).then(pl.col("y")).otherwise(0.0))

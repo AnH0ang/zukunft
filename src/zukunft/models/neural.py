@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
+from abc import ABC, abstractmethod
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NamedTuple
 
 from .._utils import Spec
 from ..base import Capabilities
 from ..panel import Panel, steps
 
 if TYPE_CHECKING:
+    from torch import nn
+
     from ._training import FittedNetwork
 
 _POINT = {"mae", "mse", "rmse", "mape", "smape", "mase", "huber", "tukey"}
@@ -19,8 +22,18 @@ _DIST = {"normal", "student_t", "poisson", "negative_binomial", "tweedie", "gmm"
 _SCALE = {"standard", "robust", "minmax", "minmax1", "invariant", "revin", None}
 
 
+class _Shape(NamedTuple):
+    """Dimensions resolved from the panel, horizon and loss before building a network."""
+
+    context: int
+    horizon: int
+    outputs: int
+    series: int
+    roles: tuple[int, int, int]
+
+
 @dataclass(frozen=True, kw_only=True)
-class Neural(Spec):
+class Neural(Spec, ABC):
     """Options shared by all neural architectures."""
 
     context: int | str = 24
@@ -41,6 +54,12 @@ class Neural(Spec):
     dropout: float = 0.0
     multivariate: ClassVar[bool] = False
     covariates: ClassVar[bool] = True
+    _sample_windows: ClassVar[bool] = False
+
+    @abstractmethod
+    def _build(self, shape: _Shape) -> nn.Module:
+        """Construct a fresh, untrained network for one fit."""
+        ...
 
     def __post_init__(self) -> None:
         if self.loss not in _POINT | _QUANTILE | _DIST:
@@ -184,6 +203,13 @@ class MLP(Neural):
     >>> model = zk.models.MLP(context=24, max_updates=10)
     """
 
+    _sample_windows = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._sequence import Perceptron
+
+        return Perceptron(self, shape.context, shape.horizon, shape.outputs, shape.roles)
+
 
 @dataclass(frozen=True, kw_only=True)
 class NBEATS(Neural):
@@ -227,6 +253,12 @@ class NBEATS(Neural):
     n_layers: int = 3
     scaler: str | None = None
     num_lr_decays: int = 3
+    _sample_windows = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Basis
+
+        return _Basis(self, shape, blocks=self.n_blocks)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -262,6 +294,11 @@ class NBEATSx(Neural):
     """
 
     n_blocks: int = 3
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Basis
+
+        return _Basis(self, shape, blocks=self.n_blocks)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -309,6 +346,7 @@ class NHITS(Neural):
     n_layers: int = 3
     scaler: str | None = None
     num_lr_decays: int = 3
+    _sample_windows = True
 
     def __post_init__(self) -> None:
         """Validate the pooling widths and the corresponding horizon reductions."""
@@ -319,6 +357,11 @@ class NHITS(Neural):
             len(self.pool_sizes) != len(self.downsample) or min(self.downsample) < 1
         ):
             raise ValueError("downsample must specify a positive factor per pooling width")
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Basis
+
+        return _Basis(self, shape, pool_sizes=self.pool_sizes, downsample=self.downsample)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -352,6 +395,11 @@ class NLinear(Neural):
     """
 
     covariates: ClassVar[bool] = False
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Dense
+
+        return _Dense(self, shape, mode="centered")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -405,6 +453,7 @@ class TiDE(Neural):
     layernorm: bool = True
     n_layers: int = 1
     dropout: float = 0.3
+    _sample_windows = True
 
     def __post_init__(self) -> None:
         """Check decoder dimensions and temporal projection widths."""
@@ -419,6 +468,11 @@ class TiDE(Neural):
             < 1
         ):
             raise ValueError("TiDE decoder and temporal dimensions must be positive")
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._sequence import DenseTemporal
+
+        return DenseTemporal(self, shape.context, shape.horizon, shape.outputs, shape.roles)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -450,6 +504,11 @@ class DeepNPTS(Neural):
     >>> import zukunft as zk
     >>> model = zk.models.DeepNPTS(context=24, max_updates=10)
     """
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Dense
+
+        return _Dense(self, shape, mode="weighted")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -483,6 +542,11 @@ class MLPMultivariate(Neural):
     """
 
     multivariate: ClassVar[bool] = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Dense
+
+        return _Dense(self, shape, mode="joint")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -520,6 +584,11 @@ class SOFTS(Neural):
     multivariate: ClassVar[bool] = True
     core_size: int = 16
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Mixer
+
+        return _Mixer(self, shape, core_size=self.core_size)
+
 
 @dataclass(frozen=True, kw_only=True)
 class SOFTSSharp(Neural):
@@ -555,6 +624,11 @@ class SOFTSSharp(Neural):
 
     multivariate: ClassVar[bool] = True
     core_size: int = 16
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Mixer
+
+        return _Mixer(self, shape, core_size=self.core_size, sharp=True)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -592,6 +666,11 @@ class TimeMixer(Neural):
     multivariate: ClassVar[bool] = True
     scales: int = 3
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Mixer
+
+        return _Mixer(self, shape, scales=self.scales)
+
 
 @dataclass(frozen=True, kw_only=True)
 class TSMixer(Neural):
@@ -626,6 +705,11 @@ class TSMixer(Neural):
     multivariate: ClassVar[bool] = True
     covariates: ClassVar[bool] = False
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Mixer
+
+        return _Mixer(self, shape)
+
 
 @dataclass(frozen=True, kw_only=True)
 class TSMixerx(Neural):
@@ -658,6 +742,11 @@ class TSMixerx(Neural):
     """
 
     multivariate: ClassVar[bool] = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Mixer
+
+        return _Mixer(self, shape)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -692,6 +781,11 @@ class XLinear(Neural):
 
     multivariate: ClassVar[bool] = True
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Dense
+
+        return _Dense(self, shape, mode="decomposed")
+
 
 @dataclass(frozen=True, kw_only=True)
 class RNN(Neural):
@@ -722,6 +816,11 @@ class RNN(Neural):
     >>> import zukunft as zk
     >>> model = zk.models.RNN(context=24, max_updates=10)
     """
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Recurrent
+
+        return _Recurrent(self, shape, cell="rnn")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -754,6 +853,11 @@ class LSTM(Neural):
     >>> model = zk.models.LSTM(context=24, max_updates=10)
     """
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Recurrent
+
+        return _Recurrent(self, shape, cell="lstm")
+
 
 @dataclass(frozen=True, kw_only=True)
 class GRU(Neural):
@@ -784,6 +888,11 @@ class GRU(Neural):
     >>> import zukunft as zk
     >>> model = zk.models.GRU(context=24, max_updates=10)
     """
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Recurrent
+
+        return _Recurrent(self, shape, cell="gru")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -819,6 +928,11 @@ class DilatedRNN(Neural):
     """
 
     dilation: int = 2
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Recurrent
+
+        return _Recurrent(self, shape, cell="dilated", dilation=self.dilation)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -858,6 +972,12 @@ class DeepAR(Neural):
     loss: str = "student_t"
     dropout: float = 0.1
     num_lr_decays: int = 3
+    _sample_windows = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._sequence import Autoregression
+
+        return Autoregression(self, shape.horizon, shape.outputs, shape.roles)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -889,6 +1009,11 @@ class xLSTM(Neural):
     >>> import zukunft as zk
     >>> model = zk.models.xLSTM(context=24, max_updates=10)
     """
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Recurrent
+
+        return _Recurrent(self, shape, cell="xlstm")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -925,6 +1050,11 @@ class TCN(Neural):
 
     kernel_size: int = 3
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Convolution
+
+        return _Convolution(self, shape, kernel_size=self.kernel_size)
+
 
 @dataclass(frozen=True, kw_only=True)
 class BiTCN(Neural):
@@ -960,6 +1090,11 @@ class BiTCN(Neural):
 
     kernel_size: int = 3
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Convolution
+
+        return _Convolution(self, shape, kernel_size=self.kernel_size, bidirectional=True)
+
 
 @dataclass(frozen=True, kw_only=True)
 class TimesNet(Neural):
@@ -994,6 +1129,11 @@ class TimesNet(Neural):
     """
 
     top_k: int = 3
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Convolution
+
+        return _Convolution(self, shape, top_k=self.top_k)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1037,6 +1177,12 @@ class TFT(Neural):
     n_layers: int = 1
     dropout: float = 0.1
     scaler: str | None = "robust"
+    _sample_windows = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._fusion import TemporalFusion
+
+        return TemporalFusion(self, shape.context, shape.horizon, shape.outputs, shape.roles)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1073,6 +1219,11 @@ class VanillaTransformer(Neural):
 
     n_heads: int = 4
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Attention
+
+        return _Attention(self, shape, mode="standard")
+
 
 @dataclass(frozen=True, kw_only=True)
 class Informer(Neural):
@@ -1107,6 +1258,11 @@ class Informer(Neural):
     """
 
     n_heads: int = 4
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Attention
+
+        return _Attention(self, shape, mode="sparse")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1143,6 +1299,11 @@ class Autoformer(Neural):
 
     kernel_size: int = 5
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Spectral
+
+        return _Spectral(self, shape, autocorrelation=True, kernel_size=self.kernel_size)
+
 
 @dataclass(frozen=True, kw_only=True)
 class FEDformer(Neural):
@@ -1177,6 +1338,11 @@ class FEDformer(Neural):
     """
 
     modes: int = 8
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Spectral
+
+        return _Spectral(self, shape, modes=self.modes)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1231,6 +1397,7 @@ class PatchTST(Neural):
     learning_rate: float = 1e-4
     dropout: float = 0.2
     scaler: str | None = None
+    _sample_windows = True
 
     def __post_init__(self) -> None:
         """Choose a compatible head count and validate patch dimensions."""
@@ -1241,6 +1408,11 @@ class PatchTST(Neural):
         super().__post_init__()
         if min(self.patch_len, self.stride, self.linear_hidden_size) <= 0:
             raise ValueError("patch_len, stride and linear_hidden_size must be positive")
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._patch import PatchEncoder
+
+        return PatchEncoder(self, shape.context, shape.horizon, shape.outputs)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1277,6 +1449,11 @@ class iTransformer(Neural):
 
     multivariate: ClassVar[bool] = True
     n_heads: int = 4
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Attention
+
+        return _Attention(self, shape, mode="inverted")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1317,6 +1494,11 @@ class TimeXer(Neural):
     n_heads: int = 4
     patch_len: int = 8
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Attention
+
+        return _Attention(self, shape, mode="cross")
+
 
 @dataclass(frozen=True, kw_only=True)
 class KAN(Neural):
@@ -1351,6 +1533,11 @@ class KAN(Neural):
     """
 
     grid_size: int = 8
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _KAN
+
+        return _KAN(self, shape, experts=1)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1388,6 +1575,11 @@ class RMoK(Neural):
     multivariate: ClassVar[bool] = True
     grid_size: int = 8
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _KAN
+
+        return _KAN(self, shape, experts=3)
+
 
 @dataclass(frozen=True, kw_only=True)
 class StemGNN(Neural):
@@ -1420,6 +1612,11 @@ class StemGNN(Neural):
     """
 
     multivariate: ClassVar[bool] = True
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Spectral
+
+        return _Spectral(self, shape, graph=True)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -1462,6 +1659,11 @@ class TimeLLM(Neural):
     revision: str | None = None
     patch_len: int = 8
 
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks import _Language
+
+        return _Language(self, shape.context, shape.horizon, shape.outputs)
+
 
 @dataclass(frozen=True, kw_only=True)
 class HINT(Neural):
@@ -1501,3 +1703,9 @@ class HINT(Neural):
     model: Neural | None = None
     reconciliation: Any = None
     loss: str = "gmm"
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        model = self.model or MLP(
+            context=shape.context, hidden_size=self.hidden_size, n_layers=self.n_layers
+        )
+        return model._build(shape)

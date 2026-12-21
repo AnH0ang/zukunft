@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, fields
 from math import isfinite
 from pathlib import Path
 from statistics import NormalDist
-from typing import Any, ClassVar, Self
+from typing import TYPE_CHECKING, Any, ClassVar, Self
 
 import polars as pl
 from polars.plugins import register_plugin_function
@@ -15,7 +15,11 @@ from polars.plugins import register_plugin_function
 from .._utils import Spec, qname
 from .._utils import quantiles as normalize_quantiles
 from ..base import Capabilities
-from ..panel import Length, steps
+from ..panel import Length, Panel, steps
+
+if TYPE_CHECKING:
+    from .._engine import Leaf
+    from .._paths import _PathSampler
 
 __all__ = [
     "HistoricAverage",
@@ -62,6 +66,17 @@ def _kernel(name: str, args: list[pl.Expr], settings: dict[str, Any]) -> pl.Expr
     )
 
 
+def _unit_interval(**values: float | None) -> None:
+    for name, value in values.items():
+        if value is not None and not 0 <= value <= 1:
+            raise ValueError(f"{name} must be between 0 and 1")
+
+
+def _positive_integer(name: str, value: int) -> None:
+    if type(value) is not int or value < 1:
+        raise ValueError(f"{name} requires a positive integer")
+
+
 @dataclass(frozen=True, kw_only=True)
 class Statistical(Spec):
     """Specify a local model. The same kernel runs for every group in the panel."""
@@ -79,10 +94,16 @@ class Statistical(Spec):
         requires_h=False,
     )
 
+    _split_paths: ClassVar[bool] = True
+    _parametric_errors: ClassVar[bool] = True
+    _multiple_seasons: ClassVar[bool] = False
+    _components: ClassVar[bool] = False
+    _supports_batch: ClassVar[bool] = False
+
     def __post_init__(self) -> None:
         """Validate the model settings and normalize sequences."""
         if not isinstance(self.season, (str, int)):
-            if not isinstance(self, (MSTL, MFLES, TBATS)):
+            if not self._multiple_seasons:
                 raise ValueError(f"{type(self).__name__} requires an integer season")
             object.__setattr__(self, "season", tuple(self.season))
         periods = [self.season] if isinstance(self.season, (str, int)) else list(self.season)
@@ -95,64 +116,26 @@ class Statistical(Spec):
             object.__setattr__(self, "known", (self.known,))
         else:
             object.__setattr__(self, "known", tuple(self.known))
-        for name in ("alpha", "beta", "gamma", "alpha_d", "alpha_p", "phi"):
-            v = getattr(self, name, None)
-            if v is not None and not 0 <= v <= 1:
-                raise ValueError(f"{name} must be between 0 and 1")
-        for name in ("window", "max_models", "max_rounds", "p", "test_size"):
-            v = getattr(self, name, 1)
-            if name == "window" and isinstance(v, str):
-                steps(v, v)
-                continue
-            if type(v) is not int or v < 1:
-                raise ValueError(f"{name} requires a positive integer")
-        if isinstance(self, GARCH) and (type(self.q) is not int or self.q < 0):
-            raise ValueError("q requires a non-negative integer")
-        if isinstance(self, Croston) and self.method not in ("classic", "optimized", "sba"):
-            raise ValueError("Croston method must be classic, optimized or sba")
-        if isinstance(self, Holt):
-            if (self.initial_level is None) != (self.initial_trend is None):
-                raise ValueError("set both initial_level and initial_trend or leave both unset")
-            for value in (self.initial_level, self.initial_trend):
-                if value is not None and not isfinite(value):
-                    raise ValueError("initial_level and initial_trend must be finite")
-        if isinstance(self, Theta) and self.method not in (
-            "standard",
-            "optimized",
-            "dynamic",
-            "dynamic_optimized",
-        ):
-            raise ValueError(
-                "Theta method must be standard, optimized, dynamic or dynamic_optimized"
-            )
-        if isinstance(self, ARIMA):
-            if self.method not in ("css-ml", "ml"):
-                raise ValueError("ARIMA method must be css-ml or ml")
-            for name in ("order", "seasonal_order"):
-                values = tuple(getattr(self, name))
-                if len(values) != 3 or any(type(x) is not int or x < 0 for x in values):
-                    raise ValueError(f"{name} requires three non-negative integers")
-                object.__setattr__(self, name, values)
-            if any(self.seasonal_order) and self.season == 1:
-                raise ValueError("ARIMA requires season > 1 with a seasonal order")
-        if isinstance(self, Constant) and self.value is not None and not isfinite(self.value):
-            raise ValueError("Constant requires a finite value or None")
+
+    def inputs(self, panel: Panel) -> tuple[str, ...]:
+        """Resolve the target and validate the model's known regressors."""
+        known = tuple(self.known or ())
+        if set(known) - set(panel.known):
+            raise ValueError(f"{type(self).__name__} known= must be declared in panel.known")
+        return (panel.target, *known)
 
     def bind(self, freq: str) -> Self:
         """Resolve calendar durations against a panel frequency."""
+        changes = self._durations(freq)
+        return self.replace(**changes) if changes else self
+
+    def _durations(self, freq: str) -> dict[str, Any]:
         changes: dict[str, Any] = {}
         if isinstance(self.season, str):
             changes["season"] = steps(self.season, freq)
         elif not isinstance(self.season, int):
             changes["season"] = tuple(steps(value, freq) for value in self.season)
-        if isinstance(self, WindowAverage):
-            changes["window"] = steps(self.window, freq)
-        if isinstance(self, AutoRegressive):
-            if isinstance(self.lags, (str, int)):
-                changes["lags"] = steps(self.lags, freq)
-            else:
-                changes["lags"] = tuple(steps(k, freq) for k in self.lags)
-        return self.replace(**changes) if changes else self
+        return changes
 
     def _settings(self) -> dict[str, Any]:
         args = {
@@ -161,21 +144,10 @@ class Statistical(Spec):
             if f.name not in ("transforms", "season", "known")
         }
         args["kind"] = type(self).__name__
-        args["differenced"] = any(
-            getattr(stage, "kind", None) in ("diff", "auto_diff") for stage in self.transforms
-        )
+        args["differenced"] = any(getattr(stage, "differenced", False) for stage in self.transforms)
         args["periods"] = (
             [self.season] if isinstance(self.season, (str, int)) else list(self.season)
         )
-        if isinstance(self, AutoRegressive) and isinstance(self.lags, int):
-            args["lags"] = list(range(1, self.lags + 1))
-        if isinstance(self, TSB):
-            args["alpha"] = args.pop("alpha_d")
-            args["beta"] = args.pop("alpha_p")
-        if isinstance(self, AutoMFLES):
-            args["horizon"] = args.pop("test_size")
-        if isinstance(self, ARCH):
-            args["order"] = [self.p, 0, getattr(self, "q", 0)]
         return args
 
     def fit_frame(
@@ -186,20 +158,11 @@ class Statistical(Spec):
 
     @property
     def _batchable(self) -> bool:
-        # Grouped execution preserves Polars parallelism for iterative optimizers.
-        return not self.transforms and type(self) in (
-            Constant,
-            HistoricAverage,
-            Naive,
-            SeasonalNaive,
-            RandomWalkWithDrift,
-            WindowAverage,
-            SeasonalWindowAverage,
-            SimpleExponentialSmoothing,
-            SeasonalExponentialSmoothing,
-            Croston,
-            TSB,
-        )
+        # Rust dispatches on the exact model name. Subclasses must opt in explicitly.
+        return not self.transforms and vars(type(self)).get("_supports_batch", False)
+
+    def _can_defer_fitted(self) -> bool:
+        return False
 
     def _fit_batches(
         self,
@@ -212,7 +175,7 @@ class Statistical(Spec):
         defer_fitted: bool = False,
     ) -> pl.DataFrame:
         groups = history.group_by(*keys).agg(pl.col(target).cast(pl.Float64).sort_by(time))
-        defer = defer_fitted and isinstance(self, Croston) and self.method == "optimized"
+        defer = defer_fitted and self._can_defer_fitted()
         settings = {**self._settings(), "defer_fitted": defer}
         expr = _kernel("fit_batch", [pl.col(target)], settings).alias("__fit")
         history_col = [pl.col(target).alias("__deferred_history")] if defer else []
@@ -286,24 +249,7 @@ class Statistical(Spec):
         components: bool = False,
     ) -> pl.DataFrame:
         """Forecast at the timestamps of each series in future."""
-        if components and not isinstance(
-            self,
-            (
-                Holt,
-                HoltWinters,
-                AutoETS,
-                MSTL,
-                ARIMA,
-                AutoARIMA,
-                AutoRegressive,
-                SeasonalNaive,
-                SeasonalWindowAverage,
-                SeasonalExponentialSmoothing,
-                AutoCES,
-                MFLES,
-                TBATS,
-            ),
-        ):
+        if components and not self._components:
             raise ValueError(f"{type(self).__name__} does not expose components")
         levels = list(normalize_quantiles(quantiles))
         if levels:
@@ -363,6 +309,40 @@ class Statistical(Spec):
         except pl.exceptions.PolarsError as e:
             raise ValueError(f"{type(self).__name__} predict failed. {e}") from e
 
+    def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+        from .. import _engine
+        from ..transforms import apply_transforms, invert_transforms
+
+        innovations = sampler.innovations(leaf, base)
+        p, h = sampler.panel, sampler.h
+        ids = [*p.keys, p.time]
+        panel = _engine.restrict(p, leaf.keys)
+        scaled = leaf.panel
+        state = leaf.data
+        if sampler.update:
+            scaled = (
+                apply_transforms(self.transforms, panel, leaf.states) if self.transforms else panel
+            )
+            training = _engine.history(scaled, self.inputs(scaled))
+            state = self.update_frame(state, training, p.keys, p.time, p.target)
+        if self.transforms:
+            future = (
+                scaled.extend(h)
+                ._indexed()
+                .filter(pl.col("__step").is_between(1, h))
+                .select(*ids, *self.known)
+                .collect()
+            )
+            point = self.predict_frame(state, future, p.keys, p.time)
+            base = base.drop("pred").join(point, on=ids, nulls_equal=True)
+        offsets = self._propagate(state, innovations, p.keys, p.time, h)
+        paths = (
+            base.join(offsets, on=ids, nulls_equal=True)
+            .with_columns((pl.col("pred") + pl.col("error")).alias("pred"))
+            .drop("error")
+        )
+        return invert_transforms(self.transforms, paths, leaf.states, panel)
+
     def _propagate(
         self, state: pl.DataFrame, innovations: pl.DataFrame, keys: Sequence[str], time: str, h: int
     ) -> pl.DataFrame:
@@ -404,6 +384,8 @@ class _Regression(Statistical):
     known: Sequence[str] = ()
     capabilities: ClassVar[Capabilities] = Statistical.capabilities.replace(known=True)
 
+    _components = True
+
 
 @dataclass(frozen=True)
 class HistoricAverage(Statistical):
@@ -426,6 +408,8 @@ class HistoricAverage(Statistical):
     >>> from zukunft import models
     >>> model = models.HistoricAverage()
     """
+
+    _supports_batch = True
 
 
 @dataclass(frozen=True)
@@ -450,6 +434,8 @@ class Naive(Statistical):
     >>> model = models.Naive()
     """
 
+    _supports_batch = True
+
 
 @dataclass(frozen=True)
 class RandomWalkWithDrift(Statistical):
@@ -473,6 +459,8 @@ class RandomWalkWithDrift(Statistical):
     >>> model = models.RandomWalkWithDrift()
     """
 
+    _supports_batch = True
+
 
 @dataclass(frozen=True)
 class SeasonalNaive(Statistical):
@@ -495,6 +483,9 @@ class SeasonalNaive(Statistical):
     >>> from zukunft import models
     >>> model = models.SeasonalNaive(season=7)
     """
+
+    _supports_batch = True
+    _components = True
 
 
 @dataclass(frozen=True)
@@ -523,6 +514,19 @@ class WindowAverage(Statistical):
 
     window: Length = 1
 
+    _supports_batch = True
+
+    def __post_init__(self) -> None:
+        """Check the window length."""
+        super().__post_init__()
+        if isinstance(self.window, str):
+            steps(self.window, self.window)
+        else:
+            _positive_integer("window", self.window)
+
+    def _durations(self, freq: str) -> dict[str, Any]:
+        return {**super()._durations(freq), "window": steps(self.window, freq)}
+
 
 @dataclass(frozen=True)
 class SeasonalWindowAverage(WindowAverage):
@@ -547,6 +551,9 @@ class SeasonalWindowAverage(WindowAverage):
     >>> from zukunft import models
     >>> model = models.SeasonalWindowAverage(window=3, season=7)
     """
+
+    _supports_batch = True
+    _components = True
 
 
 @dataclass(frozen=True)
@@ -575,6 +582,13 @@ class SimpleExponentialSmoothing(Statistical):
 
     alpha: float | None = None
 
+    _supports_batch = True
+
+    def __post_init__(self) -> None:
+        """Check the level smoothing weight."""
+        super().__post_init__()
+        _unit_interval(alpha=self.alpha)
+
 
 @dataclass(frozen=True)
 class SeasonalExponentialSmoothing(SimpleExponentialSmoothing):
@@ -599,6 +613,9 @@ class SeasonalExponentialSmoothing(SimpleExponentialSmoothing):
     >>> from zukunft import models
     >>> model = models.SeasonalExponentialSmoothing(season=12, alpha=0.15)
     """
+
+    _supports_batch = True
+    _components = True
 
 
 @dataclass(frozen=True)
@@ -641,6 +658,18 @@ class Holt(SimpleExponentialSmoothing):
     initial_level: float | None = field(default=None, kw_only=True)
     initial_trend: float | None = field(default=None, kw_only=True)
 
+    _components = True
+
+    def __post_init__(self) -> None:
+        """Check trend smoothing, damping and initial values."""
+        super().__post_init__()
+        _unit_interval(beta=self.beta, phi=self.phi)
+        if (self.initial_level is None) != (self.initial_trend is None):
+            raise ValueError("set both initial_level and initial_trend or leave both unset")
+        for value in (self.initial_level, self.initial_trend):
+            if value is not None and not isfinite(value):
+                raise ValueError("initial_level and initial_trend must be finite")
+
 
 @dataclass(frozen=True)
 class HoltWinters(Holt):
@@ -681,6 +710,11 @@ class HoltWinters(Holt):
 
     gamma: float | None = None
 
+    def __post_init__(self) -> None:
+        """Check the seasonal smoothing weight."""
+        super().__post_init__()
+        _unit_interval(gamma=self.gamma)
+
 
 @dataclass(frozen=True)
 class AutoETS(Statistical):
@@ -707,6 +741,8 @@ class AutoETS(Statistical):
     """
 
     model: str = "ZZZ"
+
+    _components = True
 
 
 @dataclass(frozen=True)
@@ -746,6 +782,19 @@ class ARIMA(_Regression):
     seasonal_order: tuple[int, int, int] = (0, 0, 0)
     method: str = field(default="css-ml", kw_only=True)
 
+    def __post_init__(self) -> None:
+        """Validate the estimation method and normalize the orders."""
+        super().__post_init__()
+        if self.method not in ("css-ml", "ml"):
+            raise ValueError("ARIMA method must be css-ml or ml")
+        for name in ("order", "seasonal_order"):
+            values = tuple(getattr(self, name))
+            if len(values) != 3 or any(type(x) is not int or x < 0 for x in values):
+                raise ValueError(f"{name} requires three non-negative integers")
+            object.__setattr__(self, name, values)
+        if any(self.seasonal_order) and self.season == 1:
+            raise ValueError("ARIMA requires season > 1 with a seasonal order")
+
 
 @dataclass(frozen=True)
 class AutoARIMA(_Regression):
@@ -774,6 +823,11 @@ class AutoARIMA(_Regression):
     """
 
     max_models: int = 94
+
+    def __post_init__(self) -> None:
+        """Check the model search limit."""
+        super().__post_init__()
+        _positive_integer("max_models", self.max_models)
 
 
 @dataclass(frozen=True)
@@ -822,6 +876,20 @@ class AutoRegressive(_Regression):
                 raise ValueError("lags requires distinct positive integers")
             object.__setattr__(self, "lags", values)
 
+    def _durations(self, freq: str) -> dict[str, Any]:
+        changes = super()._durations(freq)
+        if isinstance(self.lags, (str, int)):
+            changes["lags"] = steps(self.lags, freq)
+        else:
+            changes["lags"] = tuple(steps(k, freq) for k in self.lags)
+        return changes
+
+    def _settings(self) -> dict[str, Any]:
+        args = super()._settings()
+        if isinstance(self.lags, int):
+            args["lags"] = list(range(1, self.lags + 1))
+        return args
+
 
 @dataclass(frozen=True)
 class Theta(Statistical):
@@ -848,6 +916,14 @@ class Theta(Statistical):
     """
 
     method: str = "standard"
+
+    def __post_init__(self) -> None:
+        """Check the theta method."""
+        super().__post_init__()
+        if self.method not in ("standard", "optimized", "dynamic", "dynamic_optimized"):
+            raise ValueError(
+                "Theta method must be standard, optimized, dynamic or dynamic_optimized"
+            )
 
 
 @dataclass(frozen=True)
@@ -901,6 +977,18 @@ class Croston(Statistical):
 
     method: str = "classic"
     alpha: float = 0.1
+
+    _supports_batch = True
+
+    def __post_init__(self) -> None:
+        """Check the smoothing weight and method."""
+        super().__post_init__()
+        _unit_interval(alpha=self.alpha)
+        if self.method not in ("classic", "optimized", "sba"):
+            raise ValueError("Croston method must be classic, optimized or sba")
+
+    def _can_defer_fitted(self) -> bool:
+        return self.method == "optimized"
 
 
 @dataclass(frozen=True)
@@ -978,6 +1066,19 @@ class TSB(Statistical):
     alpha_d: float = 0.1
     alpha_p: float = 0.1
 
+    _supports_batch = True
+
+    def __post_init__(self) -> None:
+        """Check demand and probability smoothing weights."""
+        super().__post_init__()
+        _unit_interval(alpha_d=self.alpha_d, alpha_p=self.alpha_p)
+
+    def _settings(self) -> dict[str, Any]:
+        args = super()._settings()
+        args["alpha"] = args.pop("alpha_d")
+        args["beta"] = args.pop("alpha_p")
+        return args
+
 
 @dataclass(frozen=True)
 class AutoCES(Statistical):
@@ -1001,6 +1102,8 @@ class AutoCES(Statistical):
     >>> model = models.AutoCES(season=4)
     """
 
+    _components = True
+
 
 @dataclass(frozen=True)
 class MSTL(Statistical):
@@ -1023,6 +1126,9 @@ class MSTL(Statistical):
     >>> from zukunft import models
     >>> model = models.MSTL(season=[24, 168])
     """
+
+    _components = True
+    _multiple_seasons = True
 
 
 @dataclass(frozen=True)
@@ -1050,6 +1156,14 @@ class MFLES(Statistical):
     """
 
     max_rounds: int = 50
+
+    _components = True
+    _multiple_seasons = True
+
+    def __post_init__(self) -> None:
+        """Check the number of rounds."""
+        super().__post_init__()
+        _positive_integer("max_rounds", self.max_rounds)
 
 
 @dataclass(frozen=True)
@@ -1080,6 +1194,16 @@ class AutoMFLES(MFLES):
 
     test_size: int = 6
 
+    def __post_init__(self) -> None:
+        """Check the validation horizon."""
+        super().__post_init__()
+        _positive_integer("test_size", self.test_size)
+
+    def _settings(self) -> dict[str, Any]:
+        args = super()._settings()
+        args["horizon"] = args.pop("test_size")
+        return args
+
 
 @dataclass(frozen=True)
 class TBATS(Statistical):
@@ -1102,6 +1226,9 @@ class TBATS(Statistical):
     >>> from zukunft import models
     >>> model = models.TBATS(season=[7, 365])
     """
+
+    _components = True
+    _multiple_seasons = True
 
 
 @dataclass(frozen=True)
@@ -1158,6 +1285,16 @@ class ARCH(Statistical):
 
     p: int = 1
 
+    def __post_init__(self) -> None:
+        """Check the ARCH order."""
+        super().__post_init__()
+        _positive_integer("p", self.p)
+
+    def _settings(self) -> dict[str, Any]:
+        args = super()._settings()
+        args["order"] = [self.p, 0, args.get("q", 0)]
+        return args
+
 
 @dataclass(frozen=True)
 class GARCH(ARCH):
@@ -1192,6 +1329,12 @@ class GARCH(ARCH):
 
     q: int = 1
 
+    def __post_init__(self) -> None:
+        """Check the GARCH order."""
+        super().__post_init__()
+        if type(self.q) is not int or self.q < 0:
+            raise ValueError("q requires a non-negative integer")
+
 
 @dataclass(frozen=True)
 class Constant(Statistical):
@@ -1218,3 +1361,15 @@ class Constant(Statistical):
     """
 
     value: float | None = 0.0
+
+    _supports_batch = True
+
+    def __post_init__(self) -> None:
+        """Check the forecast value."""
+        super().__post_init__()
+        if self.value is not None and not isfinite(self.value):
+            raise ValueError("Constant requires a finite value or None")
+
+    def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
+        samples = pl.int_range(sampler.n, dtype=pl.UInt32, eager=True).alias("sample")
+        return base.join(samples.to_frame(), how="cross")

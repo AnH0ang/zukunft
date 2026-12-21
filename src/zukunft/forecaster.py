@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, Any, ClassVar, Protocol, overload, runtime_checkable
 
 import polars as pl
 
@@ -15,10 +14,10 @@ from . import _engine as engine
 from . import uncertainty as unc
 from ._utils import Frame, Spec, batch_size, finish, qcols, qname, sink_batches, subset
 from ._utils import quantiles as levels
-from .evaluation import _with_static, backtest, weights, with_actual
-from .features import has_scope
-from .models.combined import Ensemble, Stack
-from .models.tabular import Direct, Recursive
+from .evaluation import _with_static, backtest, with_actual
+from .features import has_across
+from .models.combined import _Named
+from .models.tabular import Tabular
 from .panel import Length, Panel, steps
 from .splits import Split, expanding
 
@@ -26,6 +25,34 @@ if TYPE_CHECKING:
     from .tuning import Routed, Tuned
 
 __all__ = ["Forecaster", "Fitted", "explain", "load"]
+
+
+@runtime_checkable
+class _Calibrated(Protocol):
+    """A stage that learns from an inner backtest on the training panel."""
+
+    cv: Any
+    kind: ClassVar[str]
+
+    def _calibration(self, fc: Forecaster) -> Forecaster: ...
+
+    def _fit(self, bt: pl.DataFrame, panel: Panel) -> pl.DataFrame: ...
+
+
+_FitPlan = list[tuple[str, int | None, str]]
+
+
+def _inner_fits(child: Forecaster, panel: Panel, schedule: Split, source: str) -> _FitPlan:
+    horizon = _h(schedule.h, panel) + steps(schedule.gap, panel.freq)
+    subplan = child._plan_fits(panel, horizon)
+    fits: _FitPlan = []
+    for i in range(schedule.folds):
+        for name, fold, stage in subplan:
+            if fold is None:
+                fits.append((name, i, source))
+            else:
+                fits.append((name, fold, f"{source}[{i}].{stage}"))
+    return fits
 
 
 def _cv(cv: Any, h: int) -> Split:
@@ -86,10 +113,6 @@ def _order(models: Mapping[str, Any]) -> list[str]:
     return ordered
 
 
-def _model_q(kind: str, q: tuple) -> tuple:
-    return q if kind in ("native", "quantile_regression") else ()
-
-
 @dataclass(frozen=True)
 class Forecaster(Spec):
     """Describe the named models and stages for an immutable forecast procedure.
@@ -143,26 +166,14 @@ class Forecaster(Spec):
                 raise ValueError(
                     f"{name} needs distinct transform names. Set name= on repeated stages"
                 )
-            if any(getattr(s, "kind", "") in ("diff", "auto_diff") for s in stages):
-                if self.uncertainty.kind not in ("conformal", "bootstrap", "_point") or getattr(
-                    m, "steps", None
-                ):
+            if any(getattr(s, "differenced", False) for s in stages):
+                if self.uncertainty._model_intervals or getattr(m, "steps", None):
                     raise ValueError(
                         f"{name} diff requires conformal or bootstrap and contiguous forecast steps"
                     )
-            if isinstance(m, engine.NAMED):
-                continue
-            if self.uncertainty.kind == "quantile_regression":
-                from .models._estimators import quantile_params
-
-                if not isinstance(m, Direct):
-                    raise ValueError(f"{name} quantile_regression requires Direct")
-                quantile_params(m.estimator, 0.5)
-            if self.uncertainty.kind == "bootstrap" and not (
-                engine.local(m) or isinstance(m, Recursive)
-            ):
-                raise ValueError(f"{name} bootstrap requires a statistical or Recursive model")
-        if any(s.kind == "reconcile" for s in self.adjustments[:-1]):
+            if not isinstance(m, _Named):
+                self.uncertainty._check_model(name, m)
+        if any(s._reconciles for s in self.adjustments[:-1]):
             raise ValueError("reconcile must be the last adjustment")
 
     def __getstate__(self) -> dict:
@@ -178,12 +189,16 @@ class Forecaster(Spec):
     @property
     def is_local(self) -> bool:
         """Whether every trained model is local."""
-        return all(engine.local(m) for m in self.models.values() if not isinstance(m, engine.NAMED))
+        return all(engine.local(m) for m in self.models.values() if not isinstance(m, _Named))
+
+    @property
+    def _reconciles(self) -> bool:
+        return any(s._reconciles for s in self.adjustments)
 
     @property
     def _cross(self) -> bool:
-        return any(s.kind == "reconcile" for s in self.adjustments) or any(
-            has_scope(getattr(m, "features", ()), "across") for m in self.models.values()
+        return self._reconciles or any(
+            has_across(getattr(m, "features", ())) for m in self.models.values()
         )
 
     def inputs(self, panel: Panel) -> pl.DataFrame:
@@ -194,7 +209,7 @@ class Forecaster(Spec):
         }
         rows = []
         for name, m in self.models.items():
-            if isinstance(m, engine.NAMED):
+            if isinstance(m, _Named):
                 rows.extend((name, s, "model") for s in m.members)
             else:
                 rows.extend((name, c, roles.get(c, "feature")) for c in engine.inputs(m, panel))
@@ -223,7 +238,7 @@ class Forecaster(Spec):
             .select(*p.keys, p.time, *engine.inputs(m, p))
         )
 
-    def _members(self, m: Ensemble | Stack) -> Forecaster:
+    def _members(self, m: _Named) -> Forecaster:
         """Use only the transitive inputs of a learned combination."""
         keep = set(m.members)
         for n in reversed(list(self.models)):
@@ -232,8 +247,33 @@ class Forecaster(Spec):
         return self.replace(
             models={n: v for n, v in self.models.items() if n in keep},
             adjustments=(),
-            uncertainty=unc.Uncertainty("_point"),
+            uncertainty=unc._point(),
         )
+
+    def _plan_fits(self, panel: Panel, horizon: int) -> _FitPlan:
+        from .transforms import plan_transforms
+
+        self._bind(panel, ())
+        fits: _FitPlan = []
+        for name, model in self.models.items():
+            if stages := engine.transforms(model):
+                plan_transforms(stages, panel.as_of(None)).frame.collect_schema()
+            if isinstance(model, Tabular):
+                model._plan(panel, horizon)
+            if hasattr(model, "bind"):
+                model.bind(panel.freq)
+            fits.append((name, None, "fit"))
+            if isinstance(model, _Named) and model._learned:
+                fits.extend(_inner_fits(self._members(model), panel, _cv(model.cv, horizon), name))
+        for stage, child, schedule in self._calibrations(horizon):
+            fits.extend(_inner_fits(child, panel, schedule, stage.kind))
+        return fits
+
+    def _calibrations(self, horizon: int) -> Iterator[tuple[_Calibrated, Forecaster, Split]]:
+        """Plan inner backtests once for both explain and fit."""
+        for stage in (*self.adjustments, self.uncertainty):
+            if isinstance(stage, _Calibrated):
+                yield stage, stage._calibration(self), _cv(stage.cv, horizon)
 
     def _bind(self, panel: Panel, q: tuple) -> None:
         self.inputs(panel)
@@ -242,27 +282,26 @@ class Forecaster(Spec):
             if set(getattr(stage, "by", ())) - allowed:
                 raise ValueError(f"{stage.kind} by= must use keys, static columns or step")
         for name, m in self.models.items():
-            if isinstance(m, Ensemble) and set(m.by) - allowed:
+            if isinstance(m, _Named) and set(getattr(m, "by", ())) - allowed:
                 raise ValueError(f"{name} by= must use keys, static columns or step")
             cap = getattr(m, "capabilities", None)
-            if self.uncertainty.kind == "native" and q and cap is not None and not cap.quantiles:
+            if self.uncertainty._native and q and cap is not None and not cap.quantiles:
                 raise ValueError(
                     f"{name} cannot provide native quantiles. Use conformal or quantile_regression"
                 )
         for stage in self.adjustments:
-            if stage.kind == "reconcile" and panel._hierarchy != stage.hier:
+            if stage._reconciles and panel._hierarchy != stage.hier:
                 raise ValueError("reconcile requires panel.aggregate with the same hierarchy")
 
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Fitted:
         """Train all models once at the panel cutoff."""
         q = levels(quantiles)
         self._bind(panel, q)
-        if not q and self.uncertainty.kind == "quantile_regression":
-            raise ValueError("quantile_regression requires quantiles= at fit")
+        self.uncertainty._check_fit(q)
         for name, model in self.models.items():
             if getattr(
                 getattr(model, "capabilities", None), "requires_quantiles", False
-            ) and not _model_q(self.uncertainty.kind, q):
+            ) and not self.uncertainty._model_q(q):
                 raise ValueError(f"{name} requires quantiles= and native uncertainty at fit")
         n = _h(h, panel)
         p, profile = _prepare(panel, self.preprocessing)
@@ -302,10 +341,8 @@ class Forecaster(Spec):
             and not self._cross
             and not self.preprocessing
             and not self.adjustments
-            and self.uncertainty.kind == "native"
-            and not any(
-                engine.transforms(m) or isinstance(m, engine.NAMED) for m in self.models.values()
-            )
+            and self.uncertainty._native
+            and not any(engine.transforms(m) or isinstance(m, _Named) for m in self.models.values())
             and panel.cutoff not in (None, "latest")
         )
         p = subset(panel, where) if local_fit else panel
@@ -394,9 +431,9 @@ class Fitted:
     def _train(self, profile: pl.DataFrame) -> None:
         fc = self.spec
         p = self._history
-        q = _model_q(fc.uncertainty.kind, self.quantiles)
+        q = fc.uncertainty._model_q(self.quantiles)
         for name, m in fc.models.items():
-            if isinstance(m, engine.NAMED):
+            if isinstance(m, _Named):
                 eligible = (
                     profile
                     if fc.fallback is not None
@@ -434,22 +471,9 @@ class Fitted:
                         self._record(name, leaf, keys)
             else:
                 self._record(name, leaf, regular)
-        for stage in fc.adjustments:
-            if stage.kind == "multiplier":
-                inner = fc.replace(adjustments=(), uncertainty=unc.Uncertainty("_point"))
-                bt = backtest(inner, self.panel, _cv(stage.cv, self.h)).drop_nulls(
-                    ["actual", "pred"]
-                )
-                bt = _with_static(bt, p, stage.by)
-                self.state["multiplier"] = bt.group_by("model", *stage.by).agg(
-                    (pl.col("actual").sum() / pl.col("pred").sum().replace(0, None))
-                    .fill_null(1)
-                    .alias("_factor")
-                )
-        if fc.uncertainty.kind == "conformal":
-            from ._paths import calibrate
-
-            self.state["conformal"] = calibrate(self)
+        for stage, inner, schedule in fc._calibrations(self.h):
+            bt = backtest(inner, self.panel, schedule).drop_nulls(["actual", "pred"])
+            self.state[stage.kind] = stage._fit(bt, p)
 
     def _record(self, name: str, leaf: engine.Leaf, keys: pl.DataFrame) -> None:
         self._leaves[name].append(leaf)
@@ -514,24 +538,21 @@ class Fitted:
             return
         self._leaves[name].append(
             engine.Leaf.train(
-                m, self._history, self.h, _model_q(self.spec.uncertainty.kind, self.quantiles), keys
+                m, self._history, self.h, self.spec.uncertainty._model_q(self.quantiles), keys
             )
         )
         self._report(keys, name, m, "fallback", reason)
 
-    def _fit_combination(self, name: str, m: Any) -> None:
-        if isinstance(m, Ensemble) and m.method not in ("inverse_error", "best"):
+    def _fit_combination(self, name: str, m: _Named) -> None:
+        if not m._learned:
             return
         fc = self.spec._members(m)
         bt = backtest(fc, self.panel, _cv(m.cv, self.h)).filter(pl.col("model").is_in(m.members))
-        if isinstance(m, Stack):
-            x = engine.matrix(bt, m.members, "pred")
-            data = with_actual(x, self.panel).drop_nulls("actual")
-            est = copy.deepcopy(m.meta)
-            est.fit(data.select(m.members).to_numpy(), data["actual"].to_numpy())
-            self._meta[name] = est
+        state = m._fit(bt, self.panel)
+        if isinstance(state, pl.DataFrame):
+            self.state[name] = state
         else:
-            self.state[name] = weights(bt, m.metric, m.by, self.panel, m.method)
+            self._meta[name] = state
 
     def report(self) -> pl.DataFrame:
         """Return one status and any substitution reason per series and model."""
@@ -596,7 +617,7 @@ class Fitted:
         for name, m in self.spec.models.items():
             if future.is_empty():
                 break
-            if isinstance(m, engine.NAMED):
+            if isinstance(m, _Named):
                 if not components and all(k in predictions for k in m.members):
                     frame = pl.concat([predictions[k] for k in m.members])
                     predictions[name] = self._combine(name, m, frame, p)
@@ -640,18 +661,17 @@ class Fitted:
             )
         return pl.concat(list(predictions.values()))
 
-    def _combine(self, name: str, model: Any, frame: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+    def _combine(self, name: str, model: _Named, frame: pl.DataFrame, panel: Panel) -> pl.DataFrame:
         grouped = _with_static(frame, panel, getattr(model, "by", ()))
         state = self._meta.get(name, self.state.get(name))
-        return engine.aggregate(model, grouped, state, name).select(frame.columns)
+        return model._aggregate(grouped, state, name).select(frame.columns)
 
-    def _adjust(self, frame: pl.DataFrame, panel: Panel) -> pl.DataFrame:
-        for a in self.spec.adjustments:
-            if a.kind == "reconcile":
-                frame = a.apply(frame, fitted=self)
-            else:
-                grouped = _with_static(frame, panel, a.by)
-                frame = a.apply(grouped, self.state.get(a.kind)).select(frame.columns)
+    def _adjust(
+        self, frame: pl.DataFrame, panel: Panel, *, constraints_only: bool = False
+    ) -> pl.DataFrame:
+        for stage in self.spec.adjustments:
+            if not constraints_only or stage._constraint:
+                frame = stage._adjust(frame, panel, self)
         return frame
 
     @overload
@@ -705,12 +725,9 @@ class Fitted:
         p = self._history if data is None else _prepare(data, self.spec.preprocessing)[0]
         if p.roles != self.panel.roles or p.freq != self.panel.freq:
             raise ValueError("predict data must have the fitted panel roles and frequency")
-        if method.kind == "conformal" and n > self.h:
-            raise ValueError("conformal calibration needs a larger fit horizon")
-        if method.kind == "quantile_regression" and not set(q) <= set(self.quantiles):
-            raise ValueError("fit the requested quantiles first")
-        reconcile = any(s.kind == "reconcile" for s in self.spec.adjustments)
-        model_q = () if reconcile else _model_q(method.kind, q)
+        method._check_request(self, n, q)
+        reconcile = self.spec._reconciles
+        model_q = () if reconcile else method._model_q(q)
         self.spec._bind(p, model_q)
         independent = not self.spec._cross and not any(
             getattr(m, "multivariate", False) for m in self.spec.models.values()
@@ -718,7 +735,7 @@ class Fitted:
         pushdown = where is not None and independent
         if pushdown:
             p = subset(p, where)
-        if sink is not None and independent and not (q and method.kind == "bootstrap"):
+        if sink is not None and independent and not (q and method._path_intervals):
             size = batch_size()
             keys = p.frame.select(p.keys).unique().sort(p.keys).collect()
             if keys.height > size:
@@ -733,17 +750,15 @@ class Fitted:
                     sink,
                 )
         pred = self._run(p, n, model_q, data is not None, where=where if pushdown else None)
-        if q and (method.kind == "bootstrap" or reconcile):
+        if q and (method._path_intervals or reconcile):
             from ._paths import path_quantiles
 
             paths = self.sample(method.n, h=n, data=data)
             pred = path_quantiles(self._adjust(pred, p), paths, q)
         else:
             pred = self._adjust(pred, p)
-            if q and method.kind == "conformal":
-                from ._paths import calibrated
-
-                pred = calibrated(self, p, pred, q)
+            if q:
+                pred = method._intervals(self, p, pred, q)
         cols = qcols(pred)
         if len(cols) > 1:
             sorted_values = pl.concat_list(cols).list.sort()
@@ -920,64 +935,8 @@ def explain(
     >>> zk.explain(fc, d.train, h=2)['model'].to_list()
     ['last']
     """
-    from .transforms import plan_transforms
-    from .tuning import Routed, Tuned
-
     n = _h(h if h is not None else (cv.h if cv else 1), panel)
-
-    def plan(spec: Forecaster | Tuned | Routed, horizon: int) -> list[tuple[str, int | None, str]]:
-        fits: list[tuple[str, int | None, str]] = []
-
-        def inner(child: Forecaster, schedule: Split, source: str) -> None:
-            inner_h = _h(schedule.h, panel) + steps(schedule.gap, panel.freq)
-            subplan = plan(child, inner_h)
-            for i in range(schedule.folds):
-                for name, fold, stage in subplan:
-                    if fold is None:
-                        fits.append((name, i, source))
-                    else:
-                        fits.append((name, fold, f"{source}[{i}].{stage}"))
-
-        if isinstance(spec, Routed):
-            for _, route in spec.rules:
-                fits.extend(plan(route, horizon))
-            return fits + plan(spec.default, horizon)
-        if isinstance(spec, Tuned):
-            import optuna
-
-            trial = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=spec.seed)).ask()
-            template = spec.build(trial)
-            inner(template, _cv(spec.cv, horizon), "tune")
-            return fits * spec.n_trials + plan(template, horizon)
-
-        spec._bind(panel, ())
-        for name, model in spec.models.items():
-            if stages := engine.transforms(model):
-                plan_transforms(stages, panel.as_of(None)).frame.collect_schema()
-            if isinstance(model, Direct):
-                model._plan(panel, horizon)
-            if hasattr(model, "bind"):
-                model.bind(panel.freq)
-            fits.append((name, None, "fit"))
-            if (
-                isinstance(model, Stack)
-                or isinstance(model, Ensemble)
-                and model.method in ("best", "inverse_error")
-            ):
-                inner(spec._members(model), _cv(model.cv, horizon), name)
-        point = unc.Uncertainty("_point")
-        for stage in spec.adjustments:
-            if stage.kind == "multiplier":
-                inner(
-                    spec.replace(adjustments=(), uncertainty=point),
-                    _cv(stage.cv, horizon),
-                    stage.kind,
-                )
-        if spec.uncertainty.kind == "conformal":
-            inner(spec.replace(uncertainty=point), _cv(spec.uncertainty.cv, horizon), "conformal")
-        return fits
-
-    fits = plan(fc, n + (steps(cv.gap, panel.freq) if cv else 0))
+    fits = fc._plan_fits(panel, n + (steps(cv.gap, panel.freq) if cv else 0))
     rows = [
         (name, f if cv else None, i, stage)
         for f in range(cv.folds if cv else 1)

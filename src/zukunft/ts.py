@@ -14,7 +14,7 @@ from typing import Any
 import polars as pl
 
 from ._expressions import numerical
-from .features import Scope
+from .features import Scope, history
 
 Column = str | pl.Expr
 Params = Mapping[str, Any] | Sequence[Mapping[str, Any]] | None
@@ -2739,4 +2739,4 @@ def relevant(features: Sequence[pl.Expr], fdr: float = 0.05) -> Scope:
     """
     if not 0 < fdr < 1:
         raise ValueError("relevant requires fdr strictly between 0 and 1.")
-    return Scope("history", tuple(features), fdr=fdr)
+    return history(features).replace(fdr=fdr)

@@ -77,30 +77,65 @@ def _with_static(frame: F, panel: Panel, by: Sequence[str]) -> F:
     )
 
 
-def _scale(lf: pl.LazyFrame, panel: Panel, m: mt.Metric) -> pl.LazyFrame:
-    from .panel import steps
+class _MetricInputs:
+    """Attach the inputs requested by each score to one shared lazy plan."""
 
-    keys = list(panel.keys)
-    assert m.season is not None
-    diff = (
-        pl.col(panel.target)
-        .cast(pl.Float64)
-        .diff(steps(m.season, panel.freq))
-        .over(keys, order_by=panel.time)
-    )
-    history = panel.frame.select(
-        *keys, panel.time, (diff.pow(2) if m.name == "rmsse" else diff.abs()).alias("_error")
-    )
-    on = [*keys, "cutoff"]
-    scales = (
-        lf.select(on)
-        .unique()
-        .join(history, on=keys, nulls_equal=True)
-        .filter(pl.col(panel.time) <= pl.col("cutoff"))
-        .group_by(on)
-        .agg(pl.col("_error").mean().alias("scale"))
-    )
-    return lf.join(scales, on=on, how="left", nulls_equal=True)
+    def __init__(self, source: Frame, frame: pl.LazyFrame, panel: Panel | None):
+        self.source = source
+        self._base = frame
+        self.frame = frame
+        self.panel = panel
+        self._columns: set[str] | None = None
+
+    def fork(self) -> _MetricInputs:
+        return _MetricInputs(self.source, self._base, self.panel)
+
+    def _column(self, prefix: str) -> str:
+        # Keep temporary columns independent of user labels and of each other.
+        if self._columns is None:
+            self._columns = set(self.frame.collect_schema())
+        name = prefix
+        while name in self._columns:
+            name += "_"
+        self._columns.add(name)
+        return name
+
+    def scale(self, season: int | str, error: Callable[[pl.Expr], pl.Expr]) -> pl.Expr:
+        from .panel import steps
+
+        column = self._column("_zk_scale")
+        panel = self.panel
+        assert panel is not None
+        keys = list(panel.keys)
+        diff = (
+            pl.col(panel.target)
+            .cast(pl.Float64)
+            .diff(steps(season, panel.freq))
+            .over(keys, order_by=panel.time)
+        )
+        history = panel.frame.select(*keys, panel.time, error(diff).alias("_error"))
+        on = [*keys, "cutoff"]
+        scales = (
+            self._base.select(on)
+            .unique()
+            .join(history, on=keys, nulls_equal=True)
+            .filter(pl.col(panel.time) <= pl.col("cutoff"))
+            .group_by(on)
+            .agg(pl.col("_error").mean().alias(column))
+        )
+        self.frame = self.frame.join(scales, on=on, how="left", nulls_equal=True)
+        return pl.col(column)
+
+    def benchmark(self, vs: str) -> pl.Expr:
+        column = self._column("_zk_benchmark")
+        on = [k for k in identity(self.source) if k != "model"]
+        ref = (
+            self.source.lazy()
+            .filter(pl.col("model") == vs)
+            .select(*on, pl.col("pred").alias(column))
+        )
+        self.frame = self.frame.join(ref, on=on, how="left", nulls_equal=True)
+        return pl.col(column)
 
 
 def evaluate(
@@ -138,43 +173,32 @@ def evaluate(
     lf = bt.lazy().filter(pl.col("actual").is_not_null() & pl.col("pred").is_not_null())
     if panel is not None:
         lf = _with_static(lf, panel, group)
-    exprs = []
+    shared = _MetricInputs(bt, lf, panel)
+    plans: list[tuple[_MetricInputs, list[pl.Expr]]] = []
     for metric in metrics:
         if isinstance(metric, pl.Expr):
-            exprs.append(metric)
-            continue
-        if not isinstance(metric, mt.Metric):
+            inputs, expr = shared, metric
+        elif isinstance(metric, mt.Metric):
+            inputs, expr = metric._bind(shared)
+            expr = expr.alias(metric.name)
+        else:
             raise TypeError("evaluate expects Metric values or aliased Polars expressions")
-        m = metric
-        expr = m.expr
-        if m.season is not None:
-            if panel is None:
-                raise ValueError(f"{m.name} requires panel= to compute historical scale")
-            lf = _scale(lf, panel, m).rename({"scale": f"_scale_{m.name}"})
-            # Each metric can use a different seasonal lag or error scale.
-            scale = pl.col(f"_scale_{m.name}").replace(0, None)
-            err = pl.col("actual") - pl.col("pred")
-            expr = (
-                (err.pow(2) / scale).mean().sqrt()
-                if m.name == "rmsse"
-                else (err.abs() / scale).mean()
-            )
-        if m.vs is not None:
-            on = [k for k in identity(bt) if k != "model"]
-            ref = (
-                bt.lazy()
-                .filter(pl.col("model") == m.vs)
-                .select(*on, pl.col("pred").alias("_benchmark"))
-            )
-            lf = lf.join(ref, on=on, how="left", nulls_equal=True)
-        if m.infer_quantiles:
-            levels = [float(c[1:]) for c in qcols(bt)]
-            if not levels:
-                raise ValueError(f"{m.name} needs quantile columns")
-            expr = getattr(mt, m.name)(levels).expr
-        exprs.append(expr.alias(m.name))
-    result = lf.group_by(group).agg(exprs).sort(group) if group else lf.select(exprs)
-    return collect(bt, result)
+        if not plans or plans[-1][0] is not inputs:
+            plans.append((inputs, []))
+        plans[-1][1].append(expr)
+
+    # Built-ins share one aggregation. Separate plans are only needed for
+    # user expressions that explicitly reference fixed auxiliary column names.
+    result = None
+    for inputs, exprs in plans or [(shared, [])]:
+        if group:
+            scores = inputs.frame.group_by(group).agg(exprs)
+            result = scores if result is None else result.join(scores, on=group, nulls_equal=True)
+        else:
+            scores = inputs.frame.select(exprs)
+            result = scores if result is None else result.join(scores, how="cross")
+    assert result is not None
+    return collect(bt, result.sort(group) if group else result)
 
 
 def select(scores: F, metric: mt.Metric, by: Names = None) -> F:
@@ -390,7 +414,7 @@ def _folds(
     if not isinstance(refit, bool) and (not isinstance(refit, int) or refit < 1):
         raise ValueError("backtest refit must be True, False or a positive integer")
     flagged = None
-    if any(getattr(s, "kind", "") in {"censor", "mask"} for s in getattr(fc, "preprocessing", ())):
+    if any(s.excludes_labels for s in getattr(fc, "preprocessing", ())):
         flagged = flags(fc.preprocessing, panel).collect()
     keyed = set(panel.keys) <= set(cutoffs.columns)
     if keyed and not getattr(fc, "is_local", False):
