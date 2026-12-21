@@ -16,7 +16,9 @@ jobs:
     # Generate the canonical statistical fixtures on the same architecture
     # and BLAS backend as the published comparisons. test.yml exercises
     # the fixed vectors across Linux, macOS and Windows.
-    runs-on: macos-latest
+    # macOS 26 and 27 ship different Accelerate routines. The benchmark
+    # machine uses macOS 27, including for TBATS and MFLES initialization.
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@v6
       - uses: astral-sh/setup-uv@v7
