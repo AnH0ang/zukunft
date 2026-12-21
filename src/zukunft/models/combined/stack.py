@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import copy
-from typing import Any
 
 import numpy as np
 import polars as pl
@@ -12,11 +11,13 @@ from attrs import frozen
 from ...base.frames import identity, qcols
 from ...evaluation import with_actual
 from ...panel import Panel
+from ...splits import Split
+from ..tabular.adapter import Estimator, Predictor
 from .base import BaseNamedModel
 
 
 @frozen(init=False)
-class Stack(BaseNamedModel):
+class Stack(BaseNamedModel[Predictor]):
     """Fit a meta-regressor on out-of-fold predictions.
 
     Parameters
@@ -41,9 +42,9 @@ class Stack(BaseNamedModel):
     5
     """
 
-    meta: Any
+    meta: Estimator
 
-    def __init__(self, *members: str, meta: Any, cv: Any = 5) -> None:
+    def __init__(self, *members: str, meta: Estimator, cv: int | Split = 5) -> None:
         self.__attrs_init__(members=members, meta=meta, cv=cv)
 
     def matrix(self, frame: pl.DataFrame, value: str) -> pl.DataFrame:
@@ -56,14 +57,14 @@ class Stack(BaseNamedModel):
             .sort(ids)
         )
 
-    def fit_members(self, bt: pl.DataFrame, panel: Panel) -> Any:
+    def fit_members(self, bt: pl.DataFrame, panel: Panel) -> Predictor:
         """Train the stacking estimator on held-out predictions."""
         data = with_actual(self.matrix(bt, "pred"), panel).drop_nulls("actual")
         est = copy.deepcopy(self.meta)
         est.fit(data.select(self.members).to_numpy(), data["actual"].to_numpy())
         return est
 
-    def aggregate(self, frame: pl.DataFrame, state: Any, name: str) -> pl.DataFrame:
+    def aggregate(self, frame: pl.DataFrame, state: Predictor, name: str) -> pl.DataFrame:
         """Apply the fitted estimator to each forecast column."""
         ids = [k for k in identity(frame) if k != "model"]
         out = None

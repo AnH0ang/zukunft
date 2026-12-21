@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .adapter import HoldoutAdapter, Params
 
 if TYPE_CHECKING:
+    from catboost import CatBoostRegressor
+
     from .base import Tabular
     from .estimators import Encoder
 
 
-class CatBoost(HoldoutAdapter):
+class CatBoost(HoldoutAdapter["CatBoostRegressor"]):
     """Configure CatBoost regressors for tabular forecasts."""
 
     object_categories = True
@@ -37,7 +39,7 @@ class CatBoost(HoldoutAdapter):
         """Use the holdout as the evaluation set with ten rounds of patience."""
         return {}, {"eval_set": [(X, y)], "early_stopping_rounds": 10}
 
-    def refit_params(self, fitted: Any) -> Params:
+    def refit_params(self, fitted: CatBoostRegressor) -> Params:
         """Set the tree count using the estimator's original iteration parameter."""
         params = fitted.get_params()
         aliases = ("iterations", "n_estimators", "num_trees", "num_boost_round")

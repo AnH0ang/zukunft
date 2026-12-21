@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from copy import deepcopy
-from typing import Any
 
 import lightning.pytorch as L
 import polars as pl
@@ -18,7 +17,7 @@ from ...base.frames import qname
 from ...panel import Panel, Roles, steps
 from .base import _DIST, Neural
 from .module import ForecastModule
-from .windows import collect_series, input_limits, make_windows, prepare_frames
+from .windows import CategoryLevels, collect_series, input_limits, make_windows, prepare_frames
 
 
 class BestCheckpoint(L.Callback):
@@ -46,7 +45,7 @@ class FittedNetwork:
     h: int
     c: int
     ids: pl.DataFrame
-    categories: dict[str, list[Any]]
+    categories: CategoryLevels
     history: pl.DataFrame
     roles: Roles
     cols: list[str]
@@ -139,7 +138,7 @@ def fit_network(m: Neural, panel: Panel, h: int, qs: tuple[float, ...]) -> Fitte
     all_rows = torch.ones(len(windows.past), dtype=torch.bool)
     levels_q = tuple(sorted(qs)) or (0.5,)
 
-    def train(updates: int, holdout: int = 0) -> tuple[ForecastModule, int]:
+    def train(updates: int, holdout: int = 0, gap: int = 0) -> tuple[ForecastModule, int]:
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(m.seed)
             roles = (len(panel.static), len(panel.known), len(panel.observed))
@@ -149,9 +148,7 @@ def fit_network(m: Neural, panel: Panel, h: int, qs: tuple[float, ...]) -> Fitte
             train_rows = all_rows
             callbacks: list[L.Callback] = []
             best = BestCheckpoint()
-            gap = 0
             if holdout:
-                gap = steps(m.early_stopping.gap, panel.freq)
                 train_rows = windows.starts + h - 1 <= -(holdout + gap)
                 valid = windows.starts > -holdout
                 if not valid.any() or not train_rows.any():
@@ -190,8 +187,11 @@ def fit_network(m: Neural, panel: Panel, h: int, qs: tuple[float, ...]) -> Fitte
                 updates = best.updates
             return module.cpu().eval(), updates
 
-    holdout = steps(m.early_stopping.h, panel.freq) if m.early_stopping is not None else 0
-    network, updates = train(m.max_updates, holdout)
+    holdout = gap = 0
+    if m.early_stopping is not None:
+        holdout = steps(m.early_stopping.h, panel.freq)
+        gap = steps(m.early_stopping.gap, panel.freq)
+    network, updates = train(m.max_updates, holdout, gap)
     if holdout and m.refit_full:
         network, _ = train(updates)
     return FittedNetwork(

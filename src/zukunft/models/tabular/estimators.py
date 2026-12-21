@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 import polars as pl
 from attrs import frozen
+from numpy.typing import DTypeLike
 
-from .adapter import Adapter, HoldoutAdapter
+from .adapter import Adapter, HoldoutAdapter, Predictor
 from .catboost import CatBoost
 from .lightgbm import LightGBM
 from .sklearn import Sklearn
@@ -17,7 +18,8 @@ from .xgboost import XGBoost
 if TYPE_CHECKING:
     from .base import Tabular
 
-_ADAPTERS: dict[str, type[Adapter]] = {
+_FLOATS: dict[object, DTypeLike] = {pl.Float32: np.float32, pl.Float64: np.float64}
+_ADAPTERS: dict[str, type[Adapter[Predictor]]] = {
     "lightgbm": LightGBM,
     "xgboost": XGBoost,
     "catboost": CatBoost,
@@ -25,12 +27,12 @@ _ADAPTERS: dict[str, type[Adapter]] = {
 }
 
 
-def adapter(estimator: Any) -> Adapter:
+def adapter[E: Predictor](estimator: E) -> Adapter[E]:
     """Find the defining package, including for user subclasses."""
     for cls in type(estimator).__mro__:
         package = cls.__module__.partition(".")[0]
         if package in _ADAPTERS:
-            return _ADAPTERS[package](estimator)
+            return cast(Adapter[E], _ADAPTERS[package](estimator))
     return Adapter(estimator)
 
 
@@ -39,9 +41,9 @@ class Encoder:
     """Keep category codes tied to training data across calls and processes."""
 
     names: tuple[str, ...]
-    categories: dict[str, list[Any]]
+    categories: dict[str, list[str | bool]]
     native: bool
-    dtype: Any
+    dtype: DTypeLike
     catboost: bool
     column_major: bool
 
@@ -60,12 +62,12 @@ class Encoder:
             backend.native_categories
             or "categorical_features" in getattr(model.estimator, "get_params", lambda: {})()
         )
-        dtype = {pl.Float32: np.float32, pl.Float64: np.float64}.get(model.dtype, model.dtype)
+        dtype = type(model.dtype) if isinstance(model.dtype, pl.DataType) else model.dtype
         return cls(
             names,
             categories,
             native,
-            dtype,
+            _FLOATS.get(dtype, dtype),
             backend.object_categories,
             column_major and backend.column_major,
         )
@@ -128,7 +130,7 @@ def fit_estimator(
     weights: np.ndarray | None,
     validation: tuple[np.ndarray, np.ndarray] | None,
     q: float | None = None,
-) -> Any:
+) -> Predictor:
     """Fit one point or quantile estimator with optional holdout selection."""
     backend = adapter(model.estimator)
     params, fit = backend.options(model, encoder)

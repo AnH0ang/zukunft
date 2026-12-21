@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from attrs import frozen
 
-from .adapter import HoldoutAdapter, Params
+from .adapter import HoldoutAdapter, Params, Predictor
 
 if TYPE_CHECKING:
+    from lightgbm import Booster, LGBMRegressor
+
     from .base import Tabular
     from .estimators import Encoder
 
@@ -18,7 +21,7 @@ if TYPE_CHECKING:
 class LightGBMPoint:
     """A fitted native booster with the attributes used by a tabular model."""
 
-    booster_: Any
+    booster_: Booster
     num_threads: int
 
     @property
@@ -28,10 +31,10 @@ class LightGBMPoint:
 
     def predict(self, X: np.ndarray) -> np.ndarray:
         """Predict with the native booster using the training thread count."""
-        return self.booster_.predict(X, num_threads=self.num_threads)
+        return np.asarray(self.booster_.predict(X, num_threads=self.num_threads))
 
 
-class LightGBM(HoldoutAdapter):
+class LightGBM(HoldoutAdapter["LGBMRegressor"]):
     """Configure LightGBM and retain native boosters for numeric recursive fits."""
 
     column_major = True
@@ -54,14 +57,17 @@ class LightGBM(HoldoutAdapter):
         """Append the stopping callback while retaining user callbacks."""
         from lightgbm import early_stopping
 
-        callbacks = [*fit.get("callbacks", []), early_stopping(10, verbose=False)]
+        existing = cast(Iterable[object], fit.get("callbacks", ()))
+        callbacks = [*existing, early_stopping(10, verbose=False)]
         return {}, {"eval_set": [(X, y)], "callbacks": callbacks}
 
-    def refit_params(self, fitted: Any) -> Params:
+    def refit_params(self, fitted: LGBMRegressor) -> Params:
         """Reuse the best iteration count selected on the holdout."""
         return {"n_estimators": fitted.best_iteration_}
 
-    def fit(self, model: Tabular, X: np.ndarray, y: np.ndarray, params: Params, fit: Params) -> Any:
+    def fit(
+        self, model: Tabular, X: np.ndarray, y: np.ndarray, params: Params, fit: Params
+    ) -> Predictor:
         """Train eligible recursive models directly and use the wrapper otherwise."""
         # A plain numeric recursive fit can skip the sklearn wrapper's
         # serialization and reparse of the entire ensemble at each cutoff.

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -81,7 +83,7 @@ class TSMixerx(Neural):
         return TSMixerxNetwork(self)
 
 
-def tsmixerx(trial: Any) -> TSMixerx:
+def tsmixerx(trial: BaseTrial) -> TSMixerx:
     """Search context, width, dropout and learning rate for TSMixerx.
 
     Parameters

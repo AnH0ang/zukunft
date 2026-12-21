@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from importlib import import_module
 from importlib.util import find_spec
-from typing import Any
+from typing import TYPE_CHECKING, Protocol
 
 import polars as pl
 from attrs import frozen
@@ -13,13 +13,43 @@ from attrs import frozen
 from ...base import Capabilities
 from ...panel import Panel
 from .base import _TARGET_ONLY, Pretrained, target_values
-from .outputs import as_array, prediction_frame
+from .outputs import ForecastArray, as_array, prediction_frame
+
+if TYPE_CHECKING:
+    import numpy as np
+
+type Covariates = dict[str, list[str | float | list[str | float]]]
+
+
+class Config(Protocol):
+    """Forecast settings read from a compiled TimesFM checkpoint."""
+
+    return_backcast: bool
+
+
+class Checkpoint(Protocol):
+    """Compiled TimesFM model used for inference."""
+
+    forecast_config: Config
+
+    def forecast(
+        self, *, inputs: list[np.ndarray], horizon: int
+    ) -> tuple[ForecastArray, ForecastArray]:
+        """Return point and quantile forecasts from target histories."""
+        ...
+
+    def forecast_with_covariates(
+        self, *, inputs: list[np.ndarray], **covariates: Covariates
+    ) -> tuple[ForecastArray, ForecastArray]:
+        """Return point and quantile forecasts using the supplied covariates."""
+        ...
+
 
 _DECILES = [i / 10 for i in range(1, 10)]
 
 
 @frozen
-class TimesFM(Pretrained):
+class TimesFM(Pretrained[Checkpoint]):
     """Load a TimesFM 2.5 PyTorch checkpoint.
 
     With JAX and scikit-learn installed, TimesFM uses its XReg regression
@@ -57,7 +87,7 @@ class TimesFM(Pretrained):
         xreg = all(find_spec(k) for k in ("jax", "sklearn"))
         return _TARGET_ONLY.replace(static=xreg, known=xreg)
 
-    def load_model(self, panel: Panel, h: int, context: int) -> Any:
+    def load_model(self, panel: Panel, h: int, context: int) -> Checkpoint:
         """Initialize TimesFM for the configured checkpoint."""
         package = import_module("timesfm")
         model = package.TimesFM_2p5_200M_torch.from_pretrained(
@@ -76,12 +106,17 @@ class TimesFM(Pretrained):
         return model
 
     def predict_batch(
-        self, model: Any, panel: Panel, groups: list[pl.DataFrame], h: int, qs: Sequence[float]
+        self,
+        model: Checkpoint,
+        panel: Panel,
+        groups: list[pl.DataFrame],
+        h: int,
+        qs: Sequence[float],
     ) -> pl.DataFrame:
         """Convert the panel batch to TimesFM inputs and return aligned forecasts."""
         history = [target_values(group, panel, h) for group in groups]
         if model.forecast_config.return_backcast:
-            covariates: dict[str, dict[str, list[Any]]] = {}
+            covariates: dict[str, Covariates] = {}
             for column in (*panel.known, *panel.static):
                 dynamic = column in panel.known
                 role = "dynamic" if dynamic else "static"

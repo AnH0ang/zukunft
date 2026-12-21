@@ -4,15 +4,19 @@ from __future__ import annotations
 
 import json
 from importlib import import_module
-from typing import Any
+from types import ModuleType
+from typing import TYPE_CHECKING, Literal, overload
 
 import polars as pl
 
 from ..base.frames import qcols
 from .data import require
 
+if TYPE_CHECKING:
+    from altair import Chart, TopLevelMixin
 
-def altair() -> Any:
+
+def altair() -> ModuleType:
     """Load the optional Altair dependency when a chart is requested."""
     try:
         return import_module("altair")
@@ -20,7 +24,7 @@ def altair() -> Any:
         raise ImportError("Install zukunft[plots] for Altair charts") from e
 
 
-def chart(df: pl.DataFrame, title: str) -> Any:
+def chart(df: pl.DataFrame, title: str) -> Chart:
     """Embed the frame as Vega-Lite data in a chart with the default dimensions."""
     alt = altair()
     return alt.Chart(alt.Data(values=json.loads(df.write_json())), title=title).properties(
@@ -28,6 +32,28 @@ def chart(df: pl.DataFrame, title: str) -> Any:
     )
 
 
+@overload
+def line(
+    df: pl.DataFrame,
+    title: str,
+    y: str,
+    *,
+    x: str = "_time",
+    bands: Literal[False] = False,
+    points: bool = False,
+    opacity: float = 1,
+) -> Chart: ...
+@overload
+def line(
+    df: pl.DataFrame,
+    title: str,
+    y: str,
+    *,
+    x: str = "_time",
+    bands: bool,
+    points: bool = False,
+    opacity: float = 1,
+) -> TopLevelMixin: ...
 def line(
     df: pl.DataFrame,
     title: str,
@@ -37,7 +63,7 @@ def line(
     bands: bool = False,
     points: bool = False,
     opacity: float = 1,
-) -> Any:
+) -> TopLevelMixin:
     """Draw one line per series and optionally layer forecast bands and observations."""
     alt = altair()
     require(df, x, y)
@@ -81,7 +107,7 @@ def line(
 
 def bars(
     df: pl.DataFrame, title: str, score: str, label: str = "_name", descending: bool = True
-) -> Any:
+) -> Chart:
     """Rank the labeled scores in a horizontal bar chart."""
     alt = altair()
     return (

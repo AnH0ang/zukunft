@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import polars as pl
 from attrs import field, frozen
@@ -10,6 +10,13 @@ from attrs import field, frozen
 from ...base.batches import inputs
 from ...panel import Panel
 from .base import BaseNestedModel
+
+if TYPE_CHECKING:
+    from ...forecaster import Fitted
+    from ...transforms import TransformStage
+    from ..neural import Neural
+    from ..pretrained import Pretrained
+    from ..tabular import Tabular
 
 
 @frozen
@@ -37,15 +44,15 @@ class Bag(BaseNestedModel):
     4
     """
 
-    model: Any
+    model: Neural | Pretrained | Tabular
     seeds: int | tuple[int, ...] = 5
-    transforms: tuple = field(default=(), converter=tuple)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the columns used by each replica."""
         return inputs(self.model, panel)
 
-    def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:
+    def fit_members(self, panel: Panel, h: int, q: tuple[float, ...]) -> tuple[Fitted, ...]:
         """Train independently seeded replicas on the same panel."""
         from ...forecaster import Forecaster
 

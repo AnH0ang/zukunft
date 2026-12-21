@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -82,7 +84,7 @@ class RMoK(Neural):
         return RMoKNetwork(self)
 
 
-def rmok(trial: Any) -> RMoK:
+def rmok(trial: BaseTrial) -> RMoK:
     """Search context, width, dropout and learning rate for RMoK.
 
     Parameters

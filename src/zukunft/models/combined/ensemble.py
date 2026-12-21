@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import polars as pl
 from attrs import field, frozen
 
@@ -11,11 +9,12 @@ from ...base.frames import Names, identity, name_tuple, qcols
 from ...evaluation import combine, weights
 from ...metrics import Metric, mae
 from ...panel import Panel
+from ...splits import Split
 from .base import BaseNamedModel
 
 
 @frozen(init=False)
-class Ensemble(BaseNamedModel):
+class Ensemble(BaseNamedModel[pl.DataFrame | None]):
     """Combine named members on their original target scale.
 
     Parameters
@@ -56,7 +55,7 @@ class Ensemble(BaseNamedModel):
         method: str = "mean",
         by: Names = None,
         metric: Metric | None = None,
-        cv: Any = 3,
+        cv: int | Split = 3,
         trim: float = 0.1,
     ) -> None:
         if method not in ("mean", "median", "trimmed", "inverse_error", "best"):

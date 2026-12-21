@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import field, frozen
 
 from .base import NetworkShape, Neural, validate_heads
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -95,7 +97,7 @@ class TimeXer(Neural):
         return TimeXerNetwork(self)
 
 
-def timexer(trial: Any) -> TimeXer:
+def timexer(trial: BaseTrial) -> TimeXer:
     """Search context, width, dropout and learning rate for TimeXer.
 
     Parameters

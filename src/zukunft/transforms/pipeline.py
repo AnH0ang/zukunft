@@ -10,15 +10,17 @@ from ..panel import Panel
 from .base import Stage
 from .custom_transform import Transform
 
+TransformStage = Stage | Transform
 
-def apply_stage(stage: Stage | Transform, panel: Panel, state: pl.LazyFrame) -> Panel:
+
+def apply_stage(stage: TransformStage, panel: Panel, state: pl.LazyFrame) -> Panel:
     """Apply a built-in stage or a custom frame transform to the panel."""
     if isinstance(stage, Stage):
         return stage.apply(panel, state)
     return panel.replace(frame=stage.apply(panel.frame, state))
 
 
-def plan_transforms(stages: Sequence[Stage | Transform], panel: Panel) -> Panel:
+def plan_transforms(stages: Sequence[TransformStage], panel: Panel) -> Panel:
     """Build the training plan without collecting fitted parameters."""
     for stage in stages:
         panel = apply_stage(stage, panel, stage.fit(panel))
@@ -26,7 +28,7 @@ def plan_transforms(stages: Sequence[Stage | Transform], panel: Panel) -> Panel:
 
 
 def fit_transforms(
-    stages: Sequence[Stage | Transform], panel: Panel
+    stages: Sequence[TransformStage], panel: Panel
 ) -> tuple[Panel, dict[str, pl.DataFrame]]:
     """Fit each stage on the previous stage's output and check the new values."""
     states: dict[str, pl.DataFrame] = {}
@@ -48,7 +50,7 @@ def fit_transforms(
 
 
 def apply_transforms(
-    stages: Sequence[Stage | Transform], panel: Panel, state: Mapping[str, pl.DataFrame]
+    stages: Sequence[TransformStage], panel: Panel, state: Mapping[str, pl.DataFrame]
 ) -> Panel:
     """Transform new data with the original training parameters."""
     for stage in stages:
@@ -57,7 +59,7 @@ def apply_transforms(
 
 
 def invert_transforms(
-    stages: Sequence[Stage | Transform],
+    stages: Sequence[TransformStage],
     pred: pl.DataFrame,
     state: Mapping[str, pl.DataFrame],
     panel: Panel,
@@ -77,7 +79,7 @@ def invert_transforms(
     return frame.sort("_zk_row").drop("_zk_row").collect()
 
 
-def check_transform(stage: Stage | Transform, panel: Panel) -> None:
+def check_transform(stage: TransformStage, panel: Panel) -> None:
     """Check that the stage round-trips the target and has an increasing inverse.
 
     Parameters

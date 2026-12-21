@@ -2,10 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from catboost import CatBoostRegressor
+    from lightgbm import LGBMRegressor
+    from optuna.trial import BaseTrial
+    from sklearn.ensemble import RandomForestRegressor
+    from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
+    from xgboost import XGBRegressor
 
 
-def lightgbm(trial: Any) -> Any:
+def lightgbm(trial: BaseTrial) -> LGBMRegressor:
     """Search gradient boosting with leaf-wise growth.
 
     Parameters
@@ -36,7 +44,7 @@ def lightgbm(trial: Any) -> Any:
     )
 
 
-def xgboost(trial: Any) -> Any:
+def xgboost(trial: BaseTrial) -> XGBRegressor:
     """Search tree depth and boosting rate.
 
     Parameters
@@ -67,7 +75,7 @@ def xgboost(trial: Any) -> Any:
     )
 
 
-def catboost(trial: Any) -> Any:
+def catboost(trial: BaseTrial) -> CatBoostRegressor:
     """Search symmetric tree depth, rounds and rate.
 
     Parameters
@@ -99,7 +107,7 @@ def catboost(trial: Any) -> Any:
     )
 
 
-def linear_regression(trial: Any) -> Any:
+def linear_regression(trial: BaseTrial) -> LinearRegression:
     """Search whether to include a regression intercept.
 
     Parameters
@@ -126,7 +134,7 @@ def linear_regression(trial: Any) -> Any:
     return LinearRegression(fit_intercept=trial.suggest_categorical("fit_intercept", [True, False]))
 
 
-def ridge(trial: Any) -> Any:
+def ridge(trial: BaseTrial) -> Ridge:
     """Search the squared-coefficient penalty.
 
     Parameters
@@ -153,7 +161,7 @@ def ridge(trial: Any) -> Any:
     return Ridge(alpha=trial.suggest_float("alpha", 1e-5, 100, log=True))
 
 
-def lasso(trial: Any) -> Any:
+def lasso(trial: BaseTrial) -> Lasso:
     """Search the absolute-coefficient penalty.
 
     Parameters
@@ -180,7 +188,7 @@ def lasso(trial: Any) -> Any:
     return Lasso(alpha=trial.suggest_float("alpha", 1e-5, 10, log=True))
 
 
-def elastic_net(trial: Any) -> Any:
+def elastic_net(trial: BaseTrial) -> ElasticNet:
     """Search the strength and mixture of linear penalties.
 
     Parameters
@@ -210,7 +218,7 @@ def elastic_net(trial: Any) -> Any:
     )
 
 
-def random_forest(trial: Any) -> Any:
+def random_forest(trial: BaseTrial) -> RandomForestRegressor:
     """Search forest size, leaf support and feature subsampling.
 
     Parameters

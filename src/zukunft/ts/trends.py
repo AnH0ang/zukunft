@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-from typing import Any
 
 import polars as pl
 
@@ -11,7 +10,9 @@ from ..base.expressions import numerical
 from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
-def agg_linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def agg_linear_trend(
+    x: Column, param: Params[int | str] = None, **kwargs: int | str
+) -> pl.Expr | list[pl.Expr]:
     """Fit a straight line to summaries of consecutive chunks.
 
     The fit uses zero-based chunk indices and includes a shorter final chunk. Fewer than
@@ -49,7 +50,7 @@ def agg_linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
 
 
 def friedrich_coefficients(
-    x: Column, param: Params = None, **kwargs: Any
+    x: Column, param: Params[int] = None, **kwargs: int
 ) -> pl.Expr | list[pl.Expr]:
     """Extract a coefficient of the polynomial relating observed levels to changes.
 
@@ -85,7 +86,7 @@ def friedrich_coefficients(
     return kernel_expr(x, "friedrich_coefficients", param, **kwargs)
 
 
-def linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def linear_trend(x: Column, param: Params[str] = None, **kwargs: str) -> pl.Expr | list[pl.Expr]:
     """Fit a least-squares trend against zero-based observation positions.
 
     The slope measures change per retained observation. Fewer than two observations give
@@ -120,7 +121,7 @@ def linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | li
 
 
 def linear_trend_timewise(
-    x: Column, param: Params = None, **kwargs: Any
+    x: Column, param: Params[str] = None, **kwargs: str
 ) -> pl.Expr | list[pl.Expr]:
     """Estimate a linear trend in units of one regular time step.
 

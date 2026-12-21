@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Protocol, TypeIs
 
 import numpy as np
 import polars as pl
@@ -12,6 +12,7 @@ from attrs import field, frozen
 
 if TYPE_CHECKING:
     from ..panel import Panel, Roles
+    from .contracts import HasCapabilities
 
 
 @frozen
@@ -74,9 +75,21 @@ def series_batches(frame: pl.DataFrame, panel: Panel) -> Iterator[pl.DataFrame]:
         yield frame.slice(start, end - start)
 
 
-def inputs(model: Any, panel: Panel) -> tuple[str, ...]:
+class HasInputs(Protocol):
+    """A model that declares which panel columns it reads."""
+
+    def inputs(self, panel: Panel) -> tuple[str, ...]:
+        """Return the input column names in model order."""
+        ...
+
+
+def _declares_inputs(model: HasInputs | HasCapabilities) -> TypeIs[HasInputs]:
+    return hasattr(model, "inputs")
+
+
+def inputs(model: HasInputs | HasCapabilities, panel: Panel) -> tuple[str, ...]:
     """Resolve the columns a model consumes from a panel."""
-    if hasattr(model, "inputs"):
+    if _declares_inputs(model):
         return model.inputs(panel)
     cap = model.capabilities
     return (

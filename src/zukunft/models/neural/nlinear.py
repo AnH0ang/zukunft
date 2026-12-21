@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -66,7 +68,7 @@ class NLinear(Neural):
         return NLinearNetwork(self)
 
 
-def nlinear(trial: Any) -> NLinear:
+def nlinear(trial: BaseTrial) -> NLinear:
     """Search context, width, dropout and learning rate for NLinear.
 
     Parameters

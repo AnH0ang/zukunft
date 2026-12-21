@@ -4,19 +4,33 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, overload
+from typing import TYPE_CHECKING, TypedDict, Unpack, overload
 
 import polars as pl
 from attrs import evolve
 
-from .base.frames import Frame, collect, finish, identity
+from .base.frames import F, Frame, collect, finish, identity
 from .evaluation import with_actual
 from .forecaster import Fitted, Forecaster
-from .panel import Length, Panel, steps
+from .panel import Cutoff, Length, Panel, steps
+
+if TYPE_CHECKING:
+    from .forecaster.paths import Dependence, ErrorDistribution
 
 __all__ = ["predict", "sample", "compare", "check", "sweep", "counterfactual"]
 Edits = Mapping[str, pl.Expr | float | int | str]
 Scenarios = Mapping[str, Edits]
+
+
+class Sampling(TypedDict, total=False):
+    dependence: Dependence
+    errors: ErrorDistribution
+
+
+class Prediction(TypedDict, total=False):
+    quantiles: Sequence[float] | None
+    models: Sequence[str] | None
+    where: pl.Expr | None
 
 
 def edit_panel(f: Fitted, edits: Edits, h: int, models: Sequence[str] | None) -> Panel:
@@ -54,8 +68,12 @@ def run_scenarios(
     h: Length | None,
     models: Sequence[str] | None,
     sink: Path | str | None,
-    n: int | None,
-    kwargs: dict,
+    *,
+    where: pl.Expr | None,
+    quantiles: Sequence[float] | None = None,
+    n: int | None = None,
+    seed: int | None = None,
+    **kwargs: Unpack[Sampling],
 ) -> Frame:
     horizon = f.h if h is None else steps(h, f.panel.freq)
     if models is not None:
@@ -67,9 +85,9 @@ def run_scenarios(
     for label, edits in s.items():
         edited = edit_panel(f, edits, horizon, models) if edits else None
         pred = (
-            f.predict(h=horizon, data=edited, **kwargs)
+            f.predict(h=horizon, data=edited, quantiles=quantiles, where=where)
             if n is None
-            else f.sample(n, h=horizon, data=edited, **kwargs)
+            else f.sample(n, h=horizon, data=edited, seed=seed, where=where, **kwargs)
         )
         if models is not None:
             pred = pred.filter(pl.col("model").is_in(models))
@@ -145,7 +163,7 @@ def predict(
     >>> zk.scenarios.predict(f, s)['scenario'].to_list()
     ['base', 'base']
     """
-    return run_scenarios(fitted, s, h, models, sink, None, dict(quantiles=quantiles, where=where))
+    return run_scenarios(fitted, s, h, models, sink, quantiles=quantiles, where=where)
 
 
 @overload
@@ -159,7 +177,7 @@ def sample(
     models: Sequence[str] | None = None,
     where: pl.Expr | None = None,
     sink: None = None,
-    **kwargs: Any,
+    **kwargs: Unpack[Sampling],
 ) -> pl.DataFrame: ...
 @overload
 def sample(
@@ -172,7 +190,7 @@ def sample(
     models: Sequence[str] | None = None,
     where: pl.Expr | None = None,
     sink: str | Path | None = None,
-    **kwargs: Any,
+    **kwargs: Unpack[Sampling],
 ) -> Frame: ...
 def sample(
     fitted: Fitted,
@@ -184,7 +202,7 @@ def sample(
     models: Sequence[str] | None = None,
     where: pl.Expr | None = None,
     sink: str | Path | None = None,
-    **kwargs: Any,
+    **kwargs: Unpack[Sampling],
 ) -> Frame:
     """Use shared random draws across scenarios.
 
@@ -224,10 +242,10 @@ def sample(
     >>> zk.scenarios.sample(f, s, n=3).height
     6
     """
-    return run_scenarios(fitted, s, h, models, sink, n, dict(seed=seed, where=where, **kwargs))
+    return run_scenarios(fitted, s, h, models, sink, n=n, seed=seed, where=where, **kwargs)
 
 
-def compare(pred: Frame, base: str = "base") -> Frame:
+def compare(pred: F, base: str = "base") -> F:
     """Add the difference from, and ratio to, a baseline scenario.
 
     Parameters
@@ -339,15 +357,37 @@ def sweep(column: str, factors: Sequence[float]) -> dict[str, dict[str, pl.Expr]
     return {f"{column}_x{factor:g}": {column: pl.col(column) * factor} for factor in factors}
 
 
+@overload
 def counterfactual(
     fc: Forecaster,
     panel: Panel,
-    cutoff: Any,
+    cutoff: Cutoff,
+    edits: Edits,
+    *,
+    h: Length | None = None,
+    sink: None = None,
+    **kwargs: Unpack[Prediction],
+) -> pl.DataFrame: ...
+@overload
+def counterfactual(
+    fc: Forecaster,
+    panel: Panel,
+    cutoff: Cutoff,
     edits: Edits,
     *,
     h: Length | None = None,
     sink: str | Path | None = None,
-    **kwargs: Any,
+    **kwargs: Unpack[Prediction],
+) -> Frame: ...
+def counterfactual(
+    fc: Forecaster,
+    panel: Panel,
+    cutoff: Cutoff,
+    edits: Edits,
+    *,
+    h: Length | None = None,
+    sink: str | Path | None = None,
+    **kwargs: Unpack[Prediction],
 ) -> Frame:
     """Fit at a historical cutoff and attach actuals to an edited forecast.
 

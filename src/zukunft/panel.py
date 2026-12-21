@@ -5,11 +5,15 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from datetime import date, datetime
-from typing import Any
+from typing import TYPE_CHECKING, TypedDict, Unpack
 
 import polars as pl
 import polars.selectors as cs
 from attrs import evolve, field, frozen
+
+if TYPE_CHECKING:
+    from .features import Feature
+    from .hierarchy import Aggregation, Hierarchy
 
 __all__ = ["Panel", "Roles"]
 
@@ -162,6 +166,23 @@ class Roles:
     weight: str | None = None
 
 
+class PanelChanges(TypedDict, total=False):
+    frame: pl.LazyFrame | pl.DataFrame
+    keys: Names
+    time: str
+    freq: str
+    target: str
+    static: Names | None
+    known: Names | None
+    observed: Names | None
+    weight: str | None
+    lead: Mapping[str, Length] | None
+    delay: Mapping[str, Length] | None
+    cutoff: Cutoff
+    _hierarchy: Hierarchy | None
+    _omitted: tuple[str, ...]
+
+
 @frozen(init=False, slots=False)
 class Panel:
     """Declare one regularly spaced target for each combination of keys.
@@ -218,7 +239,7 @@ class Panel:
     lead: Mapping[str, int]
     delay: Mapping[str, int]
     cutoff: Cutoff
-    _hierarchy: Any = field(default=None, repr=False, alias="_hierarchy")
+    _hierarchy: Hierarchy | None = field(default=None, repr=False, alias="_hierarchy")
     _omitted: tuple[str, ...] = field(default=(), repr=False, alias="_omitted")
     _masked: pl.LazyFrame | None = field(default=None, init=False, repr=False, eq=False)
     _starts: pl.DataFrame | None = field(default=None, init=False, repr=False, eq=False)
@@ -232,14 +253,14 @@ class Panel:
         time: str,
         freq: str,
         target: str,
-        static: Names = (),
-        known: Names = (),
-        observed: Names = (),
+        static: Names | None = (),
+        known: Names | None = (),
+        observed: Names | None = (),
         weight: str | None = None,
         lead: Mapping[str, Length] | None = None,
         delay: Mapping[str, Length] | None = None,
         cutoff: Cutoff = None,
-        _hierarchy: Any = None,
+        _hierarchy: Hierarchy | None = None,
         _omitted: tuple[str, ...] = (),
     ) -> None:
         if not isinstance(frame, (pl.LazyFrame, pl.DataFrame)):
@@ -322,17 +343,17 @@ class Panel:
         """Return the data type of the time column."""
         return self.frame.collect_schema()[self.time]
 
-    def replace(self, **changes: Any) -> Panel:
+    def replace(self, **changes: Unpack[PanelChanges]) -> Panel:
         """Return a variant, resolving any new selectors and checking the schema."""
         return evolve(self, **changes)
 
-    def __getstate__(self) -> dict[str, Any]:
+    def __getstate__(self) -> dict[str, object]:
         """Keep the public frame and discard the cached execution plan."""
         # A saved panel needs only its public frame, never a second copy of
         # the same data in the input's original row order.
         return {k: v for k, v in vars(self).items() if k not in ("_masked", "_starts")}
 
-    def __setstate__(self, state: dict[str, Any]) -> None:
+    def __setstate__(self, state: dict[str, object]) -> None:
         """Restore a saved panel without its transient execution plans."""
         vars(self).update(_masked=None, _starts=None, **state)
 
@@ -488,12 +509,15 @@ class Panel:
         return self._add_rows(self.future(h), future=True)
 
     def aggregate(
-        self, hier: Any, method: str = "sum", covariates: Mapping[str, Any] | None = None
+        self,
+        hier: Hierarchy,
+        method: Aggregation = "sum",
+        covariates: Mapping[str, Aggregation] | None = None,
     ) -> Panel:
         """Add aggregate series at each hierarchy level."""
         return hier.aggregate_panel(self, method=method, covariates=covariates)
 
-    def featurize(self, features: Sequence[Any], step: Length = 1) -> pl.LazyFrame:
+    def featurize(self, features: Sequence[Feature], step: Length = 1) -> pl.LazyFrame:
         """Build the role-safe feature frame with lags clamped at step."""
         from .features import featurize
 

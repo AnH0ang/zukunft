@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from attrs import field, frozen
 
-from .base import Statistical, positive_integer
+from .base import Settings, Statistical, positive_integer
 
 
 @frozen
@@ -40,8 +38,8 @@ class ARCH(Statistical):
 
     p: int = field(default=1, validator=positive_integer)
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """Encode the ARCH and GARCH lag orders for the volatility kernel."""
         args = super().settings()
-        args["order"] = [self.p, 0, args.get("q", 0)]
+        args["order"] = [self.p, 0, getattr(self, "q", 0)]
         return args

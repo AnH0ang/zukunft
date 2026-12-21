@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any, ClassVar, Self
+from typing import ClassVar, Self
 
 import polars as pl
 from attrs import evolve, field, frozen
@@ -41,7 +41,7 @@ class Stage(ABC):
     _numeric_only: ClassVar[bool] = False
     _prefix_state: ClassVar[bool] = True
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a transform with the selected settings changed."""
         return evolve(self, **changes)
 

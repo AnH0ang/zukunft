@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import re
 from collections.abc import Sequence
-from typing import Any
 
 import polars as pl
 
 from ..panel import Panel
 from .scaling import rolling_scale, rolling_source
-from .scopes import iter_features
+from .scopes import Feature, iter_features
 
 _LAG = re.compile(r"(.+)_lag([1-9]\d*)$")
 
@@ -69,7 +68,7 @@ def lags(column: str, *ks: int) -> list[pl.Expr]:
     return [lag(column, k) for k in ks]
 
 
-def lag_names(features: Sequence[Any]) -> dict[str, tuple[str, int]]:
+def lag_names(features: Sequence[Feature]) -> dict[str, tuple[str, int]]:
     """Map lag references in the feature expressions to source columns and distances."""
     references = {}
     for expr, _ in iter_features(features):

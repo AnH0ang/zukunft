@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import field, frozen, validators
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -129,7 +131,7 @@ class TiDE(Neural):
         return DenseTemporal(self)
 
 
-def tide(trial: Any) -> TiDE:
+def tide(trial: BaseTrial) -> TiDE:
     """Search context, width, dropout and learning rate for TiDE.
 
     Parameters

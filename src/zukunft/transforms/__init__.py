@@ -6,6 +6,7 @@ from .detrending import detrend
 from .difference import auto_diff, diff
 from .logarithm import log1p
 from .logarithm import smearing as smearing
+from .pipeline import TransformStage as TransformStage
 from .pipeline import apply_transforms as apply_transforms
 from .pipeline import check_transform as check_transform
 from .pipeline import fit_transforms as fit_transforms

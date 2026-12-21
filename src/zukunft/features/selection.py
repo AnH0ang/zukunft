@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import polars as pl
 
-from .scopes import iter_features
+from .scopes import Feature, iter_features
 
 
-def select_relevant(features: Sequence[Any], df: pl.DataFrame, target: str) -> set[str]:
+def select_relevant(features: Sequence[Feature], df: pl.DataFrame, target: str) -> set[str]:
     """Return FRESH candidates excluded by testing on this fold's labels."""
     groups: dict[float, list[str]] = {}
     for expr, scope in iter_features(features):

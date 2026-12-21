@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, overload
+from typing import TYPE_CHECKING, overload
 
 import polars as pl
 
@@ -13,6 +13,7 @@ from ..splits import Split, expanding
 
 if TYPE_CHECKING:
     from ..panel import Panel
+    from ..tuning import Procedure
 
 
 def with_actual(pred: F, panel: Panel) -> F:
@@ -56,7 +57,7 @@ def with_actual(pred: F, panel: Panel) -> F:
 
 
 def iter_folds(
-    fc: Any,
+    fc: Procedure,
     panel: Panel,
     cv: Split | Frame | int,
     refit: bool | int = True,
@@ -65,7 +66,7 @@ def iter_folds(
     h: int | str | None = None,
     gap: int | str | None = None,
     where: pl.Expr | None = None,
-    log: Callable | None = None,
+    log: Callable[[pl.DataFrame], object] | None = None,
 ) -> Iterator[pl.DataFrame]:
     """Yield forecasts and actuals for each fold in order of fold number."""
     from ..panel import offset, steps
@@ -90,18 +91,14 @@ def iter_folds(
     if not isinstance(refit, bool) and (not isinstance(refit, int) or refit < 1):
         raise ValueError("backtest refit must be True, False or a positive integer")
     flagged = None
-    if any(s.excludes_labels for s in getattr(fc, "preprocessing", ())):
-        flagged = flags(fc.preprocessing, panel).collect()
+    stages = getattr(fc, "preprocessing", ())
+    if any(s.excludes_labels for s in stages):
+        flagged = flags(stages, panel).collect()
     keyed = set(panel.keys) <= set(cutoffs.columns)
     if keyed and not getattr(fc, "is_local", False):
         raise ValueError("per-series cutoffs require local models")
     starts = None
-    if (
-        isinstance(cv, Split)
-        and cv.folds > 1
-        and not history
-        and not getattr(fc, "preprocessing", ())
-    ):
+    if isinstance(cv, Split) and cv.folds > 1 and not history and not stages:
         # Split.cutoffs orders the origins from oldest to newest.
         starts = panel.expanding_starts(cutoffs["cutoff"][-1])
     fitted = None
@@ -160,7 +157,7 @@ def iter_folds(
 
 @overload
 def backtest(
-    fc: Any,
+    fc: Procedure,
     panel: Panel,
     cv: Split | Frame | int,
     refit: bool | int = True,
@@ -171,11 +168,11 @@ def backtest(
     insample: bool = False,
     where: pl.Expr | None = None,
     sink: None = None,
-    log: Callable | None = None,
+    log: Callable[[pl.DataFrame], object] | None = None,
 ) -> pl.DataFrame: ...
 @overload
 def backtest(
-    fc: Any,
+    fc: Procedure,
     panel: Panel,
     cv: Split | Frame | int,
     refit: bool | int = True,
@@ -186,10 +183,10 @@ def backtest(
     insample: bool = False,
     where: pl.Expr | None = None,
     sink: str | Path | None = None,
-    log: Callable | None = None,
+    log: Callable[[pl.DataFrame], object] | None = None,
 ) -> Frame: ...
 def backtest(
-    fc: Any,
+    fc: Procedure,
     panel: Panel,
     cv: Split | Frame | int,
     refit: bool | int = True,
@@ -200,7 +197,7 @@ def backtest(
     insample: bool = False,
     where: pl.Expr | None = None,
     sink: str | Path | None = None,
-    log: Callable | None = None,
+    log: Callable[[pl.DataFrame], object] | None = None,
 ) -> Frame:
     """Forecast each cutoff and attach raw actuals and the fold number.
 

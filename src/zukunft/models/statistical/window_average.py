@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from attrs import Attribute, field, frozen
 
 from ...panel import Length, steps
-from .base import Statistical, positive_integer
+from .base import Durations, Statistical, positive_integer
 
 
 @frozen
@@ -45,6 +43,6 @@ class WindowAverage(Statistical):
         else:
             positive_integer(self, attribute, window)
 
-    def durations(self, freq: str) -> dict[str, Any]:
+    def durations(self, freq: str) -> Durations:
         """Resolve the averaging window and season to panel steps."""
         return {**super().durations(freq), "window": steps(self.window, freq)}

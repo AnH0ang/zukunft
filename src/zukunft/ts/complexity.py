@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Sequence
 
 import polars as pl
 
@@ -145,7 +145,9 @@ def lempel_ziv_complexity(x: Column, bins: int) -> pl.Expr:
     ).alias(feature_alias(x, "lempel_ziv_complexity", bins=bins))
 
 
-def matrix_profile(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def matrix_profile(
+    x: Column, param: Params[int | str] = None, **kwargs: int | str
+) -> pl.Expr | list[pl.Expr]:
     """Summarize each window's distance to its nearest eligible neighbor.
 
     Use Euclidean distance after standardizing each window. Exclude start positions
@@ -220,7 +222,9 @@ def permutation_entropy(x: Column, tau: int, dimension: int) -> pl.Expr:
 
 
 def query_similarity_count(
-    x: Column, param: Params = None, **kwargs: Any
+    x: Column,
+    param: Params[float | Sequence[float] | None] = None,
+    **kwargs: float | Sequence[float] | None,
 ) -> pl.Expr | list[pl.Expr]:
     """Count sliding windows within a Euclidean distance threshold of a query.
 

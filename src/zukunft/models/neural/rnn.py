@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -70,7 +72,7 @@ class RNN(Neural):
         return RNNNetwork(self)
 
 
-def rnn(trial: Any) -> RNN:
+def rnn(trial: BaseTrial) -> RNN:
     """Search context, width, dropout and learning rate for RNN.
 
     Parameters

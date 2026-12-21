@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -118,7 +120,7 @@ class NBEATSx(Neural):
         return NBEATSxNetwork(self)
 
 
-def nbeatsx(trial: Any) -> NBEATSx:
+def nbeatsx(trial: BaseTrial) -> NBEATSx:
     """Search context, width, dropout and learning rate for NBEATSx.
 
     Parameters

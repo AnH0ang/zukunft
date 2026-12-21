@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any, TypeIs
 
 import polars as pl
 from attrs import define
@@ -13,10 +13,30 @@ from ..base.frames import subset
 from ..models.combined import BaseNestedModel
 from ..panel import Panel
 from ..transforms import apply_transforms, fit_transforms, invert_transforms, smearing
-from .local import fit_local, local, predict_local
+from .local import fit_local, frame_model, local, predict_local
+
+if TYPE_CHECKING:
+    from ..base import GlobalModel, Kernel, LocalModel
+    from ..models.combined import BaseNamedModel
+    from ..models.neural import Neural
+    from ..models.pretrained import Pretrained
+    from ..models.statistical import Statistical
+    from ..models.tabular import Tabular
+    from ..transforms import TransformStage
+
+# Each extension chooses its own state type. A forecaster can hold several at once.
+type LocalSpec = Statistical | Kernel | LocalModel[Any]
+type PanelModel = Tabular | Neural | Pretrained
+type Trainable = LocalSpec | GlobalModel[Any] | BaseNestedModel | PanelModel
+type Model = Trainable | BaseNamedModel
 
 
-def transforms(model: Any) -> tuple:
+def _panel_model(model: PanelModel | GlobalModel[Any]) -> TypeIs[PanelModel]:
+    """Panel models declare inputs and fit a whole panel instead of batches."""
+    return hasattr(model, "inputs")
+
+
+def transforms(model: Model) -> tuple[TransformStage, ...]:
     """List the transformations requested by a model."""
     return tuple(getattr(model, "transforms", ()))
 
@@ -25,7 +45,7 @@ def transforms(model: Any) -> tuple:
 class FittedModel:
     """One fitted model and its transform states for a set of series."""
 
-    model: Any
+    model: Trainable
     data: Any
     panel: Panel
     states: dict[str, pl.DataFrame]
@@ -33,7 +53,7 @@ class FittedModel:
 
     @classmethod
     def train(
-        cls, m: Any, p: Panel, h: int, q: tuple, keys: pl.DataFrame | None = None
+        cls, m: Trainable, p: Panel, h: int, q: tuple[float, ...], keys: pl.DataFrame | None = None
     ) -> FittedModel:
         """Fit the transforms and model for a subset of series."""
         if hasattr(m, "bind"):
@@ -45,7 +65,7 @@ class FittedModel:
             data = fit_local(m, scaled, h, q)
         elif isinstance(m, BaseNestedModel):
             data = m.fit_members(scaled, h, q)
-        elif hasattr(m, "inputs"):
+        elif _panel_model(m):
             data = m.fit(scaled, h, q or None)
         else:
             batches = (Batch(history(b, inputs(m, b)), p.roles) for b in partitions(scaled))
@@ -59,7 +79,7 @@ class FittedModel:
         self,
         p: Panel,
         h: int,
-        q: tuple,
+        q: tuple[float, ...],
         update: bool = False,
         components: bool = False,
         errors: pl.DataFrame | None = None,
@@ -74,7 +94,7 @@ class FittedModel:
         scaled = (
             apply_transforms(stages, panel, self.states) if update else subset(self.panel, where)
         )
-        if components and not hasattr(m, "fit_frame"):
+        if components and not frame_model(m):
             raise ValueError(f"{type(m).__name__} does not expose components")
 
         # A validated known column spanning the horizon proves all future
@@ -88,7 +108,7 @@ class FittedModel:
             pred = m.predict_members(self.data, scaled, h, q, update)
         elif local(m):
             grid = None
-            if future is not None and hasattr(m, "fit_frame") and not m.known:
+            if future is not None and frame_model(m) and not m.known:
                 grid = future.select(*p.keys, p.time)
                 if self.keys is not None:
                     grid = grid.join(
@@ -100,7 +120,7 @@ class FittedModel:
             ext = scaled if complete else scaled.extend(h)
             if seed is not None and hasattr(self.data, "draw"):
                 pred = self.data.draw(ext, h, seed)
-            elif hasattr(m, "inputs"):
+            elif _panel_model(m):
                 kwargs = {} if errors is None else {"errors": errors}
                 pred = self.data.predict(ext, h, q or None, **kwargs)
             else:

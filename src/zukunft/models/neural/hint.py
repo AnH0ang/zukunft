@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, ClassVar
 
 from attrs import frozen
 
@@ -10,6 +10,9 @@ from .base import NetworkShape, Neural
 from .mlp import MLP
 
 if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -49,7 +52,7 @@ class HINT(Neural):
 
     multivariate: ClassVar[bool] = True
     model: Neural | None = None
-    reconciliation: Any = None
+    reconciliation: ArrayLike | None = None
     loss: str = "gmm"
 
     def build_network(self, shape: NetworkShape) -> Network:
@@ -60,7 +63,7 @@ class HINT(Neural):
         return model.build_network(shape)
 
 
-def hint(trial: Any) -> HINT:
+def hint(trial: BaseTrial) -> HINT:
     """Search context, width, dropout and learning rate for HINT.
 
     Parameters

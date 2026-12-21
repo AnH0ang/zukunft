@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
+from ..base.frames import Frame
 from ..panel import Panel
 from .charts import bars, chart, line
-from .data import plot_data, require
+from .data import PlotOptions, plot_data, require
+
+if TYPE_CHECKING:
+    from altair import Chart, TopLevelMixin
+
+    from ..outliers import Detector
 
 
-def demand_classes(data: Any, **options: Any) -> Any:
+def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart:
     """Classify demand by average interval and squared coefficient of variation.
 
     Parameters
@@ -61,7 +67,7 @@ def demand_classes(data: Any, **options: Any) -> Any:
     )
 
 
-def gaps(data: Any, **options: Any) -> Any:
+def gaps(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart:
     """Count missing grid positions for each series.
 
     Parameters
@@ -92,7 +98,9 @@ def gaps(data: Any, **options: Any) -> Any:
     return bars(df, "Missing time steps", "gaps")
 
 
-def outliers(data: Any, detector: Any = None, **options: Any) -> Any:
+def outliers(
+    data: Panel | Frame, detector: Detector | None = None, **options: Unpack[PlotOptions]
+) -> TopLevelMixin:
     """Mark observations flagged by a detector.
 
     Parameters

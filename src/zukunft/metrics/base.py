@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Any, Literal
+from typing import Literal
 
 import polars as pl
 from attrs import Attribute, evolve, field, fields, frozen
@@ -68,7 +68,7 @@ class Metric:
         """
         return "minimize" if self.lower_is_better else "maximize"
 
-    def replace(self, **changes: Any) -> Metric:
+    def replace(self, **changes: object) -> Metric:
         """Return a variant, using a custom metric when replacing the formula."""
         if "expr" in changes:
             values = unstructure(self, unstructure_as=Metric)

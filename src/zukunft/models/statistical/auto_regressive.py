@@ -2,12 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from attrs import Attribute, field, frozen
 
 from ...panel import steps
-from .base import BaseRegression, Lengths, normalize_lengths
+from .base import BaseRegression, Durations, Lengths, Settings, normalize_lengths
 
 
 @frozen
@@ -52,7 +50,7 @@ class AutoRegressive(BaseRegression):
         ):
             raise ValueError("lags requires distinct positive integers")
 
-    def durations(self, freq: str) -> dict[str, Any]:
+    def durations(self, freq: str) -> Durations:
         """Resolve target lag durations at the panel frequency."""
         changes = super().durations(freq)
         if isinstance(self.lags, (str, int)):
@@ -61,7 +59,7 @@ class AutoRegressive(BaseRegression):
             changes["lags"] = tuple(steps(k, freq) for k in self.lags)
         return changes
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """Encode the requested autoregressive lags for the kernel."""
         args = super().settings()
         if isinstance(self.lags, int):

@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -71,7 +73,7 @@ class DeepNPTS(Neural):
         return DeepNPTSNetwork(self)
 
 
-def deepnpts(trial: Any) -> DeepNPTS:
+def deepnpts(trial: BaseTrial) -> DeepNPTS:
     """Search context, width, dropout and learning rate for DeepNPTS.
 
     Parameters

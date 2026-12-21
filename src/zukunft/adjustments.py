@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Literal, Self
 
 import polars as pl
 from attrs import evolve, field, frozen
@@ -14,6 +14,8 @@ from .panel import Panel
 
 if TYPE_CHECKING:
     from .forecaster import Fitted, Forecaster
+    from .hierarchy import Hierarchy, Reconciliation, ReconciliationMethod, Shares
+    from .splits import Split
 
 __all__ = ["clip", "round", "multiplier", "reconcile"]
 
@@ -23,9 +25,9 @@ class Adjustment(ABC):
 
     kind: ClassVar[str]
     _constraint: ClassVar[bool] = True
-    reconciles: ClassVar[bool] = False
+    reconciles: ClassVar[Literal[False]] = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return an adjustment with the selected settings changed."""
         return evolve(self, **changes)
 
@@ -93,7 +95,7 @@ class Multiplier(Adjustment):
     kind = "multiplier"
     _constraint = False
     by: tuple[str, ...] = field(default=(), converter=name_tuple)
-    cv: Any = 3
+    cv: int | Split = 3
 
     def calibration(self, fc: Forecaster) -> Forecaster:
         from .uncertainty import point_only
@@ -175,7 +177,7 @@ def round(decimals: int = 0) -> Round:
     return Round(decimals)
 
 
-def multiplier(by: Names = None, cv: Any = 3) -> Multiplier:
+def multiplier(by: Names = None, cv: int | Split = 3) -> Multiplier:
     """Learn a group-wise ratio of observed to forecast totals.
 
     Parameters
@@ -199,13 +201,13 @@ def multiplier(by: Names = None, cv: Any = 3) -> Multiplier:
 
 
 def reconcile(
-    hier: Any,
-    method: str = "bottom_up",
+    hier: Hierarchy,
+    method: ReconciliationMethod = "bottom_up",
     *,
     nonnegative: bool = False,
-    shares: str = "historical",
+    shares: Shares = "historical",
     level: Names = None,
-) -> Any:
+) -> Reconciliation:
     """Make forecasts agree across a hierarchy.
 
     Parameters

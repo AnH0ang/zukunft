@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
+from ..base.frames import Frame
+from ..panel import Panel
 from .charts import chart, line
-from .data import plot_data
+from .data import ForecastData, PlotOptions, plot_data
+
+if TYPE_CHECKING:
+    from altair import Chart
+
+    from ..forecaster import Fitted
 
 
-def series(data: Any, **options: Any) -> Any:
+def series(data: Panel | ForecastData, **options: Unpack[PlotOptions]) -> Chart:
     """Plot raw observations in timestamp order.
 
     Parameters
@@ -37,7 +44,7 @@ def series(data: Any, **options: Any) -> Any:
     return line(frame, "Series", "actual" if "actual" in frame else "pred")
 
 
-def seasonal(data: Any, season: int, **options: Any) -> Any:
+def seasonal(data: Panel | ForecastData, season: int, **options: Unpack[PlotOptions]) -> Chart:
     """Overlay consecutive seasons starting at step one.
 
     Parameters
@@ -79,7 +86,9 @@ def seasonal(data: Any, season: int, **options: Any) -> Any:
     )
 
 
-def decomposition(data: Any, season: int | None = None, **options: Any) -> Any:
+def decomposition(
+    data: Panel | Frame | Fitted, season: int | None = None, **options: Unpack[PlotOptions]
+) -> Chart:
     """Compare fitted components or a centered moving average decomposition.
 
     Parameters
@@ -124,7 +133,7 @@ def decomposition(data: Any, season: int | None = None, **options: Any) -> Any:
     return line(df, "Decomposition", "value")
 
 
-def acf(data: Any, lags: int = 20, **options: Any) -> Any:
+def acf(data: Panel | Frame | Fitted, lags: int = 20, **options: Unpack[PlotOptions]) -> Chart:
     """Display within-series autocorrelation by lag.
 
     Parameters

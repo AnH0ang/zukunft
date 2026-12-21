@@ -158,6 +158,8 @@ def test_training_frame_and_ensemble_variants(p):
     median = zk.models.Ensemble("a", "b", "c", method="median")
     models.update(median=median, trimmed=median.replace(method="trimmed", trim=0.4))
     fc = zk.Forecaster(models)
+    with pytest.raises(ValueError, match="median.*no training frame"):
+        fc.training_frame(p, "median")
     assert fc.training_frame(p, "a").collect()["y"].mean() == pytest.approx(0, abs=1e-10)
     pred = fc.forecast(p, 2)
     for name in ("median", "trimmed"):
