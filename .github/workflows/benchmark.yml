@@ -1,48 +1,63 @@
 name: Benchmark
+
 on:
   push:
+    branches: [main]
+    paths: &benchmark-paths
+      - "benchmarks/**"
+      - "crates/**"
+      - "src/**"
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - pyproject.toml
+      - uv.lock
+      - .github/actions/setup/action.yml
+      - .github/workflows/benchmark.yml
   pull_request:
+    branches: [main]
+    paths: *benchmark-paths
   workflow_dispatch:
     inputs:
       suite:
         type: choice
         default: all
         options: [all, smoke, features, statistical, tabular, backtest, neural]
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   smoke:
     if: github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: candidate
-      - uses: astral-sh/setup-uv@v7
+          persist-credentials: false
+      - uses: ./candidate/.github/actions/setup
         with:
-          python-version: '3.13'
-      - uses: Swatinem/rust-cache@v2
+          workspace: candidate
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: env.BASE && env.BASE != '0000000000000000000000000000000000000000'
         with:
-          workspaces: candidate
-      - name: Identify the previous revision
-        id: previous
-        env:
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: |
-          if [[ -n "$BASE" && "$BASE" != 0000000000000000000000000000000000000000 ]]; then
-            echo "sha=$BASE" >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/checkout@v6
-        if: steps.previous.outputs.sha
-        with:
-          ref: ${{ steps.previous.outputs.sha }}
+          ref: ${{ env.BASE }}
           path: previous
+          persist-credentials: false
       - name: Store the previous revision's baseline on the same runner
-        if: steps.previous.outputs.sha && hashFiles('previous/benchmarks/__main__.py') != ''
+        if: hashFiles('previous/benchmarks/__main__.py') != ''
         working-directory: previous
         run: |
-          uv sync --locked --extra gbm --extra torch
+          uv sync --locked --no-install-project --extra gbm --extra torch
           uv run --no-sync maturin develop --release --locked
           uv run --no-sync python -m benchmarks smoke --output ../baseline.json
           # Keep the timing file and free the disposable baseline build.
@@ -50,14 +65,14 @@ jobs:
       - name: Compare smoke medians or bootstrap the first revision
         working-directory: candidate
         run: |
-          uv sync --locked --extra gbm --extra torch
+          uv sync --locked --no-install-project --extra gbm --extra torch
           uv run --no-sync maturin develop --release --locked
           flags=()
           if [[ -f ../baseline.json ]]; then
             flags+=(--baseline ../baseline.json)
           fi
           uv run --no-sync python -m benchmarks smoke --output ../candidate.json "${flags[@]}"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: smoke-timings
@@ -71,12 +86,11 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.13'
-      - uses: Swatinem/rust-cache@v2
-      - run: uv sync --locked --group reference --extra gbm --extra torch
+          persist-credentials: ${{ inputs.suite == 'all' }}
+      - uses: ./.github/actions/setup
+      - run: uv sync --locked --no-install-project --group reference --extra gbm --extra torch
       - run: uv run --no-sync maturin develop --release --locked
       - name: Collect and verify isolated medians
         id: collect
@@ -93,7 +107,7 @@ jobs:
             uv run --no-sync python -m benchmarks.verify "$output"
             basename "$output" > benchmarks/results/latest.txt
           fi
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: benchmarks

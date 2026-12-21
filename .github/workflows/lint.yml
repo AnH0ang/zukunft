@@ -1,20 +1,33 @@
 name: Lint
-on: [push, pull_request]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v6
-      - uses: astral-sh/setup-uv@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          python-version: '3.13'
-      - uses: Swatinem/rust-cache@v2
-      - uses: extractions/setup-just@v3
-      - run: uv sync --locked --extra gbm --extra torch --extra tune --extra plots --extra holidays
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+
+      - name: Install dependencies for type checking
+        run: uv sync --locked --no-install-project --extra gbm --extra torch --extra tune --extra plots --extra holidays
+
       - run: just lint
       - run: uv run --no-sync validate-pyproject pyproject.toml
       - run: uv run --no-sync ty check src
         continue-on-error: true
-      - uses: crate-ci/typos@v1
+      - uses: crate-ci/typos@530a344fe896d73d3051f14d9985d10463c95fba # v1.53.0
