@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
 
 import polars as pl
 
 from ..panel import Length, Panel, steps
-from ..preprocessing import preprocess
+from ..preprocessing import Stage, preprocess
 
 
 def horizon(h: Length, p: Panel) -> int:
@@ -19,7 +18,7 @@ def horizon(h: Length, p: Panel) -> int:
     return n
 
 
-def prepare(panel: Panel, stages: Sequence[Any]) -> tuple[Panel, pl.DataFrame]:
+def prepare(panel: Panel, stages: Sequence[Stage]) -> tuple[Panel, pl.DataFrame]:
     """Resolve the cutoff and return preprocessed history with its validation report."""
     cutoff = panel.cutoff
     if cutoff is None:
@@ -69,7 +68,7 @@ def missing(panel: Panel, h: int, grid: pl.DataFrame | None = None) -> pl.DataFr
                     & (pl.col("__step") <= panel.lead.get(c, h))
                     & (
                         (pl.col("level") == "/".join(panel._hierarchy.levels[-1]))
-                        if c in panel._omitted
+                        if c in panel._omitted and panel._hierarchy is not None
                         else pl.lit(True)
                     )
                 ).select(*idx, pl.lit(c).alias("column"))

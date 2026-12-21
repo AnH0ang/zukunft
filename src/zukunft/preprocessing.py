@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any, ClassVar, Self
+from datetime import date
+from typing import ClassVar, Self
 
 import polars as pl
 from attrs import evolve, field, frozen, validators
@@ -24,7 +25,7 @@ class Stage:
     kind: ClassVar[str]
     excludes_labels: ClassVar[bool] = False
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a preprocessing stage with the selected settings changed."""
         return evolve(self, **changes)
 
@@ -193,10 +194,10 @@ def censor(*, when: pl.Expr, name: str = "censor") -> Censor:
 
 
 @frozen
-class Mask(BaseExclusion):
+class Mask[T: (int, date, str)](BaseExclusion):
     kind = "mask"
-    start: Any
-    end: Any
+    start: T
+    end: T
 
     def __attrs_post_init__(self) -> None:
         if self.end < self.start:
@@ -210,7 +211,7 @@ class Mask(BaseExclusion):
         )
 
 
-def mask(start: Any, end: Any, *, name: str = "mask") -> Mask:
+def mask[T: (int, date, str)](start: T, end: T, *, name: str = "mask") -> Mask[T]:
     """Exclude an inclusive time span from training labels and scoring.
 
     Parameters

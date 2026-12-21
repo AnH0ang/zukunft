@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import polars as pl
 
 from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
-def agg_autocorrelation(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def agg_autocorrelation(
+    x: Column, param: Params[int | str] = None, **kwargs: int | str
+) -> pl.Expr | list[pl.Expr]:
     """Summarize autocorrelations across positive lags.
 
     Compute each covariance over the overlapping pairs and scale it by the full
@@ -45,7 +45,7 @@ def agg_autocorrelation(x: Column, param: Params = None, **kwargs: Any) -> pl.Ex
     return kernel_expr(x, "agg_autocorrelation", param, **kwargs)
 
 
-def ar_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def ar_coefficient(x: Column, param: Params[int] = None, **kwargs: int) -> pl.Expr | list[pl.Expr]:
     """Extract one coefficient from a least-squares autoregression.
 
     The design includes an intercept and all lags from one through the chosen order. A
@@ -79,7 +79,7 @@ def ar_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | 
 
 
 def augmented_dickey_fuller(
-    x: Column, param: Params = None, **kwargs: Any
+    x: Column, param: Params[str] = None, **kwargs: str
 ) -> pl.Expr | list[pl.Expr]:
     """Run an augmented Dickey–Fuller unit-root test with an intercept.
 
@@ -182,7 +182,7 @@ def c3(x: Column, lag: int) -> pl.Expr:
 
 
 def partial_autocorrelation(
-    x: Column, param: Params = None, **kwargs: Any
+    x: Column, param: Params[int] = None, **kwargs: int
 ) -> pl.Expr | list[pl.Expr]:
     """Estimate the correlation at a lag after accounting for shorter lags.
 

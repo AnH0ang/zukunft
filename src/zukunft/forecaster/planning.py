@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, ClassVar, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, ClassVar, Protocol, runtime_checkable
 
 import polars as pl
 
@@ -11,7 +11,7 @@ from ..splits import Split
 from .origin import horizon
 
 if TYPE_CHECKING:
-    from ..tuning import Routed, Tuned
+    from ..tuning import Procedure
     from .procedure import Forecaster
 
 
@@ -19,8 +19,12 @@ if TYPE_CHECKING:
 class Calibrated(Protocol):
     """A stage that learns from an inner backtest on the training panel."""
 
-    cv: Any
     kind: ClassVar[str]
+
+    @property
+    def cv(self) -> int | Split:
+        """Return the calibration schedule or number of expanding folds."""
+        ...
 
     def calibration(self, fc: Forecaster) -> Forecaster:
         """Build the forecaster used to generate calibration predictions."""
@@ -47,7 +51,7 @@ def inner_fits(child: Forecaster, panel: Panel, schedule: Split, source: str) ->
 
 
 def explain(
-    fc: Forecaster | Tuned | Routed, panel: Panel, h: Length | None = None, cv: Split | None = None
+    fc: Procedure, panel: Panel, h: Length | None = None, cv: Split | None = None
 ) -> pl.DataFrame:
     """Validate schema bindings and list model fits without training.
 

@@ -2,20 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import polars as pl
 from polars.testing import assert_frame_equal
 
 from .features import iter_features
 from .forecaster import Forecaster
-from .panel import Panel
+from .panel import Cutoff, Panel
 from .transforms import check_transform
+
+if TYPE_CHECKING:
+    from .forecaster.engine import Trainable
 
 __all__ = ["check_transform", "check_model", "check_leakage"]
 
 
-def check_model(model: Any, panel: Panel | None = None, h: int = 2) -> None:
+def check_model(model: Trainable, panel: Panel | None = None, h: int = 2) -> None:
     """Train a model on a small panel and check its prediction contract.
 
     Parameters
@@ -59,7 +62,7 @@ def check_model(model: Any, panel: Panel | None = None, h: int = 2) -> None:
     assert_frame_equal(result, fitted.predict())
 
 
-def check_leakage(fc: Forecaster, panel: Panel, cutoff: Any = None, h: int = 1) -> None:
+def check_leakage(fc: Forecaster, panel: Panel, cutoff: Cutoff = None, h: int = 1) -> None:
     """Detect features that change when unreadable future observations are masked.
 
     Parameters

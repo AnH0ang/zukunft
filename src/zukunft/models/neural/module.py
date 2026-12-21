@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, Self
+from typing import TYPE_CHECKING, Self
 
 import lightning.pytorch as L
 import torch
@@ -14,6 +14,9 @@ from . import distributions
 from .base import _DIST, _DISTRIBUTION_WIDTHS, _QUANTILE, NetworkShape, Neural
 from .losses import location_scale, normalize, training_loss
 from .windows import draw_windows
+
+if TYPE_CHECKING:
+    from lightning.pytorch.utilities.types import OptimizerLRSchedulerConfig
 
 
 class ForecastModule(L.LightningModule):
@@ -86,7 +89,7 @@ class ForecastModule(L.LightningModule):
         module.load_state_dict(weights)
         return module.train(training)
 
-    def configure_optimizers(self) -> Any:
+    def configure_optimizers(self) -> torch.optim.Adam | OptimizerLRSchedulerConfig:
         """Configure Adam and the optional learning rate halvings."""
         optimizer = torch.optim.Adam(self.parameters(), lr=self.spec.learning_rate, fused=True)
         if not self.spec.num_lr_decays:

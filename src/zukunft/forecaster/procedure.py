@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Self, overload
+from typing import TYPE_CHECKING, Self, TypedDict, Unpack, overload
 
 import polars as pl
 from attrs import evolve, field, frozen
@@ -19,7 +19,7 @@ from ..features import has_across
 from ..models.combined import BaseNamedModel
 from ..models.tabular import Tabular
 from ..panel import Length, Panel, steps
-from ..preprocessing import preprocess
+from ..preprocessing import Stage, preprocess
 from ..splits import Split, cv_split
 from ..transforms import plan_transforms
 from .engine import FittedModel, transforms
@@ -29,8 +29,24 @@ from .origin import horizon, prepare
 from .planning import Calibrated, FitPlan, inner_fits
 from .reports import fit_report
 
+if TYPE_CHECKING:
+    from ..adjustments import Adjustment
+    from ..hierarchy import Reconciliation
+    from .engine import Model, Trainable
 
-def order_models(models: Mapping[str, Any]) -> Mapping[str, Any]:
+
+class Settings(TypedDict, total=False):
+    """Forecaster settings that can be changed together with replace()."""
+
+    models: Mapping[str, Model]
+    preprocessing: Iterable[Stage]
+    uncertainty: unc.Uncertainty
+    adjustments: Iterable[Adjustment | Reconciliation]
+    fallback: Trainable | None
+    min_history: Length | None
+
+
+def order_models(models: Mapping[str, Model]) -> Mapping[str, Model]:
     """Keep declaration order except where a member must precede its ensemble."""
     if not models or not all(isinstance(n, str) and n for n in models):
         raise ValueError("Forecaster needs at least one named model")
@@ -87,14 +103,14 @@ class Forecaster:
     ['last']
     """
 
-    models: Mapping[str, Any] = field(converter=order_models, kw_only=False)
-    preprocessing: tuple[Any, ...] = field(default=(), converter=tuple)
+    models: Mapping[str, Model] = field(converter=order_models, kw_only=False)
+    preprocessing: tuple[Stage, ...] = field(default=(), converter=tuple)
     uncertainty: unc.Uncertainty = field(factory=unc.native)
-    adjustments: tuple[Any, ...] = field(default=(), converter=tuple)
-    fallback: Any = None
+    adjustments: tuple[Adjustment | Reconciliation, ...] = field(default=(), converter=tuple)
+    fallback: Trainable | None = None
     min_history: Length | None = None
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: Unpack[Settings]) -> Self:
         """Return a copy with the named settings changed."""
         return evolve(self, **changes)
 
@@ -116,11 +132,11 @@ class Forecaster:
         if any(s.reconciles for s in self.adjustments[:-1]):
             raise ValueError("reconcile must be the last adjustment")
 
-    def __getstate__(self) -> dict:
+    def __getstate__(self) -> dict[str, object]:
         """Serialize the model mapping as an ordinary dictionary."""
         return {**vars(self), "models": dict(self.models)}
 
-    def __setstate__(self, state: dict) -> None:
+    def __setstate__(self, state: Settings) -> None:
         """Restore immutable model bindings and validate dependencies."""
         self.__init__(**state)
 
@@ -163,6 +179,8 @@ class Forecaster:
     def training_frame(self, panel: Panel, model: str, step: Length = 1) -> pl.LazyFrame:
         """Inspect the transformed history for one model and step."""
         m = self.models[model]
+        if isinstance(m, BaseNamedModel):
+            raise ValueError(f"{model} combines member forecasts and has no training frame")
         p = preprocess(self.preprocessing, panel.as_of(None))
         p = plan_transforms(transforms(m), p)
         if hasattr(m, "training_frame"):
@@ -173,7 +191,7 @@ class Forecaster:
             .select(*p.keys, p.time, *model_inputs(m, p))
         )
 
-    def dependencies(self, names: Sequence[str]) -> dict[str, Any]:
+    def dependencies(self, names: Sequence[str]) -> dict[str, Model]:
         """Select outputs and their transitive members in training order."""
         keep = set(names)
         for name, model in reversed(tuple(self.models.items())):
@@ -206,7 +224,7 @@ class Forecaster:
             if isinstance(stage, Calibrated):
                 yield stage, stage.calibration(self), cv_split(stage.cv, horizon)
 
-    def _bind(self, panel: Panel, q: tuple) -> None:
+    def _bind(self, panel: Panel, q: tuple[float, ...]) -> None:
         self.inputs(panel)
         allowed = {*panel.keys, *panel.static, "step"}
         for stage in (self.uncertainty, *self.adjustments):
@@ -221,7 +239,7 @@ class Forecaster:
                     f"{name} cannot provide native quantiles. Use conformal or quantile_regression"
                 )
         for stage in self.adjustments:
-            if stage.reconciles and panel._hierarchy != stage.hier:
+            if stage.reconciles is True and panel._hierarchy != stage.hier:
                 raise ValueError("reconcile requires panel.aggregate with the same hierarchy")
 
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Fitted:

@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from typing import TYPE_CHECKING, Any, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 import numpy as np
 import polars as pl
@@ -15,16 +15,24 @@ from ...base import Capabilities
 from ...base.frames import expr_eq, name_tuple
 from ...features import feature_names, featurize, rebase, select_relevant
 from ...panel import Panel, steps
+from .adapter import Configurable
 from .estimators import Encoder, adapter, fit_estimator
 from .fitted import EstimatorSet, FittedTabular
-from .frames import partition_groups, positive_steps, validate_finite
+from .frames import GroupKey, partition_groups, positive_steps, validate_finite
 
 if TYPE_CHECKING:
+    from numpy.typing import DTypeLike
+
+    from ...features import Feature
     from ...forecaster.engine import FittedModel
     from ...forecaster.paths import PathSampler
+    from ...panel import Roles
+    from ...splits import Split
+    from ...transforms import TransformStage
+    from .adapter import Estimator
 
 
-def _features(features: Sequence[Any]) -> tuple[Any, ...]:
+def _features(features: Sequence[Feature]) -> tuple[Feature, ...]:
     return tuple(tuple(f) if isinstance(f, list) else f for f in features)
 
 
@@ -34,28 +42,30 @@ def _features(features: Sequence[Any]) -> tuple[Any, ...]:
 class Tabular:
     """Common options for a global regressor."""
 
-    estimator: Any = field(kw_only=False)
-    features: tuple[Any, ...] = field(default=(), converter=_features)
-    transforms: tuple[Any, ...] = field(default=(), converter=tuple)
+    estimator: Estimator = field(kw_only=False)
+    features: tuple[Feature, ...] = field(default=(), converter=_features)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
     by: tuple[str, ...] = field(default=None, converter=name_tuple)
     min_series: int = field(default=1, validator=validators.ge(1))
     history: int | str | None = None
     exclude: tuple[str, ...] = field(default=(), converter=name_tuple)
     dropna: bool = True
     weight: pl.Expr | None = field(default=None, eq=expr_eq, hash=False)
-    early_stopping: Any = None
+    early_stopping: Split | None = None
     refit_full: bool = True
     monotone: Mapping[str, int] | None = None
-    fit_kwargs: Mapping[str, Any] | None = None
-    dtype: Any = np.float32
-    _input_schema: tuple[Any, ...] | None = field(default=None, init=False, repr=False, eq=False)
+    fit_kwargs: Mapping[str, object] | None = None
+    dtype: DTypeLike | type[pl.Float32 | pl.Float64] | pl.Float32 | pl.Float64 = np.float32
+    _input_schema: tuple[Roles, str, Mapping[str, int], Mapping[str, int], pl.Schema] | None = (
+        field(default=None, init=False, repr=False, eq=False)
+    )
 
     _capabilities: ClassVar[Capabilities] = Capabilities()
     _column_major: ClassVar[bool] = False
     _history_only: ClassVar[bool] = False
     _split_paths: ClassVar[bool] = True
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a model with updated settings and a fresh input schema check."""
         return evolve(self, **changes)
 
@@ -75,7 +85,7 @@ class Tabular:
     def with_seed(self, seed: int) -> Self:
         """Return a copy with the estimator's random state set to the given seed."""
         estimator = copy.deepcopy(self.estimator)
-        if not hasattr(estimator, "set_params") or "random_state" not in estimator.get_params():
+        if not isinstance(estimator, Configurable) or "random_state" not in estimator.get_params():
             raise ValueError("Bag needs an estimator with random_state")
         estimator.set_params(random_state=seed)
         return self.replace(estimator=estimator)
@@ -206,7 +216,7 @@ class Tabular:
         if quantiles:
             self.check_quantile(quantiles[0])
         plan = self.plan(panel, h)
-        merged: set[tuple[Any, ...]] = set()
+        merged: set[GroupKey] = set()
         by = self.by
         if self.min_series > 1 and by:
             counts = panel.frame.group_by(by).agg(pl.struct(panel.keys).n_unique().alias("_n"))

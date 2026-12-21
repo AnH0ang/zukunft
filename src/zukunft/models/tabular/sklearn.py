@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .adapter import HoldoutAdapter, Params
 
 if TYPE_CHECKING:
+    from sklearn.ensemble import HistGradientBoostingRegressor
+
     from .base import Tabular
     from .estimators import Encoder
 
 
-class Sklearn(HoldoutAdapter):
+class Sklearn(HoldoutAdapter["HistGradientBoostingRegressor"]):
     """Adapt scikit-learn regressors according to their supported parameters."""
 
     native_categories = False
@@ -50,6 +52,6 @@ class Sklearn(HoldoutAdapter):
         """Supply validation arrays and enable early stopping."""
         return {"early_stopping": True}, {"X_val": X, "y_val": y}
 
-    def refit_params(self, fitted: Any) -> Params:
+    def refit_params(self, fitted: HistGradientBoostingRegressor) -> Params:
         """Refit for the selected iteration count with early stopping disabled."""
         return {"max_iter": fitted.n_iter_, "early_stopping": False}

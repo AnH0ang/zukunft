@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -86,7 +88,7 @@ class BiTCN(Neural):
         return BiTCNNetwork(self)
 
 
-def bitcn(trial: Any) -> BiTCN:
+def bitcn(trial: BaseTrial) -> BiTCN:
     """Search context, width, dropout and learning rate for BiTCN.
 
     Parameters

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import polars as pl
@@ -11,9 +11,10 @@ from attrs import define, field
 
 from ...panel import Panel
 from .estimators import Encoder, adapter
-from .frames import partition_groups, validate_finite
+from .frames import GroupKey, partition_groups, validate_finite
 
 if TYPE_CHECKING:
+    from .adapter import Predictor
     from .base import Tabular
 
 
@@ -22,14 +23,14 @@ class EstimatorSet:
     """Store the encoder and estimators trained on one group's features."""
 
     encoder: Encoder
-    point: Any
-    quantiles: dict[float, Any]
+    point: Predictor
+    quantiles: dict[float, Predictor]
 
     def predict(self, frame: pl.DataFrame, qs: Sequence[float], index: int = 0) -> pl.DataFrame:
         """Encode a frame once for the point forecast and requested quantiles."""
         X, unseen = self.encoder.encode(frame)
 
-        def values(model: Any) -> np.ndarray:
+        def values(model: Predictor) -> np.ndarray:
             result = adapter(model).predict(X)
             return result if result.ndim == 1 else result[:, index]
 
@@ -49,9 +50,9 @@ class FittedTabular:
     h: int
     names: tuple[str, ...]
     plan: dict[int, list[int]]
-    merged: set[tuple[Any, ...]]
+    merged: set[GroupKey]
     training: Panel = field(repr=False)
-    models: dict[tuple[int, tuple[Any, ...]], EstimatorSet] = field(factory=dict)
+    models: dict[tuple[int, GroupKey], EstimatorSet] = field(factory=dict)
     history: pl.DataFrame | None = field(default=None, repr=False)
     tail: pl.DataFrame | None = field(default=None, repr=False)
     future_rows: dict[int, pl.DataFrame] = field(factory=dict, repr=False)

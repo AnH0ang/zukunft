@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Protocol
 
 import numpy as np
 import polars as pl
@@ -11,6 +11,26 @@ from attrs import define, field, frozen
 from ...panel import Panel
 from ..tabular import Direct
 from .base import BaseNestedModel
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+
+    from ...features import Feature
+    from ...forecaster import Fitted
+    from ...transforms import TransformStage
+    from ..tabular.adapter import Estimator
+
+
+class Classifier(Protocol):
+    """Binary classifier used to estimate nonzero demand."""
+
+    def fit(self, X: np.ndarray, y: np.ndarray, /) -> object:
+        """Fit binary labels from the feature matrix."""
+        ...
+
+    def predict_proba(self, X: np.ndarray, /) -> np.ndarray:
+        """Return probabilities of zero and positive demand for each row."""
+        ...
 
 
 @frozen
@@ -41,16 +61,16 @@ class Hurdle(BaseNestedModel):
     >>> m = zk.models.Hurdle(LogisticRegression(), Ridge(), features=[zk.lag('y', 1)])
     """
 
-    classifier: Any
-    regressor: Any
-    features: tuple = field(default=(), converter=tuple)
-    transforms: tuple = field(default=(), converter=tuple)
+    classifier: Classifier
+    regressor: Estimator
+    features: tuple[Feature, ...] = field(default=(), converter=tuple)
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the shared inputs of the probability and size models."""
         return Direct(self.regressor, features=self.features).inputs(panel)
 
-    def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:
+    def fit_members(self, panel: Panel, h: int, q: tuple[float, ...]) -> tuple[Fitted, ...]:
         """Train separate estimators for occurrence and positive magnitude."""
         from ...forecaster import Forecaster
 
@@ -71,19 +91,19 @@ class Hurdle(BaseNestedModel):
 class PositiveRegressor:
     """Estimate the target conditional on a positive observation."""
 
-    estimator: Any
+    estimator: Estimator | None
 
-    def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: Any) -> None:
+    def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: np.ndarray) -> None:
         """Fit the regressor on positive observations and their weights."""
         mask = y > 0
         if "sample_weight" in kwargs:
             kwargs["sample_weight"] = kwargs["sample_weight"][mask]
-        if mask.any():
+        if mask.any() and self.estimator is not None:
             self.estimator.fit(X[mask], y[mask], **kwargs)
         else:
             self.estimator = None
 
-    def predict(self, X: np.ndarray) -> np.ndarray:
+    def predict(self, X: np.ndarray) -> ArrayLike:
         """Predict conditional magnitudes, returning zeros without positive history."""
         return np.zeros(len(X)) if self.estimator is None else self.estimator.predict(X)
 
@@ -92,10 +112,10 @@ class PositiveRegressor:
 class ProbabilityRegressor:
     """Estimate the probability of observing a positive target."""
 
-    estimator: Any
+    estimator: Classifier
     constant: float | None = None
 
-    def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: Any) -> None:
+    def fit(self, X: np.ndarray, y: np.ndarray, **kwargs: np.ndarray) -> None:
         """Train a classifier or record the sole observed class."""
         labels = y > 0
         if labels.all() or not labels.any():

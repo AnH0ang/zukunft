@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -108,7 +110,7 @@ class DeepAR(Neural):
         return Autoregression(self)
 
 
-def deepar(trial: Any) -> DeepAR:
+def deepar(trial: BaseTrial) -> DeepAR:
     """Search context, width, dropout and learning rate for DeepAR.
 
     Parameters

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Self, TypedDict, Unpack
 
 import polars as pl
 from attrs import evolve, frozen
@@ -12,6 +12,14 @@ if TYPE_CHECKING:
 
 __all__ = ["Split", "expanding", "sliding", "holdout"]
 Length = int | str
+
+
+class SplitOptions(TypedDict, total=False):
+    h: Length
+    folds: int
+    stride: Length | None
+    gap: Length
+    history: Length | None
 
 
 @frozen
@@ -48,7 +56,7 @@ class Split:
     gap: Length = 0
     history: Length | None = None
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: Unpack[SplitOptions]) -> Self:
         """Return a copy with the named settings changed."""
         return evolve(self, **changes)
 

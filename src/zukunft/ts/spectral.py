@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from collections.abc import Sequence
 
 import polars as pl
 
@@ -11,7 +11,9 @@ from ..base.expressions import numerical
 from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
 
 
-def cwt_coefficients(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def cwt_coefficients(
+    x: Column, param: Params[int | Sequence[int]] = None, **kwargs: int | Sequence[int]
+) -> pl.Expr | list[pl.Expr]:
     """Extract a Mexican-hat wavelet coefficient at a given scale and position.
 
     The transform uses an integrated wavelet and a finite-difference convolution. A
@@ -46,7 +48,7 @@ def cwt_coefficients(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
     return kernel_expr(x, "cwt_coefficients", param, **kwargs)
 
 
-def fft_aggregated(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def fft_aggregated(x: Column, param: Params[str] = None, **kwargs: str) -> pl.Expr | list[pl.Expr]:
     """Summarize the frequency indices weighted by Fourier magnitude.
 
     Include the zero-frequency bin of the one-sided spectrum. Spectral kurtosis
@@ -80,7 +82,9 @@ def fft_aggregated(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | 
     return kernel_expr(x, "fft_aggregated", param, **kwargs)
 
 
-def fft_coefficient(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def fft_coefficient(
+    x: Column, param: Params[int | str] = None, **kwargs: int | str
+) -> pl.Expr | list[pl.Expr]:
     """Extract a component of one discrete Fourier coefficient.
 
     The transform uses the one-sided spectrum without amplitude normalization. Bin zero
@@ -149,7 +153,9 @@ def fourier_entropy(x: Column, bins: int) -> pl.Expr:
     ).alias(feature_alias(x, "fourier_entropy", bins=bins))
 
 
-def spkt_welch_density(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def spkt_welch_density(
+    x: Column, param: Params[int] = None, **kwargs: int
+) -> pl.Expr | list[pl.Expr]:
     """Extract one frequency bin from the one-sided Welch power spectral density.
 
     Subtract segment means and apply a Hann window to segments of up to 256 values with

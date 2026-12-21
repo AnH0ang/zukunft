@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
-from typing import Any
 
 import polars as pl
 
@@ -13,7 +12,7 @@ from .expressions import Column, Params, feature_alias, input_expr
 
 
 def energy_ratio_by_chunks(
-    x: Column, param: Params = None, **kwargs: Any
+    x: Column, param: Params[int] = None, **kwargs: int
 ) -> pl.Expr | list[pl.Expr]:
     """Measure the fraction of total squared energy in one consecutive segment.
 
@@ -48,7 +47,7 @@ def energy_ratio_by_chunks(
     """
     y = input_expr(x)
 
-    def one(opts: Mapping[str, Any]) -> pl.Expr:
+    def one(opts: Mapping[str, int]) -> pl.Expr:
         args = {**kwargs, **opts}
         k = args["num_segments"]
         i = args["segment_focus"]
@@ -122,7 +121,9 @@ def first_location_of_minimum(x: Column) -> pl.Expr:
     return (y.arg_min() / y.len()).alias(feature_alias(x, "first_location_of_minimum"))
 
 
-def index_mass_quantile(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
+def index_mass_quantile(
+    x: Column, param: Params[float] = None, **kwargs: float
+) -> pl.Expr | list[pl.Expr]:
     """Find the relative position where cumulative absolute mass reaches a given fraction.
 
     Divide the first qualifying one-based position by the series length. The result is
@@ -154,7 +155,7 @@ def index_mass_quantile(x: Column, param: Params = None, **kwargs: Any) -> pl.Ex
     """
     y = input_expr(x)
 
-    def one(opts: Mapping[str, Any]) -> pl.Expr:
+    def one(opts: Mapping[str, float]) -> pl.Expr:
         args = {**kwargs, **opts}
         mass = y.abs()
         expr = pl.when(mass.sum() > 0).then(

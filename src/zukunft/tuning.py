@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Sequence
-from typing import Any, Literal, Self
+from collections.abc import Callable, Iterable, Sequence
+from pathlib import Path
+from typing import TYPE_CHECKING, Literal, Self, TypedDict, Unpack, overload
 
 import numpy as np
 import polars as pl
@@ -17,16 +18,48 @@ from .forecaster import Fitted, Forecaster
 from .forecaster.planning import FitPlan, inner_fits
 from .metrics import Metric
 from .panel import Length, Panel, steps
-from .splits import cv_split
+from .splits import Split, cv_split
+
+if TYPE_CHECKING:
+    from optuna import Study
+    from optuna.pruners import BasePruner
+    from optuna.samplers import BaseSampler
+    from optuna.storages import BaseStorage
+    from optuna.trial import BaseTrial, FrozenTrial
+
+    from .forecaster.paths import Dependence, ErrorDistribution
 
 __all__ = ["objective", "tune", "Tuned", "Routed", "Result"]
 
 
+type Builder = Callable[[BaseTrial], Forecaster]
+type Callback = Callable[[Study, FrozenTrial], None]
+type Procedure = Forecaster | Tuned | Routed
+type Rule = tuple[pl.Expr, Procedure]
+
+
+class OptimizeOptions(TypedDict, total=False):
+    timeout: float | None
+    n_jobs: int
+    catch: Iterable[type[Exception]] | type[Exception]
+    callbacks: Iterable[Callback] | None
+    gc_after_trial: bool
+    show_progress_bar: bool
+
+
+class StudyOptions(OptimizeOptions, total=False):
+    storage: str | BaseStorage | None
+    sampler: BaseSampler | None
+    pruner: BasePruner | None
+    study_name: str | None
+    load_if_exists: bool
+
+
 @frozen
 class Objective:
-    build: Callable
+    build: Builder
     panel: Panel
-    cv: Any
+    cv: Split
     metrics: tuple[Metric, ...]
     quantiles: Sequence[float] | None
 
@@ -40,7 +73,7 @@ class Objective:
         """Optimization directions in metric order."""
         return [m.direction for m in self.metrics]
 
-    def __call__(self, trial: Any) -> float | tuple[float, ...]:
+    def __call__(self, trial: BaseTrial) -> float | tuple[float, ...]:
         import optuna
 
         fc = self.build(trial)
@@ -58,9 +91,9 @@ class Objective:
 
 
 def objective(
-    build: Callable,
+    build: Builder,
     panel: Panel,
-    cv: Any,
+    cv: Split,
     metric: Metric | Sequence[Metric],
     *,
     quantiles: Sequence[float] | None = None,
@@ -104,8 +137,8 @@ def objective(
 class Result:
     """An Optuna study and reproducible model-building function."""
 
-    study: Any
-    build: Callable
+    study: Study
+    build: Builder
 
     @property
     def trials(self) -> pl.DataFrame:
@@ -142,17 +175,17 @@ class Result:
 
 
 def tune(
-    build: Callable,
+    build: Builder,
     panel: Panel,
-    cv: Any,
+    cv: Split,
     metric: Metric | Sequence[Metric],
     n_trials: int = 30,
     *,
-    study: Any = None,
-    log: Callable | None = None,
+    study: Study | None = None,
+    log: Callback | None = None,
     quantiles: Sequence[float] | None = None,
     seed: int = 0,
-    **options: Any,
+    **options: Unpack[StudyOptions],
 ) -> Result:
     """Optimize model specifications and return a study with a Polars view.
 
@@ -198,27 +231,68 @@ def tune(
 
     obj = objective(build, panel, cv, metric, quantiles=quantiles)
     if study is None:
-        creation = {
-            k: options.pop(k)
-            for k in ("storage", "sampler", "pruner", "study_name", "load_if_exists")
-            if k in options
-        }
-        creation.setdefault("sampler", optuna.samplers.TPESampler(seed=seed))
-        study = optuna.create_study(directions=obj.directions, **creation)
+        study = optuna.create_study(
+            directions=obj.directions,
+            sampler=options.pop("sampler", optuna.samplers.TPESampler(seed=seed)),
+            storage=options.pop("storage", None),
+            pruner=options.pop("pruner", None),
+            study_name=options.pop("study_name", None),
+            load_if_exists=options.pop("load_if_exists", False),
+        )
     if log is not None:
         options["callbacks"] = [*(options.get("callbacks") or ()), log]
-    study.optimize(obj, n_trials=n_trials, **options)
+    optimize: OptimizeOptions = options
+    study.optimize(obj, n_trials=n_trials, **optimize)
     return Result(study, build)
 
 
 class BaseProcedure(ABC):
     @abstractmethod
-    def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Any: ...
+    def fit(
+        self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None
+    ) -> Fitted | Routes: ...
+    @overload
     def forecast(
-        self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None, **kwargs: Any
+        self,
+        panel: Panel,
+        h: Length,
+        quantiles: Sequence[float] | None = None,
+        *,
+        data: Panel | None = None,
+        where: pl.Expr | None = None,
+        sink: None = None,
+    ) -> pl.DataFrame: ...
+    @overload
+    def forecast(
+        self,
+        panel: Panel,
+        h: Length,
+        quantiles: Sequence[float] | None = None,
+        *,
+        data: Panel | None = None,
+        where: pl.Expr | None = None,
+        sink: str | Path | None = None,
+    ) -> Frame: ...
+    def forecast(
+        self,
+        panel: Panel,
+        h: Length,
+        quantiles: Sequence[float] | None = None,
+        *,
+        data: Panel | None = None,
+        where: pl.Expr | None = None,
+        sink: str | Path | None = None,
     ) -> Frame:
         """Fit and predict at the requested horizon."""
-        return self.fit(panel, h, quantiles).predict(**kwargs)
+        return self.fit(panel, h, quantiles).predict(data=data, where=where, sink=sink)
+
+
+class TuningChanges(TypedDict, total=False):
+    build: Builder
+    cv: int | Split
+    metric: Metric
+    n_trials: int
+    seed: int
 
 
 @frozen
@@ -252,13 +326,13 @@ class Tuned(BaseProcedure):
     30
     """
 
-    build: Callable
-    cv: Any
+    build: Builder
+    cv: int | Split
     metric: Metric
     n_trials: int = 30
     seed: int = 0
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: Unpack[TuningChanges]) -> Self:
         """Return a copy with the named settings changed."""
         return evolve(self, **changes)
 
@@ -283,6 +357,11 @@ class Tuned(BaseProcedure):
             quantiles=quantiles,
         )
         return result.best.fit(panel, h, quantiles)
+
+
+class RouteChanges(TypedDict, total=False):
+    rules: Sequence[Rule]
+    default: Procedure
 
 
 @frozen(init=False)
@@ -311,13 +390,13 @@ class Routed(BaseProcedure):
     2
     """
 
-    rules: tuple[tuple[pl.Expr, Any], ...]
-    default: Any
+    rules: tuple[Rule, ...]
+    default: Procedure
 
-    def __init__(self, *rules: tuple[pl.Expr, Any], default: Any):
+    def __init__(self, *rules: Rule, default: Procedure) -> None:
         self.__attrs_init__(rules, default)
 
-    def replace(self, **changes: Any) -> Routed:
+    def replace(self, **changes: Unpack[RouteChanges]) -> Routed:
         """Return a variant of the routing rules."""
         return Routed(
             *changes.get("rules", self.rules), default=changes.get("default", self.default)
@@ -333,7 +412,7 @@ class Routed(BaseProcedure):
     def fit(self, panel: Panel, h: Length, quantiles: Sequence[float] | None = None) -> Routes:
         """Fit each procedure using only its assigned keys."""
         profile = panel.as_of(None).profile()
-        routes = []
+        routes: list[tuple[pl.DataFrame, Fitted | Routes]] = []
         for condition, fc in (*self.rules, (pl.lit(True), self.default)):
             selected = profile.filter(condition).select(panel.keys)
             if selected.height:
@@ -342,29 +421,81 @@ class Routed(BaseProcedure):
         return Routes(panel, routes)
 
 
+class ForecastOptions(TypedDict, total=False):
+    h: Length | None
+    data: Panel | None
+    where: pl.Expr | None
+
+
+class PredictionOptions(ForecastOptions, total=False):
+    quantiles: Sequence[float] | None
+
+
+class SampleOptions(ForecastOptions, total=False):
+    seed: int | None
+    dependence: Dependence
+    errors: ErrorDistribution
+
+
+class DispatchOptions(PredictionOptions, SampleOptions, total=False):
+    n: int
+
+
+type Method = Literal["predict", "sample", "insample", "report"]
+
+
 @define
 class Routes:
     panel: Panel
-    routes: list
+    routes: list[tuple[pl.DataFrame, Fitted | Routes]]
 
-    def dispatch(self, method: str, **kwargs: Any) -> Frame:
-        frames = []
+    @overload
+    def dispatch(
+        self, method: Method, *, sink: None = None, **kwargs: Unpack[DispatchOptions]
+    ) -> pl.DataFrame: ...
+    @overload
+    def dispatch(
+        self, method: Method, *, sink: str | Path | None = None, **kwargs: Unpack[DispatchOptions]
+    ) -> Frame: ...
+    def dispatch(
+        self, method: Method, *, sink: str | Path | None = None, **kwargs: Unpack[DispatchOptions]
+    ) -> Frame:
+        frames: list[pl.DataFrame] = []
         data = kwargs.pop("data", None)
-        sink = kwargs.pop("sink", None)
         for keys, fitted in self.routes:
             if data is not None:
                 kwargs["data"] = restrict(data, keys)
             frames.append(getattr(fitted, method)(**kwargs))
         return finish(pl.concat(frames, how="diagonal_relaxed"), self.panel, sink)
 
-    def predict(self, **kwargs: Any) -> Frame:
-        return self.dispatch("predict", **kwargs)
+    @overload
+    def predict(
+        self, *, sink: None = None, **kwargs: Unpack[PredictionOptions]
+    ) -> pl.DataFrame: ...
+    @overload
+    def predict(
+        self, *, sink: str | Path | None = None, **kwargs: Unpack[PredictionOptions]
+    ) -> Frame: ...
+    def predict(
+        self, *, sink: str | Path | None = None, **kwargs: Unpack[PredictionOptions]
+    ) -> Frame:
+        return self.dispatch("predict", sink=sink, **kwargs)
 
-    def sample(self, n: int, **kwargs: Any) -> Frame:
-        return self.dispatch("sample", n=n, **kwargs)
+    @overload
+    def sample(
+        self, n: int, *, sink: None = None, **kwargs: Unpack[SampleOptions]
+    ) -> pl.DataFrame: ...
+    @overload
+    def sample(
+        self, n: int, *, sink: str | Path | None = None, **kwargs: Unpack[SampleOptions]
+    ) -> Frame: ...
+    def sample(
+        self, n: int, *, sink: str | Path | None = None, **kwargs: Unpack[SampleOptions]
+    ) -> Frame:
+        return self.dispatch("sample", n=n, sink=sink, **kwargs)
 
-    def report(self) -> Frame:
+    def report(self) -> pl.DataFrame:
         return self.dispatch("report")
 
-    def insample(self) -> Frame:
+    def insample(self) -> pl.DataFrame:
         return self.dispatch("insample")

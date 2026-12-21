@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 import polars as pl
 
 from ...base.frames import qname
 
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
+    from torch import Tensor
 
-def as_array(x: Any) -> np.ndarray:
+type ForecastArray = ArrayLike | Tensor | list[Tensor]
+
+
+def as_array(x: ForecastArray) -> np.ndarray:
     """Move prediction tensors to the CPU and convert them to NumPy arrays."""
     if isinstance(x, list):
         return np.stack([as_array(i) for i in x])
@@ -21,7 +27,10 @@ def as_array(x: Any) -> np.ndarray:
 
 
 def prediction_frame(
-    point: Any, predictions: Any, levels: Sequence[float], requested: Sequence[float]
+    point: ForecastArray,
+    predictions: ForecastArray,
+    levels: Sequence[float],
+    requested: Sequence[float],
 ) -> pl.DataFrame:
     """Combine point forecasts and interpolated quantiles in a Polars frame."""
     mean = as_array(point).reshape(-1)

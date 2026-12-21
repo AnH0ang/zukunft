@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import polars as pl
+
+if TYPE_CHECKING:
+    from .engine import Model
 
 
 def fit_report(
     keys: pl.DataFrame,
     name: str,
-    model: Any,
+    model: Model,
     status: str = "fitted",
     reason: str | None = None,
     *,

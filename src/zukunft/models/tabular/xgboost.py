@@ -2,18 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .adapter import HoldoutAdapter, Params
 
 if TYPE_CHECKING:
+    from xgboost import XGBRegressor
+
     from .base import Tabular
     from .estimators import Encoder
 
 
-class XGBoost(HoldoutAdapter):
+class XGBoost(HoldoutAdapter["XGBRegressor"]):
     """Configure XGBoost regressors for tabular forecasts."""
 
     def quantile_params(self, q: float) -> Params:
@@ -38,6 +40,6 @@ class XGBoost(HoldoutAdapter):
         """Use a quiet validation run with ten rounds of patience."""
         return {"early_stopping_rounds": 10}, {"eval_set": [(X, y)], "verbose": False}
 
-    def refit_params(self, fitted: Any) -> Params:
+    def refit_params(self, fitted: XGBRegressor) -> Params:
         """Convert the best zero-based iteration to a tree count for refitting."""
         return {"n_estimators": 1 + fitted.best_iteration, "early_stopping_rounds": None}

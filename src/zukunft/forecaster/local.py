@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import inspect
-from typing import Any
+from typing import TYPE_CHECKING, TypeIs
 
 import polars as pl
 
@@ -11,19 +11,28 @@ from ..base import Kernel
 from ..base.batches import batch_size, history, inputs, partitions, training_rows
 from ..panel import Panel
 
+if TYPE_CHECKING:
+    from ..models.statistical import Statistical
+    from .engine import LocalSpec, Trainable
 
-def local(model: Any) -> bool:
+
+def frame_model(model: Trainable) -> TypeIs[Statistical]:
+    """Recognize the frame-based interface, including third-party implementations."""
+    return hasattr(model, "fit_frame")
+
+
+def local(model: Trainable) -> TypeIs[LocalSpec]:
     """Check whether the model trains a separate state for each series."""
-    if hasattr(model, "fit_frame") or getattr(getattr(model, "capabilities", None), "local", False):
+    if frame_model(model) or getattr(getattr(model, "capabilities", None), "local", False):
         return True
     # Older extensions indicated a per-series fit by its first argument.
     return hasattr(model, "fit") and next(iter(inspect.signature(model.fit).parameters), "") == "y"
 
 
-def fit_local(model: Any, panel: Panel, h: int, q: tuple) -> pl.DataFrame:
+def fit_local(model: LocalSpec, panel: Panel, h: int, q: tuple[float, ...]) -> pl.DataFrame:
     """Train one state row per series, collecting history in batches."""
     cols = inputs(model, panel)
-    if getattr(model, "batchable", False):
+    if frame_model(model) and getattr(model, "batchable", False):
         return model.fit_batches(
             training_rows(panel, cols),
             panel.keys,
@@ -38,7 +47,7 @@ def fit_local(model: Any, panel: Panel, h: int, q: tuple) -> pl.DataFrame:
     parts = []
     for batch in partitions(panel):
         data = history(batch, cols)
-        if hasattr(model, "fit_frame"):
+        if frame_model(model):
             parts.append(model.fit_frame(data, keys, panel.time, panel.target))
         elif isinstance(model, Kernel):
             parts.append(model.fit_groups(data, batch, cols))
@@ -55,11 +64,11 @@ def fit_local(model: Any, panel: Panel, h: int, q: tuple) -> pl.DataFrame:
 
 
 def predict_local(
-    model: Any,
+    model: LocalSpec,
     panel: Panel,
     state: pl.DataFrame,
     h: int,
-    q: tuple,
+    q: tuple[float, ...],
     update: bool,
     components: bool,
     future: pl.DataFrame | None = None,
@@ -76,7 +85,7 @@ def predict_local(
             .select(*ids, *features)
             .collect()
         )
-    if hasattr(model, "fit_frame"):
+    if frame_model(model):
         if update:
             state = model.update_frame(state, history(panel, cols), keys, panel.time, panel.target)
         if (

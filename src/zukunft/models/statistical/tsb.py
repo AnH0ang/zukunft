@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 from attrs import field, frozen
 
-from .base import Statistical, smoothing_weight
+from .base import Settings, Statistical, smoothing_weight
 
 
 @frozen
@@ -40,7 +38,7 @@ class TSB(Statistical):
 
     _supports_batch = True
 
-    def settings(self) -> dict[str, Any]:
+    def settings(self) -> Settings:
         """Map the demand and occurrence smoothing parameters to the kernel inputs."""
         args = super().settings()
         args["alpha"] = args.pop("alpha_d")

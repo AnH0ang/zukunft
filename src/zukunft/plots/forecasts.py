@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
+from ..base.frames import Frame, Names
 from .charts import line
-from .data import plot_data, require
+from .data import ForecastData, PathOptions, PlotOptions, Selection, plot_data, require
+
+if TYPE_CHECKING:
+    from altair import Chart, TopLevelMixin
 
 
-def forecast(data: Any, **options: Any) -> Any:
+def forecast(data: ForecastData, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     """Plot point forecasts and the widest available quantile band.
 
     Parameters
@@ -38,7 +42,7 @@ def forecast(data: Any, **options: Any) -> Any:
     return line(plot_data(data, **options), "Forecast", "pred", bands=True, points=True)
 
 
-def backtest(data: Any, **options: Any) -> Any:
+def backtest(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     """Overlay fold forecasts and raw observations.
 
     Parameters
@@ -68,7 +72,7 @@ def backtest(data: Any, **options: Any) -> Any:
     return line(df, "Rolling forecasts", "pred", bands=True, points=True)
 
 
-def paths(data: Any, **options: Any) -> Any:
+def paths(data: ForecastData, **options: Unpack[PathOptions]) -> Chart:
     """Plot individual simulated trajectories.
 
     Parameters
@@ -99,7 +103,7 @@ def paths(data: Any, **options: Any) -> Any:
     return line(df, "Sample paths", "pred", opacity=0.18)
 
 
-def scenarios(data: Any, **options: Any) -> Any:
+def scenarios(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     """Compare named future scenarios on the same axis.
 
     Parameters
@@ -130,7 +134,7 @@ def scenarios(data: Any, **options: Any) -> Any:
     return line(df, "Scenarios", "pred", bands=True, points=True)
 
 
-def sweep(data: Any, *, by: Any = "model", **options: Any) -> Any:
+def sweep(data: Frame, *, by: Names = "model", **options: Unpack[Selection]) -> Chart:
     """Sum forecasts over the horizon for each swept multiplier.
 
     Parameters
@@ -177,7 +181,7 @@ def sweep(data: Any, *, by: Any = "model", **options: Any) -> Any:
     return line(result, "Response to a multiplier", "pred", x="factor", points=True)
 
 
-def hierarchy(data: Any, **options: Any) -> Any:
+def hierarchy(data: ForecastData, **options: Unpack[PlotOptions]) -> Chart:
     """Compare totals by level of a hierarchy.
 
     Parameters

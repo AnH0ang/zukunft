@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from attrs import frozen
 
 from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
+    from optuna.trial import BaseTrial
+
     from .network import Network
 
 
@@ -79,7 +81,7 @@ class TCN(Neural):
         return TCNNetwork(self)
 
 
-def tcn(trial: Any) -> TCN:
+def tcn(trial: BaseTrial) -> TCN:
     """Search context, width, dropout and learning rate for TCN.
 
     Parameters

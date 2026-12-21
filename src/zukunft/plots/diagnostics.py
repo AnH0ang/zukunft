@@ -2,18 +2,23 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
 from .. import metrics
-from ..base.frames import qcols
+from ..base.frames import Frame, Names, qcols
 from ..evaluation import evaluate
 from .charts import altair, bars, chart, line
-from .data import plot_data, require
+from .data import ForecastData, PlotOptions, Selection, plot_data, require
+
+if TYPE_CHECKING:
+    from altair import Chart, TopLevelMixin
+
+    from ..forecaster import Fitted
 
 
-def importance(data: Any, **options: Any) -> Any:
+def importance(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:
     """Rank feature importances across forecast steps.
 
     Parameters
@@ -46,7 +51,7 @@ def importance(data: Any, **options: Any) -> Any:
     return bars(frame, "Feature importance", "importance", "_label")
 
 
-def residuals(data: Any, **options: Any) -> Any:
+def residuals(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:
     """Show signed one-step errors over time.
 
     Parameters
@@ -78,8 +83,12 @@ def residuals(data: Any, **options: Any) -> Any:
 
 
 def accuracy(
-    data: Any, metric: metrics.Metric = metrics.mae(), *, by: Any = "model", **options: Any
-) -> Any:
+    data: ForecastData,
+    metric: metrics.Metric = metrics.mae(),
+    *,
+    by: Names = "model",
+    **options: Unpack[Selection],
+) -> Chart:
     """Compare model scores by horizon.
 
     Parameters
@@ -116,8 +125,12 @@ def accuracy(
 
 
 def leaderboard(
-    data: Any, metric: metrics.Metric = metrics.mae(), *, by: Any = "model", **options: Any
-) -> Any:
+    data: ForecastData,
+    metric: metrics.Metric = metrics.mae(),
+    *,
+    by: Names = "model",
+    **options: Unpack[Selection],
+) -> Chart:
     """Rank models using the supplied metric's direction.
 
     Parameters
@@ -153,7 +166,7 @@ def leaderboard(
     return bars(frame, "Model ranking", metric.name, descending=not metric.lower_is_better)
 
 
-def calibration(data: Any, *, by: Any = "model", **options: Any) -> Any:
+def calibration(data: Frame, *, by: Names = "model", **options: Unpack[Selection]) -> TopLevelMixin:
     """Compare empirical quantile frequencies with the identity line.
 
     Parameters

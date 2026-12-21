@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Sequence
-from typing import Any, ClassVar, Self
+from typing import TYPE_CHECKING, ClassVar, Self
 
 import polars as pl
 from attrs import Attribute, evolve, field, frozen
@@ -12,6 +12,9 @@ from attrs import Attribute, evolve, field, frozen
 from .base.expressions import numerical
 from .base.frames import qname
 from .panel import Length, Panel, steps
+
+if TYPE_CHECKING:
+    from .tuning import Procedure
 
 __all__ = ["hampel", "zscore", "stl", "model", "detect"]
 
@@ -22,7 +25,7 @@ class Detector(ABC):
 
     kind: ClassVar[str]
 
-    def replace(self, **changes: Any) -> Self:
+    def replace(self, **changes: object) -> Self:
         """Return a detector with the selected settings changed."""
         return evolve(self, **changes)
 
@@ -211,7 +214,7 @@ def stl(season: Length, sigmas: float = 3) -> STL:
 @frozen
 class ModelDetector(Detector):
     kind = "model"
-    fc: Any
+    fc: Procedure
     quantiles: tuple[float, ...] = field(converter=tuple)
 
     def __attrs_post_init__(self) -> None:
@@ -242,7 +245,7 @@ class ModelDetector(Detector):
         )
 
 
-def model(fc: Any, quantiles: Sequence[float] = (0.025, 0.975)) -> ModelDetector:
+def model(fc: Procedure, quantiles: Sequence[float] = (0.025, 0.975)) -> ModelDetector:
     """Flag observations outside a forecaster's one-step prediction interval.
 
     Parameters

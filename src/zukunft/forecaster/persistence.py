@@ -9,12 +9,25 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
+from typing import TYPE_CHECKING, cast
 from urllib.parse import quote
 
 import numpy as np
 import polars as pl
 import scipy
+
+if TYPE_CHECKING:
+    from catboost import CatBoost
+    from lightgbm import Booster as LightGBMBooster
+    from xgboost import Booster as XGBooster
+
+    from ..models.neural import Neural
+    from ..models.neural.module import ForecastModule
+    from .fitted import Fitted
+
+type NetworkConfig = tuple[Neural, int, int, int, tuple[int, int, int], tuple[int, ...]]
+type Reference = tuple[str, str] | tuple[str, str, str] | tuple[str, str, *NetworkConfig]
+type NativeModel = LightGBMBooster | XGBooster | CatBoost | ForecastModule
 
 _FORMAT = "2"
 
@@ -37,7 +50,7 @@ def version_stamp() -> dict[str, str]:
     return versions
 
 
-def save(fitted: Any, path: Path) -> None:
+def save(fitted: Fitted, path: Path) -> None:
     """Stage a complete snapshot before replacing any existing files."""
     # A model loaded from this same directory can still have outstanding scans.
     # Materialize all of them before replacing any of their source files.
@@ -55,11 +68,11 @@ def save(fitted: Any, path: Path) -> None:
             (root / name).replace(path / name)
 
 
-def write_snapshot(fitted: Any, path: Path) -> None:
+def write_snapshot(fitted: Fitted, path: Path) -> None:
     """Write fitted values, model payloads and references into a staging directory."""
     (path / "state").mkdir()
     (path / "data").mkdir()
-    refs: dict[int, tuple] = {}
+    refs: dict[int, Reference] = {}
     for name, value in fitted.state.items():
         relative = Path("state", f"{quote(name, safe='')}.parquet")
         value.write_parquet(path / relative)
@@ -68,7 +81,7 @@ def write_snapshot(fitted: Any, path: Path) -> None:
     class Writer(pickle.Pickler):
         directory = Path("models")
 
-        def persistent_id(self, obj: Any) -> Any:
+        def persistent_id(self, obj: object) -> Reference | None:
             if id(obj) in refs:
                 return refs[id(obj)]
             if isinstance(obj, pl.LazyFrame):
@@ -82,16 +95,16 @@ def write_snapshot(fitted: Any, path: Path) -> None:
                 ext = "txt" if lib == "lightgbm" else "ubj"
                 relative = self.directory / f"{len(refs)}.{ext}"
                 (path / relative).parent.mkdir(exist_ok=True, parents=True)
-                obj.save_model(str(path / relative))
+                cast("LightGBMBooster | XGBooster", obj).save_model(str(path / relative))
                 refs[id(obj)] = (lib, relative.as_posix())
             elif (
                 type(obj).__module__ == "catboost.core"
                 and type(obj).__name__ in ("CatBoostRegressor", "CatBoostClassifier")
-                and obj.is_fitted()
+                and cast("CatBoost", obj).is_fitted()
             ):
                 relative = self.directory / f"{len(refs)}.cbm"
                 (path / relative).parent.mkdir(exist_ok=True, parents=True)
-                obj.save_model(str(path / relative))
+                cast("CatBoost", obj).save_model(str(path / relative))
                 refs[id(obj)] = ("catboost", relative.as_posix(), type(obj).__name__)
             return refs.get(id(obj))
 
@@ -137,7 +150,9 @@ def write_snapshot(fitted: Any, path: Path) -> None:
     (path / "versions.json").write_text(json.dumps(version_stamp(), indent=2) + "\n")
 
 
-def load_native(kind: str, file: Path, config: list[Any]) -> Any:
+def load_native(
+    kind: str, file: Path, config: tuple[()] | tuple[str] | NetworkConfig
+) -> NativeModel:
     """Restore a model from its library’s native file format."""
     if kind == "lightgbm":
         import lightgbm
@@ -147,11 +162,11 @@ def load_native(kind: str, file: Path, config: list[Any]) -> Any:
         import xgboost
 
         return xgboost.Booster(model_file=str(file))
-    if kind == "catboost":
+    if kind == "catboost" and len(config) == 1:
         import catboost
 
         return getattr(catboost, config[0])().load_model(str(file))
-    if kind == "torch":
+    if kind == "torch" and len(config) == 6:
         import torch
 
         from ..models.neural.module import ForecastModule
@@ -161,7 +176,7 @@ def load_native(kind: str, file: Path, config: list[Any]) -> Any:
     raise ValueError(f"Unknown saved model format {kind!r}")
 
 
-def restore(path: Path) -> Any:
+def restore(path: Path) -> Fitted:
     """Check the snapshot version and resolve its saved data and model references."""
     stamp = json.loads((path / "versions.json").read_text())
     for key, installed in version_stamp().items():
@@ -170,11 +185,11 @@ def restore(path: Path) -> Any:
     saved_format = stamp.get("format")
     if saved_format != _FORMAT:
         raise ValueError(f"Unknown saved model format {saved_format!r}")
-    cache: dict[str, Any] = {}
+    cache: dict[str, object] = {}
 
     class Reader(pickle.Unpickler):
-        def persistent_load(self, ref: tuple) -> Any:
-            kind, relative, *config = ref
+        def persistent_load(self, ref: Reference) -> object:
+            kind, relative = ref[:2]
             if relative not in cache:
                 file = path / relative
                 if kind == "scan":
@@ -185,7 +200,7 @@ def restore(path: Path) -> Any:
                     with file.open("rb") as source:
                         cache[relative] = Reader(source).load()
                 else:
-                    cache[relative] = load_native(kind, file, config)
+                    cache[relative] = load_native(kind, file, ref[2:])
             return cache[relative]
 
     with (path / "spec.bin").open("rb") as file:
