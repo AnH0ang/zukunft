@@ -1,0 +1,72 @@
+"""Model the one-step errors left by the base model."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+import polars as pl
+
+from ...panel import Panel
+from ._base import _fit_inner, _Nested
+
+
+@dataclass(frozen=True)
+class Residual(_Nested):
+    """Model the one-step errors left by the base model.
+
+    Parameters
+    ----------
+    base
+        Model that supplies the initial forecast.
+    model
+        Correction model fitted to the base model's residuals.
+    transforms
+        Shared outer transformations.
+
+    Returns
+    -------
+    Residual
+        Additive forecast of level and corrections.
+
+    Examples
+    --------
+    >>> import zukunft as zk
+    >>> from sklearn.linear_model import Ridge
+    >>> correction = zk.models.Direct(Ridge(), features=[zk.lag('y', 1)])
+    >>> pair = zk.models.Residual(zk.models.Naive(), correction)
+    """
+
+    base: Any
+    model: Any
+    transforms: tuple = ()
+
+    @staticmethod
+    def _residual_panel(p: Panel, base: Any) -> Panel:
+        residuals = base.residuals().select(*p.keys, p.time, "residual")
+        return p.replace(
+            frame=p.frame.drop(p.target)
+            .join(residuals.lazy(), on=[*p.keys, p.time], how="left", nulls_equal=True)
+            .rename({"residual": p.target})
+            # The base method has no one-step prediction during its warmup.
+            .filter(
+                pl.col(p.time)
+                >= pl.col(p.time).filter(pl.col(p.target).is_not_null()).min().over(p.keys)
+            )
+        )
+
+    def inputs(self, panel: Panel) -> tuple[str, ...]:
+        """Resolve inputs of both the base model and its correction."""
+        from ..._engine import inputs
+
+        return tuple(dict.fromkeys((*inputs(self.base, panel), *inputs(self.model, panel))))
+
+    def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
+        base = _fit_inner(self.base, panel, h, q)
+        return base, _fit_inner(self.model, self._residual_panel(panel, base), h, q)
+
+    def _panels(self, panel: Panel, fits: tuple) -> tuple[Panel, Panel]:
+        return panel, self._residual_panel(panel, fits[0])
+
+    def _reduce(self, values: pl.Expr) -> pl.Expr:
+        return values.sum()

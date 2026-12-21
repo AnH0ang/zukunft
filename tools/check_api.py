@@ -85,7 +85,7 @@ def main(write: bool = False) -> None:
                         continue
                     entry = describe(f"{name}.{key}", member, page, title)
                     if ns is zk.models and key not in vars(obj):
-                        family = obj.__module__.split(".")[-1].capitalize()
+                        family = obj.__module__.removeprefix(f"{title}.").split(".")[0].capitalize()
                         shared.setdefault(family, {}).setdefault(key, f"{path}.{key}")
                     else:
                         index.append(entry)

@@ -1,0 +1,100 @@
+"""Hierarchical interpolation with multiresolution residual stacks."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from ._base import Neural, _Shape
+from ._space import _settings
+
+if TYPE_CHECKING:
+    from torch import nn
+
+
+@dataclass(frozen=True, kw_only=True)
+class NHITS(Neural):
+    """Hierarchical interpolation with multiresolution residual stacks.
+
+    Parameters
+    ----------
+    context
+        Number of previous time steps per window.
+    loss
+        Point, quantile or distribution training objective.
+    scaler
+        Per-window normalization method. Use None to retain input units.
+    max_updates
+        Maximum number of optimizer updates.
+    batch_size
+        Number of sampled windows per update.
+    learning_rate
+        Initial step size for Adam.
+    pool_sizes
+        Pooling widths from coarse to fine. Use one for the original resolution.
+    downsample
+        Horizon reduction factors before interpolation. Defaults to successive
+        powers of two ending at one.
+    series_batch_size
+        Number of series per minibatch before sampling windows.
+    num_lr_decays
+        Number of evenly spaced learning rate halvings over max_updates.
+
+    Returns
+    -------
+    NHITS
+        Network specification for a Forecaster.
+
+    Examples
+    --------
+    >>> import zukunft as zk
+    >>> model = zk.models.NHITS(context=24, max_updates=10)
+    """
+
+    pool_sizes: tuple[int, ...] = (2, 2, 1)
+    downsample: tuple[int, ...] | None = None
+    hidden_size: int = 512
+    n_layers: int = 3
+    scaler: str | None = None
+    num_lr_decays: int = 3
+    _sample_windows = True
+
+    def __post_init__(self) -> None:
+        """Validate the pooling widths and the corresponding horizon reductions."""
+        super().__post_init__()
+        if not self.pool_sizes or min(self.pool_sizes) < 1:
+            raise ValueError("pool_sizes must be non-empty with positive widths")
+        if self.downsample is not None and (
+            len(self.pool_sizes) != len(self.downsample) or min(self.downsample) < 1
+        ):
+            raise ValueError("downsample must specify a positive factor per pooling width")
+
+    def _build(self, shape: _Shape) -> nn.Module:
+        from ._networks.basis import _Basis
+
+        return _Basis(self, shape, pool_sizes=self.pool_sizes, downsample=self.downsample)
+
+
+def nhits(trial: Any) -> NHITS:
+    """Search context, width, dropout and learning rate for NHITS.
+
+    Parameters
+    ----------
+    trial
+        Optuna trial that proposes the model settings.
+
+    Returns
+    -------
+    NHITS
+        A neural model specification with the trial's sampled settings.
+
+    Examples
+    --------
+    >>> from importlib.util import find_spec
+    >>> if find_spec("optuna"):
+    ...     from optuna.trial import FixedTrial
+    ...     trial = FixedTrial({'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001})
+    ...     model = nhits(trial)
+    ...     assert type(model).__name__ == "NHITS"
+    """
+    return NHITS(**_settings(trial))

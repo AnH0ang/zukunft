@@ -18,6 +18,27 @@ development dependencies. Tests for missing extras skip automatically.
 When changing an optional integration, add its extra locally with
 `uv sync --locked --extra <name>` and run `just test` again.
 
+## Source layout
+
+Each public forecasting model has a module under `src/zukunft/models/`.
+For example, `statistical/auto_arima.py` defines `AutoARIMA`. Both
+`zukunft.models.AutoARIMA` and `zukunft.models.statistical.AutoARIMA`
+refer to that class. When adding a model, import it and include its name in
+`__all__` in both the family and model package initializers. The family list
+sets the order in the [model catalogue](docs/reference/models.md).
+
+| Family | What belongs in the model module | Shared code |
+| --- | --- | --- |
+| `statistical/` | Parameters, validation and kernel settings | `_base.py` binds periods and builds Polars expressions. Numerical routines live in `crates/zukunft-core/src/`. |
+| `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `_base.py` trains groups, `_estimators.py` adapts regressors and `_fitted.py` stores fitted state. |
+| `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `_networks/` contains PyTorch implementations. `_windows.py`, `_training.py` and `_losses.py` handle training. |
+| `pretrained/` | Checkpoint loading, input capabilities and inference | `_base.py` manages context and fitted state. `_outputs.py` converts predictions and interpolates quantiles. |
+| `combined/` | Member selection, model-specific fitting and aggregation | `_base.py` defines how named and nested models work with `_engine.py` and `forecaster.py`. |
+
+Time-series calculators live in `src/zukunft/ts/`, grouped by topic.
+Export new calculators from `ts/__init__.py` and add them to the relevant
+presets in `ts/_presets.py`.
+
 ## Forecasting changes
 
 - Keep roles explicit and sort before any order-sensitive aggregation.
