@@ -46,6 +46,16 @@ comparisons. The **Tests** workflow checks the saved vectors on Linux,
 macOS and Windows. ARCH and GARCH use a native reference for each solver
 and platform combination.
 
+The statistical comparisons start from 60 synthetic histories and ten
+fixed competition series. Each competition sample contains the last 72
+training values (or the entire history if shorter), the seasonal period
+and the official holdout. The nightly job reads these observations from
+`tests/reference/data/competition_inputs.json` and fits the upstream
+models from scratch. To reconstruct the inputs from the published archives,
+run `uv run python tools/reference/competition_inputs.py` with an empty
+`ZUKUNFT_CACHE` directory. The loader checks each archive against its
+SHA-256 digest. The timing benchmarks use the original competition panels.
+
 ## Distribution
 
 The workspace version in `Cargo.toml` supplies the Python package version.
