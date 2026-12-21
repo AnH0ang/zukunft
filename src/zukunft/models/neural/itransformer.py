@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,15 +52,18 @@ class iTransformer(Neural):
         if self.n_heads < 1 or self.hidden_size % self.n_heads:
             raise ValueError("hidden_size must be a multiple of n_heads")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a transformer with one token per series."""
         import torch
         from torch import Tensor, nn
 
+        from .network import Network
+
         c, h, d, _, _ = shape
 
-        class iTransformerNetwork(nn.Module):
+        class iTransformerNetwork(Network):
             def __init__(self, m: iTransformer):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.embed = nn.Linear(c, w)
                 self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
@@ -70,7 +73,9 @@ class iTransformer(Neural):
                 self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
                 self.out = nn.Linear(w, h * d)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, _ = x.shape
                 out = self.encoder(self.embed(x))
                 return self.out(out).reshape(b, s, h, d)

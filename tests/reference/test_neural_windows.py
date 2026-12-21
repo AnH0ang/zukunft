@@ -43,13 +43,15 @@ def pair(request):
 
 
 def test_fixed_forward(pair):
-    from zukunft.models.neural._base import _Shape
+    from zukunft.models.neural.base import NetworkShape
 
     spec, expected = pair
     with torch.random.fork_rng(devices=[]), torch.no_grad():
         torch.manual_seed(spec.seed)
         recurrent = isinstance(spec, neural.DeepAR)
-        network = spec._build(_Shape(12, 4, 3 if recurrent else 1, 1, (0, 0, 0))).eval()
+        network = spec.build_network(
+            NetworkShape(12, 4, 3 if recurrent else 1, 1, (0, 0, 0))
+        ).eval()
         assert (
             sum(p.numel() for p in network.parameters() if p.requires_grad) == expected["n_params"]
         )
@@ -77,17 +79,17 @@ def test_sampled_training(pair):
 
 
 def test_sampled_windows(pair):
-    from zukunft.models.neural._training import _Module
-    from zukunft.models.neural._windows import _frames, _series
+    from zukunft.models.neural.module import ForecastModule
+    from zukunft.models.neural.windows import collect_series, prepare_frames
 
     spec, expected = pair
     p = zk.Panel(
         pl.DataFrame(expected["train"]), keys="unique_id", time="ds", target="y", freq="1i"
     )
-    frame, cols = _frames(spec, p, 4, True)
+    frame, cols = prepare_frames(spec, p, 4, True)
     with torch.random.fork_rng(devices=[]):
         torch.manual_seed(spec.seed)
-        module = _Module(spec, 12, 4, 1, 0, ())
+        module = ForecastModule(spec, 12, 4, 1, 0, ())
         draws = []
 
         def capture(_, args):
@@ -99,7 +101,7 @@ def test_sampled_windows(pair):
             lambda _, x: windows.append(x[0].detach()[:, 0].tolist())
         )
         loader = torch.utils.data.DataLoader(
-            _series(frame, p, cols, {}, 4), batch_size=spec.series_batch_size, shuffle=True
+            collect_series(frame, p, cols, {}, 4), batch_size=spec.series_batch_size, shuffle=True
         )
         module.on_fit_start()
         settings = module.configure_optimizers()

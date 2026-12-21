@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -41,20 +41,25 @@ class xLSTM(Neural):
     >>> model = zk.models.xLSTM(context=24, max_updates=10)
     """
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build an LSTM with exponential gates and a running normalizer."""
         import torch
         from torch import Tensor, nn
 
+        from .network import Network
+
         h, d = shape.horizon, shape.outputs
 
-        class xLSTMNetwork(nn.Module):
+        class xLSTMNetwork(Network):
             def __init__(self, m: xLSTM):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.out = nn.Linear(w, h * d)
                 self.gates = nn.Linear(w + 1, 4 * w)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 seq = x.reshape(-1, c, 1)
                 last = seq.new_zeros(b * s, self.out.in_features)

@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,23 +45,28 @@ class Autoformer(Neural):
 
     kernel_size: int = 5
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build an encoder that combines residuals at high-autocorrelation lags."""
         import math
 
         import torch
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         c, h, d, _, _ = shape
 
-        class AutoformerNetwork(nn.Module):
+        class AutoformerNetwork(Network):
             def __init__(self, m: Autoformer):
-                super().__init__()
+                super().__init__(shape)
                 self.trend = nn.Linear(c, h * d)
                 self.season = nn.Linear(c, h * d)
                 self.k = m.kernel_size
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 k = self.k
                 smooth = F.avg_pool1d(

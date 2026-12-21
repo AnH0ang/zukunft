@@ -10,7 +10,7 @@ import pytest
 
 import zukunft as zk
 from zukunft.models import pretrained as p
-from zukunft.models.pretrained._outputs import _values
+from zukunft.models.pretrained.outputs import prediction_frame
 
 
 def panel():
@@ -31,10 +31,10 @@ def panel():
 
 
 def test_interpolation_and_limits():
-    values = _values([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.25, 0.5, 0.75])
+    values = prediction_frame([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.25, 0.5, 0.75])
     np.testing.assert_allclose(values.row(0), [9, 2.5, 5, 7.5])
     with pytest.raises(ValueError, match="outside checkpoint"):
-        _values([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.95])
+        prediction_frame([9], [[1, 5, 9]], [0.1, 0.5, 0.9], [0.95])
 
 
 def test_timegpt(monkeypatch):

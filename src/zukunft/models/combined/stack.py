@@ -9,14 +9,14 @@ from typing import Any, Self
 import numpy as np
 import polars as pl
 
-from ..._utils import identity, qcols
+from ...base.frames import identity, qcols
 from ...evaluation import with_actual
 from ...panel import Panel
-from ._base import _Named
+from .base import BaseNamedModel
 
 
 @dataclass(frozen=True, init=False)
-class Stack(_Named):
+class Stack(BaseNamedModel):
     """Fit a meta-regressor on out-of-fold predictions.
 
     Parameters
@@ -56,7 +56,8 @@ class Stack(_Named):
         options = {**vars(self), **changes}
         return type(self)(*options.pop("members"), **options)
 
-    def _matrix(self, frame: pl.DataFrame, value: str) -> pl.DataFrame:
+    def matrix(self, frame: pl.DataFrame, value: str) -> pl.DataFrame:
+        """Align member forecasts as columns of the stacking estimator’s input."""
         ids = [k for k in identity(frame) if k != "model"]
         return (
             frame.pivot(on="model", index=ids, values=value)
@@ -65,17 +66,19 @@ class Stack(_Named):
             .sort(ids)
         )
 
-    def _fit(self, bt: pl.DataFrame, panel: Panel) -> Any:
-        data = with_actual(self._matrix(bt, "pred"), panel).drop_nulls("actual")
+    def fit_members(self, bt: pl.DataFrame, panel: Panel) -> Any:
+        """Train the stacking estimator on held-out predictions."""
+        data = with_actual(self.matrix(bt, "pred"), panel).drop_nulls("actual")
         est = copy.deepcopy(self.meta)
         est.fit(data.select(self.members).to_numpy(), data["actual"].to_numpy())
         return est
 
-    def _aggregate(self, frame: pl.DataFrame, state: Any, name: str) -> pl.DataFrame:
+    def aggregate(self, frame: pl.DataFrame, state: Any, name: str) -> pl.DataFrame:
+        """Apply the fitted estimator to each forecast column."""
         ids = [k for k in identity(frame) if k != "model"]
         out = None
         for c in ["pred", *qcols(frame)]:
-            wide = self._matrix(frame, c)
+            wide = self.matrix(frame, c)
             series = pl.Series(
                 c,
                 np.asarray(state.predict(wide.select(self.members).to_numpy())).reshape(-1),

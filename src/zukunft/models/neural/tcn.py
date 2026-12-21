@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,15 +45,18 @@ class TCN(Neural):
 
     kernel_size: int = 3
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a stack of causal convolutions with increasing dilation."""
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         h, d = shape.horizon, shape.outputs
 
-        class TCNNetwork(nn.Module):
+        class TCNNetwork(Network):
             def __init__(self, m: TCN):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.embed = nn.Conv1d(1, w, 1)
                 self.out = nn.Linear(w, h * d)
@@ -61,7 +64,9 @@ class TCN(Neural):
                     nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
                 )
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 seq = self.embed(x.reshape(b * s, 1, c))
                 for layer in self.stack:

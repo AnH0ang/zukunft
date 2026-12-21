@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,19 +43,24 @@ class XLinear(Neural):
 
     multivariate: ClassVar[bool] = True
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build joint linear projections of the trend and residual across series."""
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         c, h, d, s, _ = shape
 
-        class XLinearNetwork(nn.Module):
+        class XLinearNetwork(Network):
             def __init__(self, m: XLinear):
-                super().__init__()
+                super().__init__(shape)
                 self.readout = nn.Linear(c * s, h * s * d)
                 self.trend = nn.Linear(c * s, h * s * d)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
                 residual = self.readout((x - smooth).flatten(1))
                 return (residual + self.trend(smooth.flatten(1))).reshape(*x.shape[:2], h, d)

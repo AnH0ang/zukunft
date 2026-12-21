@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -46,17 +46,20 @@ class TimeMixer(Neural):
     multivariate: ClassVar[bool] = True
     scales: int = 3
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build trend and residual projections at several time scales."""
         import math
 
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         c, h, d, _, _ = shape
 
-        class TimeMixerNetwork(nn.Module):
+        class TimeMixerNetwork(Network):
             def __init__(self, m: TimeMixer):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.head = nn.Linear(c, h * d)
                 sizes = [math.ceil(c / 2**j) for j in range(m.scales)]
@@ -68,7 +71,9 @@ class TimeMixer(Neural):
                     for size in sizes
                 )
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 result = x.new_zeros(*x.shape[:-1], h * d)
                 for j, (trend, residual) in enumerate(
                     zip(self.scale_heads, self.seasonal, strict=True)

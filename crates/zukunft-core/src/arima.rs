@@ -8,12 +8,7 @@ use crate::{Fit, Forecast, Result, Spec, State};
 use anofox_forecast::utils::optimization::NelderMeadConfig;
 use nalgebra::{DMatrix, DVector};
 
-/// Stationary nonseasonal order search for the irregular component of TBATS.
-pub(super) fn stationary_order(y: &[f64]) -> (usize, usize) {
-    crate::sarima::stationary_order(y)
-}
-
-pub(super) fn supported(spec: &Spec) -> bool {
+fn low_order(spec: &Spec) -> bool {
     spec.kind == "ARIMA"
         && spec.seasonal_order == [0; 3]
         && spec.order[0] <= 1
@@ -123,6 +118,9 @@ impl Regression {
 }
 
 pub(super) fn fit(spec: &Spec, y: &[f64], x: &[Vec<f64>], old: Option<&State>) -> Result<Fit> {
+    if !low_order(spec) {
+        return crate::sarima::fit(spec, y, x, old);
+    }
     let [p, d, q] = spec.order;
     let n = y.len().saturating_sub(d);
     let count = p + q + x.len() + usize::from(d == 0);
@@ -199,7 +197,24 @@ pub(super) fn fit(spec: &Spec, y: &[f64], x: &[Vec<f64>], old: Option<&State>) -
     Ok(fit)
 }
 
-pub(super) fn predict(spec: &Spec, s: &State, h: usize) -> Forecast {
+pub(super) fn predict(spec: &Spec, state: &State, h: usize, x: &[Vec<f64>]) -> Result<Forecast> {
+    let mut out = if low_order(spec) {
+        predict_low_order(spec, state, h)
+    } else {
+        crate::sarima::predict(state, h)?
+    };
+    for i in 0..h {
+        out.covariates[i] = x
+            .iter()
+            .zip(&state.coefficients)
+            .map(|(series, b)| series[i] * b)
+            .sum();
+        out.point[i] += out.covariates[i];
+    }
+    Ok(out)
+}
+
+fn predict_low_order(spec: &Spec, s: &State, h: usize) -> Forecast {
     let [p, d, q] = spec.order;
     let phi = if p == 0 { 0. } else { s.params[0] };
     let theta = if q == 0 { 0. } else { s.params[p] };
@@ -234,4 +249,37 @@ pub(super) fn predict(spec: &Spec, s: &State, h: usize) -> Forecast {
         forecast *= phi;
     }
     out
+}
+
+pub(super) fn propagate(path: &mut [f64], s: &State, period: usize) {
+    let v = &s.params;
+    let p = s.levels[0] as usize;
+    let d = s.levels[1] as usize;
+    let q = s.levels[2] as usize;
+    let sp = s.levels[3] as usize;
+    let sd = s.levels[4] as usize;
+    let sq = s.levels[5] as usize;
+    // Apply the multiplicative MA polynomials backwards, preserving unfiltered errors.
+    let ma = &v[p..p + q];
+    let seasonal_ma = &v[p + q + sp..p + q + sp + sq];
+    for (coefs, lag) in [(ma, 1), (seasonal_ma, period)] {
+        for i in (0..path.len()).rev() {
+            for (j, &coef) in coefs.iter().enumerate().take(i / lag) {
+                path[i] += coef * path[i - lag * (j + 1)];
+            }
+        }
+    }
+    for (coefs, lag) in [(&v[..p], 1), (&v[p + q..p + q + sp], period)] {
+        for i in 0..path.len() {
+            for (j, &coef) in coefs.iter().enumerate().take(i / lag) {
+                path[i] += coef * path[i - lag * (j + 1)];
+            }
+        }
+    }
+    for _ in 0..d {
+        crate::numerics::integrate(path, 1);
+    }
+    for _ in 0..sd {
+        crate::numerics::integrate(path, period);
+    }
 }

@@ -28,10 +28,10 @@ def toy():
         {"id": np.repeat(np.arange(3), len(ts)), "t": np.tile(ts, 3), "y": targets}
     )
     p = zk.Panel(frame, keys="id", time="t", target="y", freq="1i")
-    return p, _error(p, zk.models.SeasonalNaive(season=7))
+    return p, forecast_error(p, zk.models.SeasonalNaive(season=7))
 
 
-def _error(panel, model):
+def forecast_error(panel, model):
     pred = zk.Forecaster({"test": model}).forecast(panel.as_of(85), 4)
     return zk.evaluate(zk.with_actual(pred, panel), zk.metrics.mae(), by=None).item()
 
@@ -57,4 +57,4 @@ def test_learns_trend_and_seasonality(name, toy, tmp_path):
         seed=82,
         **options,
     )
-    assert _error(panel, spec) < baseline
+    assert forecast_error(panel, spec) < baseline

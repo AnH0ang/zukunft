@@ -1,0 +1,187 @@
+"""Time windows, full histories and cross-series reductions."""
+
+from __future__ import annotations
+
+from abc import ABC, abstractmethod
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+from typing import Any, ClassVar
+
+import polars as pl
+
+from ..base import Spec
+from ..base.frames import names
+from ..panel import Length, Panel, steps
+
+
+@dataclass(frozen=True)
+class Scope(Spec, ABC):
+    """Reduction and the rows it can read."""
+
+    expressions: tuple[pl.Expr, ...]
+    fdr: float | None = None
+    kind: ClassVar[str]
+    full_history: ClassVar[bool] = False
+    cross_series: ClassVar[bool] = False
+
+    @abstractmethod
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Add the scoped features to the visible columns in one operation."""
+
+
+def as_expressions(expr: pl.Expr | Sequence[pl.Expr]) -> tuple[pl.Expr, ...]:
+    """Normalize a single reduction or a sequence of reductions to a tuple."""
+    return (expr,) if isinstance(expr, pl.Expr) else tuple(expr)
+
+
+@dataclass(frozen=True)
+class Window(Scope):
+    """Reduce over a trailing or expanding window ending at each row."""
+
+    kind = "window"
+    n: Length | None = None
+
+    def __post_init__(self) -> None:
+        """Check that an explicit row count is positive."""
+        if isinstance(self.n, int) and self.n < 1:
+            raise ValueError("window length must be positive or None.")
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Align rolling reductions to the input rows using a per-series index."""
+        n = steps(self.n, panel.freq) if self.n is not None else 2**32
+        index = "_zk_window_index"
+        keys = panel.keys
+        indexed = frame.with_columns(
+            pl.int_range(pl.len()).over(keys, order_by=panel.time).alias(index)
+        )
+        agg = (
+            indexed.sort(*keys, index)
+            .rolling(index, period=f"{n}i", group_by=keys)
+            .agg(self.expressions)
+        )
+        return indexed.join(agg, on=[*keys, index], how="left", nulls_equal=True).drop(index)
+
+
+def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> Window:
+    """Reduce over trailing rows within a series.
+
+    Parameters
+    ----------
+    expr
+        One or more aggregation expressions.
+    n
+        Window length. Leave unset for an expanding window.
+
+    Returns
+    -------
+    Scope
+        A feature with row-specific trailing history.
+
+    Examples
+    --------
+    >>> from zukunft import lag
+    >>> feature = window(lag("y", 1).sum().alias("total"), 7)
+    """
+    return Window(as_expressions(expr), n=n)
+
+
+@dataclass(frozen=True)
+class History(Scope):
+    """Reduce each series over its visible training history."""
+
+    kind = "history"
+    full_history = True
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Join the reductions through each cutoff to every row of that series."""
+        keys = panel.keys
+        hist = (
+            frame.join(panel.cutoffs(), on=keys, how="left", nulls_equal=True)
+            .filter(pl.col(panel.time) <= pl.col("cutoff"))
+            .drop("cutoff")
+        )
+        agg = hist.sort(*keys, panel.time).group_by(keys).agg(self.expressions)
+        return frame.join(agg, on=keys, how="left", nulls_equal=True)
+
+
+def history(expr: pl.Expr | Sequence[pl.Expr]) -> History:
+    """Summarize training history once per series.
+
+    Parameters
+    ----------
+    expr
+        Aggregation expression or expressions.
+
+    Returns
+    -------
+    Scope
+        Features computed up to the training cutoff.
+
+    Examples
+    --------
+    >>> from zukunft import lag
+    >>> feature = history(lag("y", 1).std().alias("volatility"))
+    """
+    return History(as_expressions(expr))
+
+
+@dataclass(frozen=True)
+class Across(Scope):
+    """Reduce across series at the same timestamp."""
+
+    kind = "across"
+    cross_series = True
+    by: tuple[str, ...] = ()
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Broadcast each reduction over the timestamp and optional grouping columns."""
+        if not set(self.by) <= set((*panel.keys, *panel.static, *panel.known)):
+            raise ValueError("across by= must be series keys, static or known columns.")
+        return frame.with_columns(e.over(panel.time, *self.by) for e in self.expressions)
+
+
+def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = None) -> Across:
+    """Reduce over series observed at a common time.
+
+    Parameters
+    ----------
+    expr
+        One or more aggregation expressions.
+    by
+        Optional grouping columns for independent reductions at each time.
+
+    Returns
+    -------
+    Scope
+        A cross-series feature.
+
+    Examples
+    --------
+    >>> from zukunft import lag
+    >>> feature = across(lag("y", 1).mean().alias("regional"), by="region")
+    """
+    return Across(as_expressions(expr), by=tuple(names(by)))
+
+
+def iter_features(items: Sequence[Any]) -> Iterator[tuple[pl.Expr, Scope | None]]:
+    """Yield expressions and their scopes in declaration order, flattening nested lists."""
+    for item in items:
+        if isinstance(item, pl.Expr):
+            yield item, None
+        elif isinstance(item, Scope):
+            for expr in item.expressions:
+                yield expr, item
+        elif isinstance(item, (list, tuple)):
+            yield from iter_features(item)
+        else:
+            raise TypeError("features must contain Polars expressions, lists or scoped reductions.")
+
+
+def feature_names(features: Sequence[Any]) -> list[str]:
+    """Return the output column names in feature order."""
+    return [expr.meta.output_name() for expr, _ in iter_features(features)]
+
+
+def has_across(features: Sequence[Any]) -> bool:
+    """Return whether any reduction needs values from other series."""
+    return any(s is not None and s.cross_series for _, s in iter_features(features))

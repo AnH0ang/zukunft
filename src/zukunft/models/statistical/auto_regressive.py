@@ -7,11 +7,11 @@ from dataclasses import dataclass
 from typing import Any
 
 from ...panel import Length, steps
-from ._base import _Regression
+from .base import BaseRegression
 
 
 @dataclass(frozen=True)
-class AutoRegressive(_Regression):
+class AutoRegressive(BaseRegression):
     """Fit an autoregression using all lags up to an order or explicit lag indices.
 
     Parameters
@@ -56,16 +56,18 @@ class AutoRegressive(_Regression):
                 raise ValueError("lags requires distinct positive integers")
             object.__setattr__(self, "lags", values)
 
-    def _durations(self, freq: str) -> dict[str, Any]:
-        changes = super()._durations(freq)
+    def durations(self, freq: str) -> dict[str, Any]:
+        """Resolve target lag durations at the panel frequency."""
+        changes = super().durations(freq)
         if isinstance(self.lags, (str, int)):
             changes["lags"] = steps(self.lags, freq)
         else:
             changes["lags"] = tuple(steps(k, freq) for k in self.lags)
         return changes
 
-    def _settings(self) -> dict[str, Any]:
-        args = super()._settings()
+    def settings(self) -> dict[str, Any]:
+        """Encode the requested autoregressive lags for the kernel."""
+        args = super().settings()
         if isinstance(self.lags, int):
             args["lags"] = list(range(1, self.lags + 1))
         return args

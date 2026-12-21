@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -41,14 +41,17 @@ class DeepNPTS(Neural):
     >>> model = zk.models.DeepNPTS(context=24, max_updates=10)
     """
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a network that learns a weighted average of past values for each step."""
         from torch import Tensor, nn
+
+        from .network import Network
 
         c, h, d, _, _ = shape
 
-        class DeepNPTSNetwork(nn.Module):
+        class DeepNPTSNetwork(Network):
             def __init__(self, m: DeepNPTS):
-                super().__init__()
+                super().__init__(shape)
                 size = c
                 layers: list[nn.Module] = []
                 for _ in range(m.n_layers):
@@ -58,7 +61,9 @@ class DeepNPTS(Neural):
                     size = m.hidden_size
                 self.readout = nn.Sequential(*layers, nn.Linear(size, c * h * d))
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 weights = self.readout(x).view(*x.shape[:2], h, d, c).softmax(-1)
                 return (weights * x[:, :, None, None, :]).sum(-1)
 

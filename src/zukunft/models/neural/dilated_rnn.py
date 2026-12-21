@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -45,15 +45,18 @@ class DilatedRNN(Neural):
 
     dilation: int = 2
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a GRU stack with increasing gaps between observations."""
         from torch import Tensor, nn
         from torch.nn import functional as F
 
+        from .network import Network
+
         h, d = shape.horizon, shape.outputs
 
-        class DilatedRNNNetwork(nn.Module):
+        class DilatedRNNNetwork(Network):
             def __init__(self, m: DilatedRNN):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.out = nn.Linear(w, h * d)
                 self.dilation = m.dilation
@@ -61,7 +64,9 @@ class DilatedRNN(Neural):
                     nn.GRU(1 if i == 0 else w, w, batch_first=True) for i in range(m.n_layers)
                 )
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 seq = x.reshape(-1, c, 1)
                 for j, rnn in enumerate(self.cells):

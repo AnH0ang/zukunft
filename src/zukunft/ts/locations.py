@@ -8,8 +8,8 @@ from typing import Any
 
 import polars as pl
 
-from .._expressions import numerical
-from .expressions import Column, Params, _alias, _input
+from ..base.expressions import numerical
+from .expressions import Column, Params, feature_alias, input_expr
 
 
 def energy_ratio_by_chunks(
@@ -46,7 +46,7 @@ def energy_ratio_by_chunks(
     >>> round(df.select(feature).item(), 4)
     0.1667
     """
-    y = _input(x)
+    y = input_expr(x)
 
     def one(opts: Mapping[str, Any]) -> pl.Expr:
         args = {**kwargs, **opts}
@@ -59,7 +59,7 @@ def energy_ratio_by_chunks(
         start = base * i + pl.min_horizontal(extra, i)
         count = base + (extra > i).cast(pl.UInt32)
         expr = y.slice(start, count).pow(2).sum() / y.pow(2).sum()
-        return expr.alias(_alias(x, "energy_ratio_by_chunks", **args))
+        return expr.alias(feature_alias(x, "energy_ratio_by_chunks", **args))
 
     if param is None or isinstance(param, Mapping):
         return one(param or {})
@@ -90,8 +90,8 @@ def first_location_of_maximum(x: Column) -> pl.Expr:
     >>> df.select(ts.first_location_of_maximum("value")).item()
     0.25
     """
-    y = _input(x)
-    return (y.arg_max() / y.len()).alias(_alias(x, "first_location_of_maximum"))
+    y = input_expr(x)
+    return (y.arg_max() / y.len()).alias(feature_alias(x, "first_location_of_maximum"))
 
 
 def first_location_of_minimum(x: Column) -> pl.Expr:
@@ -118,8 +118,8 @@ def first_location_of_minimum(x: Column) -> pl.Expr:
     >>> df.select(ts.first_location_of_minimum("value")).item()
     0.25
     """
-    y = _input(x)
-    return (y.arg_min() / y.len()).alias(_alias(x, "first_location_of_minimum"))
+    y = input_expr(x)
+    return (y.arg_min() / y.len()).alias(feature_alias(x, "first_location_of_minimum"))
 
 
 def index_mass_quantile(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -152,7 +152,7 @@ def index_mass_quantile(x: Column, param: Params = None, **kwargs: Any) -> pl.Ex
     >>> df.select(ts.index_mass_quantile("value", q=0.5)).item()
     0.5
     """
-    y = _input(x)
+    y = input_expr(x)
 
     def one(opts: Mapping[str, Any]) -> pl.Expr:
         args = {**kwargs, **opts}
@@ -160,7 +160,7 @@ def index_mass_quantile(x: Column, param: Params = None, **kwargs: Any) -> pl.Ex
         expr = pl.when(mass.sum() > 0).then(
             ((mass.cum_sum() / mass.sum() >= args["q"]).arg_true().first() + 1) / y.len()
         )
-        return expr.alias(_alias(x, "index_mass_quantile", **args))
+        return expr.alias(feature_alias(x, "index_mass_quantile", **args))
 
     if param is None or isinstance(param, Mapping):
         return one(param or {})
@@ -191,8 +191,8 @@ def last_location_of_maximum(x: Column) -> pl.Expr:
     >>> df.select(ts.last_location_of_maximum("value")).item()
     0.75
     """
-    y = _input(x)
-    return (1 - y.reverse().arg_max() / y.len()).alias(_alias(x, "last_location_of_maximum"))
+    y = input_expr(x)
+    return (1 - y.reverse().arg_max() / y.len()).alias(feature_alias(x, "last_location_of_maximum"))
 
 
 def last_location_of_minimum(x: Column) -> pl.Expr:
@@ -219,8 +219,8 @@ def last_location_of_minimum(x: Column) -> pl.Expr:
     >>> df.select(ts.last_location_of_minimum("value")).item()
     0.75
     """
-    y = _input(x)
-    return (1 - y.reverse().arg_min() / y.len()).alias(_alias(x, "last_location_of_minimum"))
+    y = input_expr(x)
+    return (1 - y.reverse().arg_min() / y.len()).alias(feature_alias(x, "last_location_of_minimum"))
 
 
 def number_cwt_peaks(x: Column, n: int) -> pl.Expr:
@@ -250,9 +250,9 @@ def number_cwt_peaks(x: Column, n: int) -> pl.Expr:
     >>> df.select(ts.number_cwt_peaks("value", 2)).item()
     3.0
     """
-    y = _input(x)
+    y = input_expr(x)
     return (numerical(y, "calculate", kind="number_cwt_peaks", params=json.dumps(dict(n=n)))).alias(
-        _alias(x, "number_cwt_peaks", n=n)
+        feature_alias(x, "number_cwt_peaks", n=n)
     )
 
 
@@ -282,9 +282,9 @@ def number_peaks(x: Column, n: int) -> pl.Expr:
     >>> df.select(ts.number_peaks("value", 2)).item()
     1
     """
-    y = _input(x)
+    y = input_expr(x)
     if n < 1:
         raise ValueError("number_peaks requires positive support n.")
     left = y.shift(1).rolling_max(n)
     right = y.reverse().shift(1).rolling_max(n).reverse()
-    return ((y > left) & (y > right)).sum().alias(_alias(x, "number_peaks", n=n))
+    return ((y > left) & (y > right)).sum().alias(feature_alias(x, "number_peaks", n=n))

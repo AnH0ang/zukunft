@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ._base import Statistical
+from .base import Statistical
 
 
 @dataclass(frozen=True)
@@ -47,8 +47,9 @@ class TSB(Statistical):
         if self.alpha_p is not None and not 0 <= self.alpha_p <= 1:
             raise ValueError("alpha_p must be between 0 and 1")
 
-    def _settings(self) -> dict[str, Any]:
-        args = super()._settings()
+    def settings(self) -> dict[str, Any]:
+        """Map the demand and occurrence smoothing parameters to the kernel inputs."""
+        args = super().settings()
         args["alpha"] = args.pop("alpha_d")
         args["beta"] = args.pop("alpha_p")
         return args

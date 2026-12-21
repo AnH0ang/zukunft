@@ -7,6 +7,10 @@ from zipfile import ZipFile
 import pytest
 
 from zukunft import datasets as ds
+from zukunft.datasets.archives import cached_file
+from zukunft.datasets.bundle import make_bundle
+from zukunft.datasets.competitions import read_tsf
+from zukunft.datasets.sources import SOURCES
 
 
 def test_synthetic():
@@ -31,7 +35,7 @@ def test_tsf_and_checksum(tmp_path):
     with ZipFile(archive, "w") as z:
         z.writestr("a.tsf", "@frequency hourly\n@horizon 2\n@data\na:1,?,3,4\nb:2,3,4\n")
     with ZipFile(archive) as z:
-        data = ds._tsf(z)
+        data = read_tsf(z)
     assert data["time"].to_list() == [-3, -2, -1, 0, -2, -1, 0]
     assert data["y"].to_list() == [1, None, 3, 4, 2, 3, 4]
     (tmp_path / "m3_monthly.zip").write_bytes(archive.getvalue())
@@ -40,7 +44,7 @@ def test_tsf_and_checksum(tmp_path):
     assert ds.catalog()["name"].n_unique() == ds.catalog().height
 
 
-def _local_source(monkeypatch, root, name, files):
+def local_source(monkeypatch, root, name, files):
     """Provide a real ZIP over file://, including the independent integrity hash."""
     import hashlib
 
@@ -49,7 +53,7 @@ def _local_source(monkeypatch, root, name, files):
         for path, text in files.items():
             archive.writestr(path, text)
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    monkeypatch.setitem(ds.SOURCES, name, (source.as_uri(), digest))
+    monkeypatch.setitem(SOURCES, name, (source.as_uri(), digest))
     return source
 
 
@@ -63,7 +67,7 @@ def _local_source(monkeypatch, root, name, files):
     ],
 )
 def test_archive_lengths_and_cache(monkeypatch, tmp_path, loader, source, freq, season):
-    published = _local_source(
+    published = local_source(
         monkeypatch,
         tmp_path,
         source,
@@ -93,13 +97,13 @@ def test_vn_sales(monkeypatch, tmp_path):
             + "\n"
         )
 
-    _local_source(
+    local_source(
         monkeypatch,
         tmp_path,
         "vn1-forecasting-competition",
         {"Phase 0 - Sales.csv": phase(0, 5), "Phase 1 - Sales.csv": phase(5, 18)},
     )
-    _local_source(
+    local_source(
         monkeypatch,
         tmp_path,
         "vn2-inventory-competition",
@@ -118,7 +122,7 @@ def test_retail_calendar(monkeypatch, tmp_path):
         values = ",".join(map(str, range(start, end)))
         return f"store_id,item_id,{headers}\nX,01,{values}\n"
 
-    _local_source(
+    local_source(
         monkeypatch,
         tmp_path,
         "m5",
@@ -130,7 +134,7 @@ def test_retail_calendar(monkeypatch, tmp_path):
 
 
 def test_hierarchical_and_multivariate(monkeypatch, tmp_path):
-    _local_source(
+    local_source(
         monkeypatch,
         tmp_path,
         "hierarchy",
@@ -144,7 +148,7 @@ def test_hierarchical_and_multivariate(monkeypatch, tmp_path):
     assert hier.info["matrix"].row(0) == ("total", 1, 1)
     assert hier.train.cutoff == 2
     assert hier.test.height == 12
-    _local_source(
+    local_source(
         monkeypatch,
         tmp_path,
         "long",
@@ -171,8 +175,8 @@ def test_invalid_dataset_specs(tmp_path):
     with pytest.raises(ValueError, match="dedicated"):
         ds.monash("m5")
     with pytest.raises(ValueError, match="Invalid dataset group"):
-        ds._cached("long", tmp_path, lambda _: None, "../outside")
+        cached_file("long", tmp_path, lambda _: None, "../outside")
     with pytest.raises(ValueError, match="positive"):
-        ds._bundle(ds.air_passengers().panel.frame, "sample", 0, 12, "1mo")
+        make_bundle(ds.air_passengers().panel.frame, "sample", 0, 12, "1mo")
     with pytest.raises(ValueError, match="no usable series"):
-        ds._bundle(ds.air_passengers().panel.frame.head(0), "sample", 1, 12, "1mo")
+        make_bundle(ds.air_passengers().panel.frame.head(0), "sample", 1, 12, "1mo")

@@ -33,7 +33,7 @@ _UNITS = {
 }
 
 
-def _duration(freq: str) -> tuple[int, str]:
+def parse_duration(freq: str) -> tuple[int, str]:
     match = re.fullmatch(r"([1-9]\d*)(ns|us|ms|s|m|h|d|w|mo|q|y|i)", freq)
     if not match:
         raise ValueError(
@@ -42,7 +42,7 @@ def _duration(freq: str) -> tuple[int, str]:
     return int(match[1]), match[2]
 
 
-def _family(unit: str) -> str:
+def frequency_family(unit: str) -> str:
     if unit == "i":
         return "index"
     return "months" if unit in ("mo", "q", "y") else "time"
@@ -53,17 +53,17 @@ def steps(value: Length, freq: str) -> int:
     if isinstance(value, int) and not isinstance(value, bool) and value >= 0:
         return value
     if isinstance(value, str):
-        n, u = _duration(value)
-        f, v = _duration(freq)
+        n, u = parse_duration(value)
+        f, v = parse_duration(freq)
         count, rem = divmod(n * _UNITS[u], f * _UNITS[v])
-        if _family(u) == _family(v) and not rem:
+        if frequency_family(u) == frequency_family(v) and not rem:
             return count
     raise ValueError(f"Length {value!r} must be a nonnegative whole number of steps of {freq}.")
 
 
 def offset(expr: pl.Expr, n: int, freq: str) -> pl.Expr:
     """Move a time expression by a signed number of steps."""
-    size, unit = _duration(freq)
+    size, unit = parse_duration(freq)
     if not n:
         return expr
     if unit == "i":
@@ -71,12 +71,12 @@ def offset(expr: pl.Expr, n: int, freq: str) -> pl.Expr:
     return expr.dt.offset_by(f"{size * n}{unit}")
 
 
-def _distance(start: pl.Expr, end: pl.Expr, freq: str, dtype: pl.DataType) -> pl.Expr:
-    size, unit = _duration(freq)
+def step_distance(start: pl.Expr, end: pl.Expr, freq: str, dtype: pl.DataType) -> pl.Expr:
+    size, unit = parse_duration(freq)
     if unit == "i":
         distance = end.cast(pl.Int64) - start.cast(pl.Int64)
         return distance if size == 1 else distance // size
-    if _family(unit) == "months":
+    if frequency_family(unit) == "months":
         months = (end.dt.year() - start.dt.year()) * 12 + end.dt.month() - start.dt.month()
         return months.cast(pl.Int64) // (size * _UNITS[unit])
     if unit in ("w", "d"):
@@ -86,7 +86,7 @@ def _distance(start: pl.Expr, end: pl.Expr, freq: str, dtype: pl.DataType) -> pl
     return (end - start).dt.total_nanoseconds() // (size * _UNITS[unit])
 
 
-def _names(schema: pl.Schema, names: Names | None) -> tuple[str, ...]:
+def resolve_names(schema: pl.Schema, names: Names | None) -> tuple[str, ...]:
     if names is None:
         return ()
     if isinstance(names, str):
@@ -96,14 +96,14 @@ def _names(schema: pl.Schema, names: Names | None) -> tuple[str, ...]:
     return tuple(names)
 
 
-def _reserved(name: str) -> bool:
+def reserved_names(name: str) -> bool:
     return name in _RESERVED or bool(
         re.search(r"_lag\d+$", name) or re.fullmatch(r"q\d+(?:\.\d+)?", name)
     )
 
 
 @dataclass(frozen=True, eq=False)
-class _Offsets(Mapping[str, int]):
+class Offsets(Mapping[str, int]):
     """Immutable offsets that also survive pickle serialization."""
 
     pairs: tuple[tuple[str, int], ...]
@@ -264,7 +264,7 @@ class Panel:
             ("known", known),
             ("observed", observed),
         ):
-            attrs[role] = _names(schema, names)
+            attrs[role] = resolve_names(schema, names)
             occupied.extend(attrs[role])
         if not attrs["keys"]:
             raise ValueError("Panel needs at least one key column.")
@@ -276,14 +276,14 @@ class Panel:
             if occupied.count(name) > 1:
                 raise ValueError(f"Panel column {name!r} has duplicate roles. Assign it only once.")
         for name in schema:
-            if _reserved(name) and not (name == "level" and _hierarchy is not None):
+            if reserved_names(name) and not (name == "level" and _hierarchy is not None):
                 raise ValueError(
                     f"Panel column {name!r} is reserved. Rename it before constructing the panel."
                 )
         for name in (target, weight):
             if name is not None and not (schema[name].is_numeric() or schema[name] == pl.Null):
                 raise ValueError(f"Panel column {name!r} must be numeric.")
-        unit = _duration(freq)[1]
+        unit = parse_duration(freq)[1]
         dtype = schema[time]
         if dtype.is_integer():
             if unit != "i":
@@ -299,7 +299,7 @@ class Panel:
                 if name not in attrs[role]:
                     raise ValueError(f"Panel {opt} for {name!r} requires a {role} column.")
                 pairs.append((name, steps(value, freq)))
-            attrs[opt] = _Offsets(tuple(pairs))
+            attrs[opt] = Offsets(tuple(pairs))
         for name, value in attrs.items():
             object.__setattr__(self, name, value)
 
@@ -311,7 +311,8 @@ class Panel:
         )
 
     @property
-    def _dtype(self) -> pl.DataType:
+    def dtype(self) -> pl.DataType:
+        """Return the data type of the time column."""
         return self.frame.collect_schema()[self.time]
 
     def replace(self, **changes: Any) -> Panel:
@@ -324,7 +325,8 @@ class Panel:
         # the same data in the input's original row order.
         return {k: v for k, v in vars(self).items() if k not in ("_masked", "_starts")}
 
-    def _cutoffs(self) -> pl.LazyFrame:
+    def cutoffs(self) -> pl.LazyFrame:
+        """Resolve the last training timestamp for each series."""
         time = pl.col(self.time)
         if self.cutoff in (None, "series", "latest"):
             last = time.filter(pl.col(self.target).is_not_null()).max().alias("cutoff")
@@ -336,22 +338,24 @@ class Panel:
             cuts = (
                 source.select(self.keys)
                 .unique()
-                .with_columns(pl.lit(self.cutoff).cast(self._dtype).alias("cutoff"))
+                .with_columns(pl.lit(self.cutoff).cast(self.dtype).alias("cutoff"))
             )
         return cuts.sort(self.keys)
 
-    def _with_cutoff(self, frame: pl.LazyFrame | None = None) -> pl.LazyFrame:
+    def with_cutoff(self, frame: pl.LazyFrame | None = None) -> pl.LazyFrame:
+        """Attach each series cutoff to its rows."""
         if self.cutoff in (None, "series", "latest"):
             last = pl.col(self.time).filter(pl.col(self.target).is_not_null()).max()
             cut = last if self.cutoff == "latest" else last.over(self.keys)
         else:
-            cut = pl.lit(self.cutoff).cast(self._dtype)
+            cut = pl.lit(self.cutoff).cast(self.dtype)
         return (self.frame if frame is None else frame).with_columns(cut.alias("cutoff"))
 
-    def _indexed(self, *, sort: bool = True) -> pl.LazyFrame:
-        index = _distance(pl.col("cutoff"), pl.col(self.time), self.freq, self._dtype)
+    def indexed(self, *, sort: bool = True) -> pl.LazyFrame:
+        """Index observations relative to the cutoff, starting the forecast at step one."""
+        index = step_distance(pl.col("cutoff"), pl.col(self.time), self.freq, self.dtype)
         source = self._masked if not sort else self.frame
-        frame = self._with_cutoff(source).with_columns(index.alias("__step"))
+        frame = self.with_cutoff(source).with_columns(index.alias("__step"))
         # as_of already sorted its public plan. Neither appended column
         # changes row order, and any frame replacement invalidates _masked.
         return frame if not sort or self._masked is not None else frame.sort(*self.keys, self.time)
@@ -368,16 +372,18 @@ class Panel:
         }
         if self.weight:
             limits[self.weight] = 0
-        calendar = _family(_duration(self.freq)[1]) == "months"
+        calendar = frequency_family(parse_duration(self.freq)[1]) == "months"
 
         def available(n: int) -> pl.Expr:
             if calendar and n:
                 # February can be shorter than the month on either side.
-                return _distance(pl.col("cutoff"), pl.col(self.time), self.freq, self._dtype) <= n
+                return (
+                    step_distance(pl.col("cutoff"), pl.col(self.time), self.freq, self.dtype) <= n
+                )
             return pl.col(self.time) <= offset(pl.col("cutoff"), n, self.freq)
 
         frame = (
-            panel._with_cutoff()
+            panel.with_cutoff()
             .with_columns(
                 pl.when(available(n)).then(pl.col(name)).alias(name) for name, n in limits.items()
             )
@@ -391,10 +397,10 @@ class Panel:
         return result
 
     def _grid(self, frame: pl.LazyFrame, start: pl.Expr, end: pl.Expr) -> pl.LazyFrame:
-        dtype = self._dtype
+        dtype = self.dtype
         if dtype.is_integer():
             grid = pl.int_ranges(
-                start.cast(pl.Int64), end.cast(pl.Int64) + 1, _duration(self.freq)[0]
+                start.cast(pl.Int64), end.cast(pl.Int64) + 1, parse_duration(self.freq)[0]
             )
         elif dtype == pl.Date:
             grid = pl.date_ranges(start, end, self.freq)
@@ -409,18 +415,19 @@ class Panel:
             .with_columns(pl.col(self.time).cast(dtype))
         )
 
-    def _future(self, h: Length) -> pl.LazyFrame:
+    def future(self, h: Length) -> pl.LazyFrame:
+        """Build the key and time grid for the requested forecast horizon."""
         n = steps(h, self.freq)
         cut = pl.col("cutoff")
-        size, unit = _duration(self.freq)
-        if _family(unit) == "months":
+        size, unit = parse_duration(self.freq)
+        if frequency_family(unit) == "months":
             # Use the series' original day as the anchor. Offsetting a February
             # cutoff directly would shift a January 31 series onto March 28.
             origin = pl.col("_zk_origin")
-            delta = _distance(origin, cut, self.freq, self._dtype) + pl.col("step")
+            delta = step_distance(origin, cut, self.freq, self.dtype) + pl.col("step")
             period = pl.concat_str(delta * size, pl.lit(unit))
             return (
-                self._with_cutoff()
+                self.with_cutoff()
                 .group_by(self.keys)
                 .agg(pl.col(self.time).min().alias("_zk_origin"), cut.first())
                 .with_columns(pl.int_ranges(1, n + 1, dtype=pl.UInt32).alias("step"))
@@ -429,7 +436,7 @@ class Panel:
                 .sort(*self.keys, self.time)
             )
         return (
-            self._grid(self._cutoffs(), cut, offset(cut, n, self.freq))
+            self._grid(self.cutoffs(), cut, offset(cut, n, self.freq))
             .filter(pl.col(self.time) > cut)
             .with_columns(
                 pl.col(self.time).cum_count().over(self.keys, order_by=self.time).alias("step")
@@ -437,9 +444,10 @@ class Panel:
             .sort(*self.keys, self.time)
         )
 
-    def _history_grid(self) -> pl.LazyFrame:
+    def history_grid(self) -> pl.LazyFrame:
+        """Build a complete time grid from each series start through its cutoff."""
         limits = (
-            self._with_cutoff()
+            self.with_cutoff()
             .group_by(self.keys)
             .agg(pl.col(self.time).min().alias("_zk_start"), pl.col("cutoff").first())
         )
@@ -453,7 +461,7 @@ class Panel:
         if future and self.cutoff not in (None, "series", "latest"):
             # A future grid cannot intersect the training history. Keep
             # historical rows out of the membership lookup altogether.
-            existing = existing.filter(pl.col(self.time) > pl.lit(self.cutoff).cast(self._dtype))
+            existing = existing.filter(pl.col(self.time) > pl.lit(self.cutoff).cast(self.dtype))
         new = grid.select(index).join(
             existing.select(index), on=index, how="anti", nulls_equal=True
         )
@@ -466,13 +474,13 @@ class Panel:
 
     def extend(self, h: Length) -> Panel:
         """Add missing future rows through horizon h, copying static attributes."""
-        return self._add_rows(self._future(h), future=True)
+        return self._add_rows(self.future(h), future=True)
 
     def aggregate(
         self, hier: Any, method: str = "sum", covariates: Mapping[str, Any] | None = None
     ) -> Panel:
         """Add aggregate series at each hierarchy level."""
-        return hier._aggregate(self, method=method, covariates=covariates)
+        return hier.aggregate_panel(self, method=method, covariates=covariates)
 
     def featurize(self, features: Sequence[Any], step: Length = 1) -> pl.LazyFrame:
         """Build the role-safe feature frame with lags clamped at step."""
@@ -484,9 +492,9 @@ class Panel:
         """Report grid, coverage and static attribute problems by series."""
         t = pl.col(self.time)
         index = [*self.keys, self.time]
-        hist = self._with_cutoff().filter((t <= pl.col("cutoff")).fill_null(True))
-        size, unit = _duration(self.freq)
-        fixed_grid = unit == "i" or (self._dtype == pl.Date and unit in {"w", "d"})
+        hist = self.with_cutoff().filter((t <= pl.col("cutoff")).fill_null(True))
+        size, unit = parse_duration(self.freq)
+        fixed_grid = unit == "i" or (self.dtype == pl.Date and unit in {"w", "d"})
         if (
             fixed_grid
             and size == 1
@@ -535,7 +543,7 @@ class Panel:
             )
         else:
             actual = hist.select(index).drop_nulls(self.time).unique()
-            grid = self._history_grid().drop_nulls(self.time)
+            grid = self.history_grid().drop_nulls(self.time)
             for left, right, name in ((grid, actual, "gaps"), (actual, grid, "off_grid")):
                 counts = (
                     left.join(right, how="anti", on=index, nulls_equal=True)
@@ -567,7 +575,7 @@ class Panel:
         # which case validate() counts distinct slots in the general plan.
         t = pl.col(self.time)
         y = pl.col(self.target)
-        cutoff = pl.lit(self.cutoff).cast(self._dtype)
+        cutoff = pl.lit(self.cutoff).cast(self.dtype)
         delta = pl.col("_zk_delta")
         return (
             frame.filter((t <= cutoff).fill_null(True))
@@ -584,18 +592,19 @@ class Panel:
             .collect()
         )
 
-    def _expanding_starts(self, last: Cutoff) -> pl.DataFrame | None:
+    def expanding_starts(self, last: Cutoff) -> pl.DataFrame | None:
+        """Find common series starts that can be reused across expanding folds."""
         # A complete, immutable unit grid stays complete at every earlier
         # cutoff. Verify its timestamps and null counts once. Keep only the
         # start times, never target values or full-history statistics.
         if (
             self._eager_height is None
             or self.static
-            or not (self.freq == "1i" or (self.freq == "1d" and self._dtype == pl.Date))
+            or not (self.freq == "1i" or (self.freq == "1d" and self.dtype == pl.Date))
         ):
             return None
         spans = self.replace(cutoff=last)._unit_spans(self.frame)
-        end = pl.lit(last).cast(self._dtype).cast(pl.Int64)
+        end = pl.lit(last).cast(self.dtype).cast(pl.Int64)
         incomplete = (
             pl.col("_uncertain")
             | (pl.col("length") != pl.col("_rows"))
@@ -605,14 +614,15 @@ class Panel:
             return None
         return spans.select(*self.keys, "_start")
 
-    def _fold(self, cutoff: Cutoff, starts: pl.DataFrame | None) -> Panel:
+    def fold(self, cutoff: Cutoff, starts: pl.DataFrame | None) -> Panel:
+        """Create an as-of panel with optional precomputed starts for validation."""
         train = self.as_of(cutoff)
         if starts is not None:
             object.__setattr__(train, "_starts", starts)
         return train
 
     def _validate_unit_grid(self, frame: pl.LazyFrame) -> pl.DataFrame | None:
-        cutoff = pl.lit(self.cutoff).cast(self._dtype)
+        cutoff = pl.lit(self.cutoff).cast(self.dtype)
         if self._starts is None:
             observed = self._unit_spans(frame)
             if observed["_uncertain"].any():
@@ -644,7 +654,7 @@ class Panel:
         y = pl.col(self.target).cast(pl.Float64)
         demand = y.filter(y != 0)
         return (
-            self._with_cutoff()
+            self.with_cutoff()
             .filter(pl.col(self.time) <= pl.col("cutoff"))
             .group_by(self.keys)
             .agg(

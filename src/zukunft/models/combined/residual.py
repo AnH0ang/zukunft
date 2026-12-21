@@ -7,12 +7,13 @@ from typing import Any
 
 import polars as pl
 
+from ...base.batches import inputs
 from ...panel import Panel
-from ._base import _Nested
+from .base import BaseNestedModel
 
 
 @dataclass(frozen=True)
-class Residual(_Nested):
+class Residual(BaseNestedModel):
     """Model the one-step errors left by the base model.
 
     Parameters
@@ -42,7 +43,8 @@ class Residual(_Nested):
     transforms: tuple = ()
 
     @staticmethod
-    def _residual_panel(p: Panel, base: Any) -> Panel:
+    def residual_panel(p: Panel, base: Any) -> Panel:
+        """Replace the target with the base model’s one-step residuals."""
         residuals = base.residuals().select(*p.keys, p.time, "residual")
         return p.replace(
             frame=p.frame.drop(p.target)
@@ -57,19 +59,20 @@ class Residual(_Nested):
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve inputs of both the base model and its correction."""
-        from ..._engine import inputs
-
         return tuple(dict.fromkeys((*inputs(self.base, panel), *inputs(self.model, panel))))
 
-    def _fit(self, panel: Panel, h: int, q: tuple) -> tuple:
+    def fit_members(self, panel: Panel, h: int, q: tuple) -> tuple:
+        """Fit the base model and then train the correction on its residuals."""
         from ...forecaster import Forecaster
 
         base = Forecaster({"inner": self.base}).fit(panel, h, q)
-        residuals = self._residual_panel(panel, base)
+        residuals = self.residual_panel(panel, base)
         return base, Forecaster({"inner": self.model}).fit(residuals, h, q)
 
-    def _panels(self, panel: Panel, fits: tuple) -> tuple[Panel, Panel]:
-        return panel, self._residual_panel(panel, fits[0])
+    def panels(self, panel: Panel, fits: tuple) -> tuple[Panel, Panel]:
+        """Supply the original panel and its residuals to the respective models."""
+        return panel, self.residual_panel(panel, fits[0])
 
-    def _reduce(self, values: pl.Expr) -> pl.Expr:
+    def reduce_values(self, values: pl.Expr) -> pl.Expr:
+        """Add the predicted correction to the base forecast."""
         return values.sum()

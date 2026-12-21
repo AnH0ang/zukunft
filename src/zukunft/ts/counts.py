@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from .expressions import Column, _alias, _input
+from .expressions import Column, feature_alias, input_expr
 
 
 def count_above(x: Column, t: float) -> pl.Expr:
@@ -32,8 +32,8 @@ def count_above(x: Column, t: float) -> pl.Expr:
     >>> df.select(ts.count_above("value", 2)).item()
     0.75
     """
-    y = _input(x)
-    return ((y >= t).mean()).alias(_alias(x, "count_above", t=t))
+    y = input_expr(x)
+    return ((y >= t).mean()).alias(feature_alias(x, "count_above", t=t))
 
 
 def count_above_mean(x: Column) -> pl.Expr:
@@ -59,8 +59,8 @@ def count_above_mean(x: Column) -> pl.Expr:
     >>> df.select(ts.count_above_mean("value")).item()
     3
     """
-    y = _input(x)
-    return ((y > y.mean()).sum()).alias(_alias(x, "count_above_mean"))
+    y = input_expr(x)
+    return ((y > y.mean()).sum()).alias(feature_alias(x, "count_above_mean"))
 
 
 def count_below(x: Column, t: float) -> pl.Expr:
@@ -88,8 +88,8 @@ def count_below(x: Column, t: float) -> pl.Expr:
     >>> df.select(ts.count_below("value", 2)).item()
     0.75
     """
-    y = _input(x)
-    return ((y <= t).mean()).alias(_alias(x, "count_below", t=t))
+    y = input_expr(x)
+    return ((y <= t).mean()).alias(feature_alias(x, "count_below", t=t))
 
 
 def count_below_mean(x: Column) -> pl.Expr:
@@ -115,8 +115,8 @@ def count_below_mean(x: Column) -> pl.Expr:
     >>> df.select(ts.count_below_mean("value")).item()
     2
     """
-    y = _input(x)
-    return ((y < y.mean()).sum()).alias(_alias(x, "count_below_mean"))
+    y = input_expr(x)
+    return ((y < y.mean()).sum()).alias(feature_alias(x, "count_below_mean"))
 
 
 def longest_strike_above_mean(x: Column) -> pl.Expr:
@@ -143,10 +143,10 @@ def longest_strike_above_mean(x: Column) -> pl.Expr:
     >>> df.select(ts.longest_strike_above_mean("value")).item()
     3
     """
-    y = _input(x)
+    y = input_expr(x)
     runs = (y > y.mean()).rle()
     lengths = runs.struct.field("len").filter(runs.struct.field("value"))
-    return lengths.max().fill_null(0).alias(_alias(x, "longest_strike_above_mean"))
+    return lengths.max().fill_null(0).alias(feature_alias(x, "longest_strike_above_mean"))
 
 
 def longest_strike_below_mean(x: Column) -> pl.Expr:
@@ -173,10 +173,10 @@ def longest_strike_below_mean(x: Column) -> pl.Expr:
     >>> df.select(ts.longest_strike_below_mean("value")).item()
     1
     """
-    y = _input(x)
+    y = input_expr(x)
     runs = (y < y.mean()).rle()
     lengths = runs.struct.field("len").filter(runs.struct.field("value"))
-    return lengths.max().fill_null(0).alias(_alias(x, "longest_strike_below_mean"))
+    return lengths.max().fill_null(0).alias(feature_alias(x, "longest_strike_below_mean"))
 
 
 def number_crossing_m(x: Column, m: float) -> pl.Expr:
@@ -204,8 +204,8 @@ def number_crossing_m(x: Column, m: float) -> pl.Expr:
     >>> df.select(ts.number_crossing_m("value", 2)).item()
     2
     """
-    y = _input(x)
-    return (((y > m) != (y.shift(1) > m)).sum()).alias(_alias(x, "number_crossing_m", m=m))
+    y = input_expr(x)
+    return (((y > m) != (y.shift(1) > m)).sum()).alias(feature_alias(x, "number_crossing_m", m=m))
 
 
 def range_count(x: Column, min: float, max: float) -> pl.Expr:
@@ -235,9 +235,9 @@ def range_count(x: Column, min: float, max: float) -> pl.Expr:
     >>> df.select(ts.range_count("value", 0, 2)).item()
     2
     """
-    y = _input(x)
+    y = input_expr(x)
     return (y.is_between(min, max, closed="left").sum()).alias(
-        _alias(x, "range_count", min=min, max=max)
+        feature_alias(x, "range_count", min=min, max=max)
     )
 
 
@@ -266,5 +266,5 @@ def value_count(x: Column, value: float) -> pl.Expr:
     >>> df.select(ts.value_count("value", 2)).item()
     2
     """
-    y = _input(x)
-    return ((y == value).sum()).alias(_alias(x, "value_count", value=value))
+    y = input_expr(x)
+    return ((y == value).sum()).alias(feature_alias(x, "value_count", value=value))

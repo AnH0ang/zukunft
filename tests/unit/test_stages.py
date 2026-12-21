@@ -105,7 +105,7 @@ def test_diff():
     stage = tr.diff(2)
     scaled, state = tr.fit_transforms([stage], p)
     assert scaled.frame.collect()["y"].to_list()[:6] == [None, None, 2, 2, 2, None]
-    pred = p._future(4).select("k", "t", pl.lit(2.0).alias("pred")).collect()
+    pred = p.future(4).select("k", "t", pl.lit(2.0).alias("pred")).collect()
     out = tr.invert_transforms([stage], pred, state, p)
     assert out["pred"].to_list() == [6, 7, 8, 9, 10, 12, 12, 14]
 
@@ -127,7 +127,7 @@ def test_replaced_stages_keep_their_behavior_and_independent_state():
     )
 
     # Undo the lag on the scaled history before restoring the original units.
-    pred = p._future(2).select("k", "t", pl.lit(0.5).alias("pred")).collect()
+    pred = p.future(2).select("k", "t", pl.lit(0.5).alias("pred")).collect()
     assert tr.invert_transforms(stages, pred, state, p)["pred"].to_list() == [6, 7, 12, 14]
     assert original.fit(p).collect()["center"].to_list() == [3.0, 6.0]
 
@@ -176,7 +176,7 @@ def test_native_transform_roundtrips_and_extrapolation():
     trend = tr.detrend()
     residuals, states = tr.fit_transforms([trend], p)
     assert residuals.frame.collect()["y"].to_list() == pytest.approx([0] * 12)
-    zero = p._future(2).select("k", "t", pl.lit(0.0).alias("pred")).collect()
+    zero = p.future(2).select("k", "t", pl.lit(0.0).alias("pred")).collect()
     assert tr.invert_transforms([trend], zero, states, p)["pred"].to_list() == pytest.approx(
         [7, 8, 14, 16]
     )
@@ -196,7 +196,7 @@ def test_running_scale_rebases_lags_and_labels_together():
     )
     assert row.select("y_lag1", "y_lag3").collect().row(0) == pytest.approx([4 / 3.5, 3 / 3.5])
     assert direct.frame.collect()["y"][5] == pytest.approx(6 / 3.5)
-    pred = p._future(1).select("k", "t", pl.lit(1.0).alias("pred")).collect()
+    pred = p.future(1).select("k", "t", pl.lit(1.0).alias("pred")).collect()
     assert tr.invert_transforms([stage], pred, state, p)["pred"].to_list() == [5.5, 11.0]
 
 
@@ -221,12 +221,14 @@ def test_nontarget_scaling_and_flagged_rows():
     scaled, state = tr.fit_transforms([stage], p)
     assert scaled.frame.collect()["x"].mean() == pytest.approx(0.0)
     assert scaled.frame.collect()["s"].to_list() == ["A"] * 6 + ["B"] * 6
-    pred = p._future(2).select("k", "t", pl.lit(4.0).alias("pred")).collect()
+    pred = p.future(2).select("k", "t", pl.lit(4.0).alias("pred")).collect()
     assert_frame_equal(tr.invert_transforms([stage], pred, state, p), pred)
     _, stats = tr.fit_transforms([tr.scale(by=p.keys)], p)
     assert stats["scale"]["center"].to_list() == [3.0, 6.0]
-    noop = tr.plan_transforms([tr.scale(on="s")], p)
-    assert_frame_equal(noop.frame.collect(), p.frame.collect())
+    noop = [tr.scale(on="s")]
+    fitted, _ = tr.fit_transforms(noop, p)
+    assert_frame_equal(fitted.frame.collect(), p.frame.collect())
+    assert_frame_equal(tr.plan_transforms(noop, p).frame.collect(), p.frame.collect())
 
 
 def test_custom_transform_protocol_and_diagnostics():
@@ -252,7 +254,18 @@ def test_custom_transform_protocol_and_diagnostics():
                 .drop("mean")
             )
 
-    tr.check_transform(Center(), example())
+    p = example().as_of(4)
+    tr.check_transform(Center(), p)
+    stages = [tr.log1p(), Center()]
+    fitted, state = tr.fit_transforms(stages, p)
+    planned = tr.plan_transforms(stages, p)
+    assert_frame_equal(
+        planned.frame.sort("k", "t").collect(), fitted.frame.sort("k", "t").collect()
+    )
+    later = example().as_of(5)
+    updated = tr.apply_transforms(stages, later, state)
+    expected = later.frame.with_columns(pl.col("y").log1p() - state["center"].item())
+    assert_frame_equal(updated.frame.sort("k", "t").collect(), expected.sort("k", "t").collect())
     with pytest.raises(ValueError, match="round trip"):
         tr.check_transform(tr.custom([], pl.col("y") + 1, pl.col("y")), example())
     with pytest.raises(ValueError, match="increasing"):
@@ -275,11 +288,9 @@ def test_log_smearing_corrects_only_the_mean():
     stage = tr.log1p(bias="smearing")
     _, state = tr.fit_transforms([stage], p)
     insample = p.frame.select("k", "t", ((pl.col("y") + 1) / 2 - 1).alias("pred")).collect()
-    tr.smearing(state, [stage], p, insample)
+    tr.smearing(state, [stage], p, lambda panel: insample)
     pred = (
-        p._future(1)
-        .select("k", "t", pl.lit(0.0).alias("pred"), pl.lit(0.0).alias("q0.5"))
-        .collect()
+        p.future(1).select("k", "t", pl.lit(0.0).alias("pred"), pl.lit(0.0).alias("q0.5")).collect()
     )
     out = tr.invert_transforms([stage], pred, state, p)
     assert out["pred"].to_list() == [1.0, 1.0]

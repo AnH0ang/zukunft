@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -47,18 +47,23 @@ class MLP(Neural):
 
     _sample_windows = True
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a dense network over the target history and available covariates."""
         import torch
         from torch import Tensor, nn
 
-        class Perceptron(nn.Module):
+        from .network import Network
+
+        c, h, d, _, roles = shape
+
+        class Perceptron(Network):
             """Use one nonlinear projection of the entire available window."""
 
-            encodes_covariates = True
+            handles_covariates = True
 
-            def __init__(self, m: MLP, c: int, h: int, d: int, roles: tuple[int, int, int]):
-                super().__init__()
-                self.h, self.d, self.roles = h, d, roles
+            def __init__(self, m: MLP):
+                super().__init__(shape)
+                self.roles = roles
                 stat, known, hist = roles
                 size = c * (1 + hist) + (c + h) * known + stat
                 layers: list[nn.Module] = []
@@ -79,7 +84,7 @@ class MLP(Neural):
                 values = torch.cat((x.flatten(0, 1), hist.flatten(1), known.flatten(1), stat), -1)
                 return self.layers(values).reshape(*x.shape[:2], self.h, self.d)
 
-        return Perceptron(self, shape.context, shape.horizon, shape.outputs, shape.roles)
+        return Perceptron(self)
 
 
 def mlp(trial: Any) -> MLP:

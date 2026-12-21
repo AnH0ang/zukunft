@@ -7,14 +7,12 @@ from dataclasses import dataclass
 
 import polars as pl
 
-from ...features import (
-    _rolling_source,
-)
+from ...features import rolling_source
 from ...panel import Panel
-from ._base import Tabular
-from ._estimators import quantile_params
-from ._fitted import _Fitted
-from ._frames import _positive, _training_grid
+from .base import Tabular
+from .estimators import adapter
+from .fitted import FittedTabular
+from .frames import positive_steps, training_grid
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,34 +88,38 @@ class Direct(Tabular):
         if isinstance(self.block, int) and self.block < 1:
             raise ValueError("Direct block must be positive or 'all'")
 
-    def _plan(self, p: Panel, h: int) -> dict[int, list[int]]:
+    def plan(self, p: Panel, h: int) -> dict[int, list[int]]:
+        """Group horizon steps by the last step in each estimator's block."""
         if self.steps:
-            chosen = sorted(_positive(x, p.freq) for x in self.steps)
+            chosen = sorted(positive_steps(x, p.freq) for x in self.steps)
             if chosen[-1] > h or len(set(chosen)) != len(chosen):
                 raise ValueError("Direct steps must be distinct and inside h")
             return {n: [n] for n in chosen}
-        width = h if self.block == "all" else _positive(self.block, p.freq)
+        width = h if self.block == "all" else positive_steps(self.block, p.freq)
         return {
             min(i + width, h): list(range(i + 1, min(i + width, h) + 1)) for i in range(0, h, width)
         }
 
-    def _clamp(self, panel: Panel, step: int, h: int | None) -> int:
+    def clamp(self, panel: Panel, step: int, h: int | None) -> int:
+        """Return the last step of the block that contains the requested step."""
         if not h:
             return step
-        return next(n for n, ss in self._plan(panel, h).items() if step in ss)
+        return next(end for end, block in self.plan(panel, h).items() if step in block)
 
-    def _check_quantile(self, q: float) -> None:
-        quantile_params(self.estimator, q)
+    def check_quantile(self, q: float) -> None:
+        """Check that the estimator can optimize the requested quantile."""
+        adapter(self.estimator).quantile_params(q)
 
-    def _training_frames(self, fitted: _Fitted) -> Iterator[tuple[int, pl.DataFrame]]:
+    def training_frames(self, fitted: FittedTabular) -> Iterator[tuple[int, pl.DataFrame]]:
+        """Build each block's training rows and cache reusable future features."""
         if len(fitted.plan) == 1:
-            yield from super()._training_frames(fitted)
+            yield from super().training_frames(fitted)
             return
         panel, names, h = fitted.training, fitted.names, fitted.h
-        grid = _training_grid(panel, h)
+        grid = training_grid(panel, h)
         training = panel.replace(frame=grid)
         future_steps = None
-        if panel.known and panel._masked is not None and _rolling_source(panel) is None:
+        if panel.known and panel._masked is not None and rolling_source(panel) is None:
             future_steps = grid["__step"]
         for clamp, forecast_steps in fitted.plan.items():
             features = None
@@ -125,26 +127,29 @@ class Direct(Tabular):
                 # The feature pass for training already evaluated the future
                 # covariates on the masked panel. Keep only the rows assigned
                 # to this estimator, never the full training matrix.
-                matrix = self._inputs(training, names, clamp).collect()
+                matrix = self.feature_inputs(training, names, clamp).collect()
                 fitted.future_rows[clamp] = matrix[future_steps.is_in(forecast_steps).arg_true()]
                 features = matrix.lazy()
             yield (
                 clamp,
-                self._frame(training, names, clamp, h, indexed=True, features=features).collect(),
+                self.training_rows(
+                    training, names, clamp, h, indexed=True, features=features
+                ).collect(),
             )
 
-    def _predict(
+    def predict_steps(
         self,
-        fitted: _Fitted,
+        fitted: FittedTabular,
         panel: Panel,
         h: int,
         quantiles: Sequence[float],
         errors: pl.DataFrame | None,
     ) -> pl.DataFrame:
+        """Predict each block, reusing cached features for the original horizon."""
         if panel is fitted.training and h == fitted.h and fitted.future_rows:
             parts = [
-                fitted._run(frame, [*panel.keys, panel.time], clamp, quantiles)
+                fitted.predict_groups(frame, [*panel.keys, panel.time], clamp, quantiles)
                 for clamp, frame in fitted.future_rows.items()
             ]
-            return fitted._finish(panel, parts)
-        return super()._predict(fitted, panel, h, quantiles, errors)
+            return fitted.combine_predictions(panel, parts)
+        return super().predict_steps(fitted, panel, h, quantiles, errors)

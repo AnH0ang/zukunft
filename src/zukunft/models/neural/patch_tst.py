@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -77,10 +77,15 @@ class PatchTST(Neural):
         if min(self.patch_len, self.stride, self.linear_hidden_size) <= 0:
             raise ValueError("patch_len, stride and linear_hidden_size must be positive")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a transformer over overlapping patches of each series."""
         import torch
         from torch import Tensor, nn
         from torch.nn import functional as F
+
+        from .network import Network
+
+        c, h, d, _, _ = shape
 
         class PatchLayer(nn.Module):
             def __init__(self, m: PatchTST):
@@ -113,13 +118,11 @@ class PatchTST(Neural):
                 x = x + self.dropout(self.feed_forward(x))
                 return self.after_ff(x.transpose(1, 2)).transpose(1, 2), logits
 
-        class PatchEncoder(nn.Module):
+        class PatchEncoder(Network):
             """Normalize each series, encode overlapping patches and restore the original scale."""
 
-            def __init__(self, m: PatchTST, c: int, h: int, d: int):
-                super().__init__()
-                self.h = h
-                self.d = d
+            def __init__(self, m: PatchTST):
+                super().__init__(shape)
                 self.patch = min(c + m.stride, m.patch_len)
                 self.step = m.stride
                 count = (c - self.patch) // self.step + 2
@@ -130,7 +133,9 @@ class PatchTST(Neural):
                 self.layers = nn.ModuleList(PatchLayer(m) for _ in range(m.n_layers))
                 self.readout = nn.Linear(w * count, h * d)
 
-            def forward(self, x: Tensor, mask: Tensor | None = None) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 level = x[..., -1:]
                 scale = (x.var(dim=-1, correction=0, keepdim=True) + 1e-5).sqrt().detach()
                 z = F.pad((x - level) / scale, (0, self.step), mode="replicate")
@@ -143,7 +148,7 @@ class PatchTST(Neural):
                 y = self.readout(encoded) * scale + level
                 return y.unflatten(-1, (self.h, self.d))
 
-        return PatchEncoder(self, shape.context, shape.horizon, shape.outputs)
+        return PatchEncoder(self)
 
 
 def patchtst(trial: Any) -> PatchTST:

@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import polars as pl
 
-from ._utils import F, Spec, collect, qcols
+from .base import Spec
+from .base.frames import F, collect, qcols
 from .panel import Panel
 
 if TYPE_CHECKING:
@@ -18,7 +19,7 @@ if TYPE_CHECKING:
 __all__ = ["Hierarchy"]
 
 
-def _label(level: Sequence[str]) -> str:
+def level_label(level: Sequence[str]) -> str:
     return "/".join(level) or "total"
 
 
@@ -50,7 +51,7 @@ class Hierarchy:
         groups = tuple((s,) if isinstance(s, str) else tuple(s) for s in levels)
         if not groups or not groups[-1] or len(set(groups)) != len(groups):
             raise ValueError("Hierarchy needs unique levels ending in nonempty bottom keys")
-        if len(set(map(_label, groups))) != len(groups):
+        if len(set(map(level_label, groups))) != len(groups):
             raise ValueError("Hierarchy level labels must be unique. Rename ambiguous columns.")
         if any(len(set(g)) != len(g) for g in groups):
             raise ValueError("Duplicate column within hierarchy level")
@@ -84,12 +85,13 @@ class Hierarchy:
             dict.fromkeys((*self.levels[-1], *(v for level in self.levels for v in level)))
         )
 
-    def _links(self, base: pl.LazyFrame) -> pl.LazyFrame:
+    def links(self, base: pl.LazyFrame) -> pl.LazyFrame:
+        """Map each bottom series to its parent at every aggregation level."""
         dims = self.dimensions
         return pl.concat(
             [
                 base.select(
-                    pl.lit(_label(level), dtype=pl.Categorical).alias("level"),
+                    pl.lit(level_label(level), dtype=pl.Categorical).alias("level"),
                     *(
                         pl.col(c)
                         if c in level or level == self.levels[-1]
@@ -127,14 +129,14 @@ class Hierarchy:
         if panel._hierarchy is not None:
             if panel._hierarchy != self:
                 raise ValueError("Use the hierarchy that created the aggregate panel")
-            frame = frame.filter(pl.col("level") == _label(self.levels[-1]))
+            frame = frame.filter(pl.col("level") == level_label(self.levels[-1]))
         return (
-            self._links(frame.select(self.dimensions).unique())
+            self.links(frame.select(self.dimensions).unique())
             .sort("level", *self.dimensions, *(f"bottom_{c}" for c in self.levels[-1]))
             .collect()
         )
 
-    def _aggregate(
+    def aggregate_panel(
         self, panel: Panel, method: str = "sum", covariates: Mapping[str, Any] | None = None
     ) -> Panel:
         """Build grouping sets as a lazy concatenation of reductions."""
@@ -157,8 +159,8 @@ class Hierarchy:
             if level == self.levels[-1]:
                 frame = panel.frame
             else:
-                exprs = [_reduce(panel.target, method)]
-                exprs.extend(_reduce(c, covariates[c]) for c in cols if c in covariates)
+                exprs = [reduce_values(panel.target, method)]
+                exprs.extend(reduce_values(c, covariates[c]) for c in cols if c in covariates)
                 frame = panel.frame.group_by(*level, panel.time).agg(exprs)
             existing = frame.collect_schema()
             frames.append(
@@ -167,7 +169,7 @@ class Hierarchy:
                         (pl.col(c) if c in existing else pl.lit(None, dtype=schema[c]).alias(c))
                         for c in (*dims, panel.time, panel.target, *cols)
                     ],
-                    pl.lit(_label(level), dtype=pl.Categorical).alias("level"),
+                    pl.lit(level_label(level), dtype=pl.Categorical).alias("level"),
                 )
             )
         return panel.replace(
@@ -179,7 +181,7 @@ class Hierarchy:
         )
 
 
-def _reduce(name: str, rule: Any) -> pl.Expr:
+def reduce_values(name: str, rule: Any) -> pl.Expr:
     if isinstance(rule, pl.Expr):
         return rule.alias(name)
     if rule not in {"sum", "mean", "max", "min", "first", "last", "median"}:
@@ -189,7 +191,7 @@ def _reduce(name: str, rule: Any) -> pl.Expr:
     return pl.when(col.count() > 0).then(expr).alias(name)
 
 
-def _shrink(errors: np.ndarray) -> np.ndarray:
+def shrink_covariance(errors: np.ndarray) -> np.ndarray:
     centered = errors - errors.mean(axis=1, keepdims=True)
     cov = np.atleast_2d(np.cov(centered))
     std = np.sqrt(np.maximum(np.diag(cov), 1e-12))
@@ -205,7 +207,7 @@ def _shrink(errors: np.ndarray) -> np.ndarray:
     return result
 
 
-def _distribute(parents: np.ndarray, members: csr_array, allocation: np.ndarray) -> np.ndarray:
+def distribute(parents: np.ndarray, members: csr_array, allocation: np.ndarray) -> np.ndarray:
     """Divide each parent among its immediate children, splitting zero totals evenly."""
     denominator = members.T @ (members @ allocation)
     tiny = np.abs(denominator) < 1e-8
@@ -214,7 +216,7 @@ def _distribute(parents: np.ndarray, members: csr_array, allocation: np.ndarray)
     return weights * (members.T @ parents)
 
 
-def _project(
+def project_forecasts(
     matrix: csr_array, leaves: np.ndarray, values: np.ndarray, weights: np.ndarray
 ) -> np.ndarray:
     """Solve the weighted least-squares problem in terms of aggregate discrepancies."""
@@ -256,9 +258,10 @@ class Reconciliation(Spec):
     level: tuple[str, ...]
     kind = "reconcile"
     _constraint = True
-    _reconciles = True
+    reconciles = True
 
-    def _adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Any) -> pl.DataFrame:
+    def adjust(self, frame: pl.DataFrame, panel: Panel, fitted: Any) -> pl.DataFrame:
+        """Apply the fitted reconciliation to each forecast group."""
         return self.apply(frame, fitted=fitted)
 
     def __post_init__(self) -> None:
@@ -308,11 +311,11 @@ class Reconciliation(Spec):
             ):
                 raise ValueError("reconcile requires every series at every step")
             if self.method == "bottom_up":
-                base = nodes_in_frame.filter(pl.col("level") == _label(self.hier.levels[-1]))
+                base = nodes_in_frame.filter(pl.col("level") == level_label(self.hier.levels[-1]))
                 # Counts alone miss a parent replaced by an unrelated node.
                 # Compare the complete key sets, including null dimensions.
                 expected = (
-                    self.hier._links(base.lazy())
+                    self.hier.links(base.lazy())
                     .select(keys)
                     .with_columns(pl.col("level").cast(schema["level"]))
                     .unique()
@@ -321,7 +324,7 @@ class Reconciliation(Spec):
                 )
                 if not expected.equals(nodes_in_frame.sort(keys)):
                     raise ValueError("reconcile requires every series at every step")
-        bottom = pred.lazy().filter(pl.col("level") == _label(self.hier.levels[-1]))
+        bottom = pred.lazy().filter(pl.col("level") == level_label(self.hier.levels[-1]))
         if self.method == "bottom_up":
             if self.nonnegative:
                 bottom = bottom.with_columns(pl.col("pred").clip(0))
@@ -331,7 +334,7 @@ class Reconciliation(Spec):
                 totals = (
                     bottom.group_by(by)
                     .agg(pl.col("pred").sum())
-                    .with_columns(pl.lit(_label(level), dtype=schema["level"]).alias("level"))
+                    .with_columns(pl.lit(level_label(level), dtype=schema["level"]).alias("level"))
                 )
                 frames.append(
                     totals.with_columns(
@@ -363,7 +366,7 @@ class Reconciliation(Spec):
         ):
             p = fitted._history
             hist = (
-                p._with_cutoff()
+                p.with_cutoff()
                 .filter(pl.col(p.time) <= pl.col("cutoff"))
                 .group_by(keys)
                 .agg(pl.col(p.target).sum().alias("_total"))
@@ -375,12 +378,12 @@ class Reconciliation(Spec):
             return pred
         for block in data.partition_by(groups) if groups else [data]:
             nodes = block.select(keys).unique().sort(keys).with_row_index("_i")
-            leaves = nodes.filter(pl.col("level") == _label(self.hier.levels[-1]))
+            leaves = nodes.filter(pl.col("level") == level_label(self.hier.levels[-1]))
             lookup = leaves.select(
                 *[pl.col(c).alias(f"bottom_{c}") for c in self.hier.levels[-1]]
             ).with_row_index("_j")
             links = (
-                self.hier._links(leaves.lazy())
+                self.hier.links(leaves.lazy())
                 .with_columns(pl.col("level").cast(schema["level"]))
                 .collect()
                 .join(nodes, on=keys, nulls_equal=True)
@@ -403,22 +406,24 @@ class Reconciliation(Spec):
             bottom_indices = leaves["_i"].to_numpy()
             if self.method in ("top_down", "middle_out"):
                 source = self.hier.levels[0] if self.method == "top_down" else self.level
-                middle = nodes.filter(pl.col("level") == _label(source))["_i"].to_numpy()
+                middle = nodes.filter(pl.col("level") == level_label(source))["_i"].to_numpy()
                 if self.shares == "historical":
                     assert hist is not None
                     allocation = leaves.join(
                         hist, on=keys, nulls_equal=True, maintain_order="left"
                     )["_total"].to_numpy()[:, None]
-                    bottoms = _distribute(values[middle], csr_array(S[middle, :]), allocation)
+                    bottoms = distribute(values[middle], csr_array(S[middle, :]), allocation)
                 else:
                     # Forecast shares depend on each level's base forecasts.
                     # Aggregate nodes can disagree with the sum of their leaves.
                     parents = middle
                     bottoms = values[middle]
                     for level in self.hier.levels[self.hier.levels.index(source) + 1 :]:
-                        children = nodes.filter(pl.col("level") == _label(level))["_i"].to_numpy()
+                        children = nodes.filter(pl.col("level") == level_label(level))[
+                            "_i"
+                        ].to_numpy()
                         members = (S[parents, :] @ csr_array(S[children, :]).T > 0).astype(float)
-                        bottoms = _distribute(bottoms, members, values[children])
+                        bottoms = distribute(bottoms, members, values[children])
                         parents = children
             else:
                 if residuals is not None:
@@ -434,13 +439,15 @@ class Reconciliation(Spec):
                         raise ValueError(f"{self.method} requires at least two aligned residuals")
                     e = wide.to_numpy().T
                     weights = (
-                        _shrink(e) if self.method == "mint_shrink" else (e**2).mean(axis=1) + 2e-8
+                        shrink_covariance(e)
+                        if self.method == "mint_shrink"
+                        else (e**2).mean(axis=1) + 2e-8
                     )
                 elif self.method == "wls_struct":
                     weights = S.sum(1)
                 else:
                     weights = np.ones(len(nodes))
-                bottoms = _project(S, bottom_indices, values, weights)
+                bottoms = project_forecasts(S, bottom_indices, values, weights)
             if self.nonnegative:
                 bottoms = bottoms.clip(min=0)
             pieces.append(indexed.with_columns(pl.Series("pred", (S @ bottoms).ravel())))

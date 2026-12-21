@@ -5,10 +5,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from ._base import Neural, _Shape
+from .base import NetworkShape, Neural
 
 if TYPE_CHECKING:
-    from torch import nn
+    from .network import Network
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -51,15 +51,18 @@ class VanillaTransformer(Neural):
         if self.n_heads < 1 or self.hidden_size % self.n_heads:
             raise ValueError("hidden_size must be a multiple of n_heads")
 
-    def _build(self, shape: _Shape) -> nn.Module:
+    def build_network(self, shape: NetworkShape) -> Network:
+        """Build a transformer that averages encoded time steps."""
         import torch
         from torch import Tensor, nn
 
+        from .network import Network
+
         c, h, d, _, _ = shape
 
-        class VanillaTransformerNetwork(nn.Module):
+        class VanillaTransformerNetwork(Network):
             def __init__(self, m: VanillaTransformer):
-                super().__init__()
+                super().__init__(shape)
                 w = m.hidden_size
                 self.embed = nn.Linear(1, w)
                 self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
@@ -69,7 +72,9 @@ class VanillaTransformer(Neural):
                 self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
                 self.out = nn.Linear(w, h * d)
 
-            def forward(self, x: Tensor) -> Tensor:
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
                 b, s, c = x.shape
                 tokens = self.embed(x.reshape(b * s, c, 1)) + self.pos[:, :c]
                 out = self.encoder(tokens).mean(1)

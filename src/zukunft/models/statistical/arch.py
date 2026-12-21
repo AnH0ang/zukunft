@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ._base import Statistical
+from .base import Statistical
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,8 @@ class ARCH(Statistical):
         if type(self.p) is not int or self.p < 1:
             raise ValueError("p requires a positive integer")
 
-    def _settings(self) -> dict[str, Any]:
-        args = super()._settings()
+    def settings(self) -> dict[str, Any]:
+        """Encode the ARCH and GARCH lag orders for the volatility kernel."""
+        args = super().settings()
         args["order"] = [self.p, 0, args.get("q", 0)]
         return args

@@ -7,8 +7,8 @@ from typing import Any
 
 import polars as pl
 
-from .._expressions import numerical
-from .expressions import Column, Params, _alias, _input
+from ..base.expressions import numerical
+from .expressions import Column, Params, feature_alias, input_expr
 
 
 def benford_correlation(x: Column) -> pl.Expr:
@@ -35,9 +35,9 @@ def benford_correlation(x: Column) -> pl.Expr:
     >>> round(df.select(ts.benford_correlation("value")).item(), 4)
     0.9005
     """
-    y = _input(x)
+    y = input_expr(x)
     return (numerical(y, "calculate", kind="benford_correlation", params="{}")).alias(
-        _alias(x, "benford_correlation")
+        feature_alias(x, "benford_correlation")
     )
 
 
@@ -65,8 +65,8 @@ def kurtosis(x: Column) -> pl.Expr:
     >>> round(df.select(ts.kurtosis("value")).item(), 4)
     -0.6122
     """
-    y = _input(x)
-    return (y.kurtosis(fisher=True, bias=False)).alias(_alias(x, "kurtosis"))
+    y = input_expr(x)
+    return (y.kurtosis(fisher=True, bias=False)).alias(feature_alias(x, "kurtosis"))
 
 
 def large_standard_deviation(x: Column, r: float) -> pl.Expr:
@@ -94,9 +94,9 @@ def large_standard_deviation(x: Column, r: float) -> pl.Expr:
     >>> df.select(ts.large_standard_deviation("value", r=0.2)).item()
     True
     """
-    y = _input(x)
+    y = input_expr(x)
     return (y.std(ddof=0) > r * (y.max() - y.min())).alias(
-        _alias(x, "large_standard_deviation", r=r)
+        feature_alias(x, "large_standard_deviation", r=r)
     )
 
 
@@ -126,9 +126,9 @@ def ratio_beyond_r_sigma(x: Column, r: float) -> pl.Expr:
     >>> df.select(ts.ratio_beyond_r_sigma("value", 1)).item()
     0.6
     """
-    y = _input(x)
+    y = input_expr(x)
     return (((y - y.mean()).abs() > r * y.std(ddof=0)).mean()).alias(
-        _alias(x, "ratio_beyond_r_sigma", r=r)
+        feature_alias(x, "ratio_beyond_r_sigma", r=r)
     )
 
 
@@ -156,8 +156,8 @@ def skewness(x: Column) -> pl.Expr:
     >>> round(df.select(ts.skewness("value")).item(), 4)
     2.0
     """
-    y = _input(x)
-    return (y.skew(bias=False)).alias(_alias(x, "skewness"))
+    y = input_expr(x)
+    return (y.skew(bias=False)).alias(feature_alias(x, "skewness"))
 
 
 def symmetry_looking(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:
@@ -190,12 +190,12 @@ def symmetry_looking(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
     >>> df.select(ts.symmetry_looking("value", r=0.2)).item()
     True
     """
-    y = _input(x)
+    y = input_expr(x)
 
     def one(opts: Mapping[str, Any]) -> pl.Expr:
         args = {**kwargs, **opts}
         expr = (y.mean() - y.median()).abs() < args["r"] * (y.max() - y.min())
-        return expr.alias(_alias(x, "symmetry_looking", **args))
+        return expr.alias(feature_alias(x, "symmetry_looking", **args))
 
     if param is None or isinstance(param, Mapping):
         return one(param or {})
@@ -226,7 +226,7 @@ def variance_larger_than_standard_deviation(x: Column) -> pl.Expr:
     >>> df.select(ts.variance_larger_than_standard_deviation("value")).item()
     True
     """
-    y = _input(x)
+    y = input_expr(x)
     return (y.var(ddof=0) > y.std(ddof=0)).alias(
-        _alias(x, "variance_larger_than_standard_deviation")
+        feature_alias(x, "variance_larger_than_standard_deviation")
     )

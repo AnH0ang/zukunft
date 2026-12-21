@@ -57,10 +57,10 @@ def test_scores_and_origins():
 def test_draw_rejects_empty_innovation_pool():
     import numpy as np
 
-    from zukunft._paths import _draw
+    from zukunft.forecaster.paths import draw_errors
 
     with pytest.raises(ValueError, match="residuals"):
-        _draw(np.array([]), "normal", np.array([0.5]))
+        draw_errors(np.array([]), "normal", np.array([0.5]))
 
 
 def test_actual_range_preserves_nanosecond_and_null_time():
@@ -156,3 +156,13 @@ def test_custom_metrics_can_share_a_column_name_with_different_scales(by):
     rows = rows.with_columns(scale=pl.lit(99.0))
     result = ev.evaluate(rows.lazy(), metrics, by=by, panel=panel).collect()
     assert result.select("one", "mae", "two").row(0) == (1.0, 2.0, 0.5)
+
+
+def test_quantile_metrics_use_their_own_levels_after_replacement():
+    rows = pl.DataFrame({"actual": [10.0], "pred": [8.0], "q0.1": [8.0], "q0.9": [11.0]})
+    low = m.pinball().replace(name="low", q=0.1)
+    all_levels = m.crps([0.1]).replace(name="all", q=None)
+    assert rows.select(low.expr).item() == pytest.approx(0.2)
+    result = ev.evaluate(rows, [low, all_levels], by=None)
+    assert result.columns == ["low", "all"]
+    assert result.row(0) == pytest.approx((0.2, 0.3))

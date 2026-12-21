@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from .expressions import Column, _alias, _input
+from .expressions import Column, feature_alias, input_expr
 
 
 def has_duplicate(x: Column) -> pl.Expr:
@@ -30,8 +30,8 @@ def has_duplicate(x: Column) -> pl.Expr:
     >>> df.select(ts.has_duplicate("value")).item()
     True
     """
-    y = _input(x)
-    return (y.n_unique() != y.len()).alias(_alias(x, "has_duplicate"))
+    y = input_expr(x)
+    return (y.n_unique() != y.len()).alias(feature_alias(x, "has_duplicate"))
 
 
 def has_duplicate_max(x: Column) -> pl.Expr:
@@ -57,8 +57,8 @@ def has_duplicate_max(x: Column) -> pl.Expr:
     >>> df.select(ts.has_duplicate_max("value")).item()
     False
     """
-    y = _input(x)
-    return ((y == y.max()).sum() > 1).alias(_alias(x, "has_duplicate_max"))
+    y = input_expr(x)
+    return ((y == y.max()).sum() > 1).alias(feature_alias(x, "has_duplicate_max"))
 
 
 def has_duplicate_min(x: Column) -> pl.Expr:
@@ -84,8 +84,8 @@ def has_duplicate_min(x: Column) -> pl.Expr:
     >>> df.select(ts.has_duplicate_min("value")).item()
     True
     """
-    y = _input(x)
-    return ((y == y.min()).sum() > 1).alias(_alias(x, "has_duplicate_min"))
+    y = input_expr(x)
+    return ((y == y.min()).sum() > 1).alias(feature_alias(x, "has_duplicate_min"))
 
 
 def percentage_of_reoccurring_datapoints_to_all_datapoints(x: Column) -> pl.Expr:
@@ -113,9 +113,9 @@ def percentage_of_reoccurring_datapoints_to_all_datapoints(x: Column) -> pl.Expr
     >>> df.select(feature).item()
     0.6
     """
-    y = _input(x)
+    y = input_expr(x)
     return (y.is_duplicated().mean()).alias(
-        _alias(x, "percentage_of_reoccurring_datapoints_to_all_datapoints")
+        feature_alias(x, "percentage_of_reoccurring_datapoints_to_all_datapoints")
     )
 
 
@@ -143,9 +143,9 @@ def percentage_of_reoccurring_values_to_all_values(x: Column) -> pl.Expr:
     >>> round(df.select(feature).item(), 4)
     0.3333
     """
-    y = _input(x)
+    y = input_expr(x)
     return (y.filter(y.is_duplicated()).n_unique() / y.n_unique()).alias(
-        _alias(x, "percentage_of_reoccurring_values_to_all_values")
+        feature_alias(x, "percentage_of_reoccurring_values_to_all_values")
     )
 
 
@@ -172,8 +172,10 @@ def ratio_value_number_to_time_series_length(x: Column) -> pl.Expr:
     >>> df.select(ts.ratio_value_number_to_time_series_length("value")).item()
     0.6
     """
-    y = _input(x)
-    return (y.n_unique() / y.len()).alias(_alias(x, "ratio_value_number_to_time_series_length"))
+    y = input_expr(x)
+    return (y.n_unique() / y.len()).alias(
+        feature_alias(x, "ratio_value_number_to_time_series_length")
+    )
 
 
 def sum_of_reoccurring_data_points(x: Column) -> pl.Expr:
@@ -200,8 +202,10 @@ def sum_of_reoccurring_data_points(x: Column) -> pl.Expr:
     >>> df.select(ts.sum_of_reoccurring_data_points("value")).item()
     3.0
     """
-    y = _input(x)
-    return (y.filter(y.is_duplicated()).sum()).alias(_alias(x, "sum_of_reoccurring_data_points"))
+    y = input_expr(x)
+    return (y.filter(y.is_duplicated()).sum()).alias(
+        feature_alias(x, "sum_of_reoccurring_data_points")
+    )
 
 
 def sum_of_reoccurring_values(x: Column) -> pl.Expr:
@@ -227,7 +231,7 @@ def sum_of_reoccurring_values(x: Column) -> pl.Expr:
     >>> df.select(ts.sum_of_reoccurring_values("value")).item()
     1.0
     """
-    y = _input(x)
+    y = input_expr(x)
     return (y.filter(y.is_duplicated()).unique().sum()).alias(
-        _alias(x, "sum_of_reoccurring_values")
+        feature_alias(x, "sum_of_reoccurring_values")
     )
