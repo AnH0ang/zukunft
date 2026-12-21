@@ -30,8 +30,7 @@ becomes point forecasts, intervals and simulated paths.
 - [Route series](how-to/routing.ipynb) according to their history.
 - [Compare models under asymmetric costs](how-to/scores.ipynb) and [review diagnostic charts](how-to/plots.ipynb).
 - [Interpret intervals and trajectories](explanation/uncertainty.md) when forecasting totals.
-
-The [verification report](development/verification.md) lists the available benchmarks and known limitations.
+- [Compare runtime, memory use and forecast accuracy](benchmarks/results.ipynb) by dataset.
 
 The tutorials run on small panels. The how-to guides cover specific production
 tasks. See the [execution model](explanation/execution.md) for the relationship

@@ -3,8 +3,6 @@
 Forecast panels of regular time series with Polars. The package pairs a lazy
 frame and explicit column roles with named models and a common forecast schema.
 
-Read the [verification report](https://anh0ang.github.io/zukunft/development/verification/)
-for reference accuracy, benchmark scope and operational limits.
 The [benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
 compares runtime, memory and forecast accuracy by dataset. You can also
 [download the JSON records](https://github.com/AnH0ang/zukunft/tree/main/benchmarks/results)
@@ -46,7 +44,7 @@ to add their checkpoint implementations on Python 3.13.
 The `torch` extra supplies 36 networks trained locally with PyTorch and Lightning.
 On samples of 128 M4 hourly series and 128 M4 monthly series, NHITS, NBEATS,
 PatchTST and TFT all matched NeuralForecast within the 5% MASE target.
-See the [verification report](https://anh0ang.github.io/zukunft/development/verification/) for the
+See the [neural benchmarks](https://anh0ang.github.io/zukunft/benchmarks/results/#neural-forecasts-on-m4-hourly-and-monthly-series) for the
 training settings and seasonal naive comparisons.
 
 [Contributing](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md) covers builds, tests, and docs. See also
@@ -54,9 +52,6 @@ training settings and seasonal naive comparisons.
 The [feature directory](https://anh0ang.github.io/zukunft/reference/) links to
 examples and signatures. [Technical details](https://anh0ang.github.io/zukunft/technical/)
 trace a forecast from the input panel through fitting, prediction and scoring.
-The [API design](https://github.com/AnH0ang/zukunft/blob/main/API_DESIGN.md)
-and [implementation guide](https://github.com/AnH0ang/zukunft/blob/main/IMPLEMENATION_GUIDE.md)
-describe the target contract and release criteria.
 
 Set `ZUKUNFT_BATCH_SIZE` to a positive number of series to control batch size
 (default 4,096). A `sink=` directory receives Parquet files and the caller gets

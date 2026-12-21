@@ -317,8 +317,6 @@ The optimizer estimates gradients numerically. A rounding difference in
 one variance calculation can change the next parameter trial. The native
 kernel follows the reference wheel's multiplication and summation order.
 Tests select a host-specific reference and the matching solver generation.
-The [verification report](../development/verification.md) describes the
-measured platforms, reference cases and remaining limits.
 
 ## How to investigate a disagreement
 

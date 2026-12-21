@@ -51,5 +51,4 @@ All model constructors and their settings appear in the [model API](api/models.m
 The [frame schemas](schemas.md) give the columns and keys used at each
 stage. The [technical details](../technical/index.md) show how data moves
 between those stages. See [benchmark results](../benchmarks/results.ipynb)
-for timing and accuracy and the [verification report](../development/verification.md)
-for reference tolerances and limitations.
+for timing, memory use and forecast accuracy.
