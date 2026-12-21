@@ -18,15 +18,9 @@ from torch.utils.data import DataLoader
 
 from ..._utils import qname
 from ...panel import Panel, Roles, steps
-from ._base import _DIST, _QUANTILE, Neural
+from ._base import _DIST, _QUANTILE, Neural, _Shape
 from ._losses import _distribution, _location_scale, _normalize, _objective, _positive
-from ._networks import architecture
-from ._networks.basis import _Basis
-from ._networks.fusion import TemporalFusion
-from ._networks.sequence import Autoregression, DenseTemporal, Perceptron
 from ._windows import _draw_windows, _frames, _limits, _series, _windows
-
-_CONTEXT = (TemporalFusion, Autoregression, DenseTemporal, Perceptron)
 
 
 class _Module(L.LightningModule):
@@ -44,7 +38,7 @@ class _Module(L.LightningModule):
     ):
         super().__init__()
         self.spec = m
-        self.c, self.h = c, h
+        self.c, self.h, self.s = c, h, s
         self.limits: tuple[int, ...] = ()
         self.register_buffer("levels", torch.tensor(levels))
         self.implicit = "implicit" in m.loss
@@ -61,8 +55,13 @@ class _Module(L.LightningModule):
             self.embedding = nn.Linear(16, c)
             d = 1
         self.role_sizes = roles if inputs else (0, 0, 0)
-        self.net = architecture(m, c, h, d, s, self.role_sizes)
-        if isinstance(self.net, _CONTEXT):
+        self.net = m._build(_Shape(c, h, d, s, self.role_sizes))
+        # HINT delegates to a child model, so the built network determines which
+        # inputs it handles directly and how many steps it trains on.
+        self.encodes_covariates = getattr(self.net, "encodes_covariates", False)
+        self.uses_mask = getattr(self.net, "uses_mask", False)
+        self.training_horizon = 1 if getattr(self.net, "one_step", False) else h
+        if self.encodes_covariates:
             inputs = 0
         self.proj = nn.Linear(inputs, 1) if inputs else None
         self.future = nn.Linear(inputs, d) if inputs else None
@@ -71,6 +70,39 @@ class _Module(L.LightningModule):
             self.bias = nn.Parameter(torch.zeros(1, s, 1))
         if (projection := getattr(m, "reconciliation", None)) is not None:
             self.register_buffer("project", torch.as_tensor(projection, dtype=torch.float32))
+
+    def __reduce__(self) -> tuple:
+        # Classes local to _build keep torch optional. Pickle the same weights and
+        # construction settings as Forecaster.save instead of those local classes.
+        return self.from_weights, (
+            self.spec,
+            self.c,
+            self.h,
+            self.s,
+            self.role_sizes,
+            self.limits,
+            self.state_dict(),
+            self.training,
+        )
+
+    @classmethod
+    def from_weights(
+        cls,
+        spec: Neural,
+        context: int,
+        horizon: int,
+        series: int,
+        roles: tuple[int, int, int],
+        limits: tuple[int, ...],
+        weights: dict[str, Tensor],
+        training: bool = False,
+    ) -> _Module:
+        with torch.random.fork_rng(devices=[]):
+            levels = tuple(weights["levels"].tolist())
+            network = cls(spec, context, horizon, series, sum(roles), levels, roles)
+        network.limits = limits
+        network.load_state_dict(weights)
+        return network.train(training)
 
     def configure_optimizers(self) -> Any:
         optimizer = torch.optim.Adam(self.parameters(), lr=self.spec.learning_rate, fused=True)
@@ -91,7 +123,7 @@ class _Module(L.LightningModule):
         # Standardization uses a masked reduction over a full training window.
         # Pad the forecast region instead of reading targets, even during fitting.
         if self.spec.scaler == "standard":
-            h = 1 if isinstance(self.net, Autoregression) and self.training else self.h
+            h = self.training_horizon if self.training else self.h
             valid = mask if mask is not None else torch.ones_like(x)
             x, mask = F.pad(x, (0, h)), F.pad(valid, (0, h))
         return _location_scale(x, self.spec.scaler, mask)
@@ -118,14 +150,14 @@ class _Module(L.LightningModule):
             latent = F.relu(self.embedding(torch.cos(q[:, None] * basis)))
             tiled = x.unsqueeze(0) * (1 + latent[:, None, None, :])
             values = tiled.flatten(0, 1)
-            if isinstance(self.net, _CONTEXT):
+            if self.encodes_covariates:
                 predicted = self.net(values, None, cov.repeat(len(q), 1, 1, 1))
             else:
                 predicted = self.net(values)
             out = predicted.reshape(len(q), *x.shape[:2], -1).movedim(0, -1)
-        elif isinstance(self.net, _CONTEXT):
+        elif self.encodes_covariates:
             out = self.net(x, mask, cov)
-        elif isinstance(self.net, _Basis):
+        elif self.uses_mask:
             out = self.net(x, mask)
         else:
             out = self.net(x)
@@ -181,8 +213,9 @@ class _Module(L.LightningModule):
 
     def training_step(self, batch: Sequence[Tensor], batch_idx: int) -> Tensor:
         if len(batch) == 1:
-            horizon = 1 if isinstance(self.net, Autoregression) else self.h
-            batch = _draw_windows(batch[0], self.c, horizon, self.spec.batch_size, self.limits)
+            batch = _draw_windows(
+                batch[0], self.c, self.training_horizon, self.spec.batch_size, self.limits
+            )
         return self._loss(batch)
 
     def validation_step(self, batch: tuple[Tensor, Tensor, Tensor], batch_idx: int) -> None:

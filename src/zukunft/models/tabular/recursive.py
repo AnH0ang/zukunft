@@ -19,7 +19,7 @@ from ...panel import Panel
 from ._base import Tabular
 from ._estimators import predict_estimator
 from ._fitted import _EstimatorSet, _Fitted
-from ._frames import _clean, _id, _positive, _training_grid
+from ._frames import _clean, _positive, _training_grid
 
 if TYPE_CHECKING:
     from ..._engine import Leaf
@@ -150,7 +150,7 @@ class Recursive(Tabular):
             retained = history[rows]
             last = (ends + 1 - starts).cum_sum() - 1
             future = p.frame.filter(pl.col("__step").is_between(1, h)).collect()
-            bounded = pl.concat([retained, future]).sort(_id(p))
+            bounded = pl.concat([retained, future]).sort([*p.keys, p.time])
 
         full = matrix[ends]
         tail = (
@@ -179,7 +179,7 @@ class Recursive(Tabular):
         # Keep the recursive state in Polars. The estimator consumes only
         # its numeric columns, and neither identifiers nor diagnostics are
         # needed until the entire forecast path has been produced.
-        ids = _id(panel)
+        ids = [*panel.keys, panel.time]
         names = list(model.encoder.names)
         forecast = np.empty((len(lagged.first), h))
         for s in range(1, h + 1):
@@ -215,7 +215,7 @@ class Recursive(Tabular):
         quantiles: Sequence[float],
         errors: pl.DataFrame | None,
     ) -> pl.DataFrame:
-        ids = _id(panel)
+        ids = [*panel.keys, panel.time]
         names = fitted._columns(panel)
         parts = []
         # Only the target changes as each new step feeds the following
@@ -272,7 +272,7 @@ class Recursive(Tabular):
     def _sample_paths(self, sampler: _PathSampler, leaf: Leaf, base: pl.DataFrame) -> pl.DataFrame:
         samples = sampler.innovations(leaf, base)
         p, h = sampler.panel, sampler.h
-        ids = _id(p)
+        ids = [*p.keys, p.time]
         chunks = []
         for i, e in enumerate(samples.sort("sample").partition_by("sample")):
             y = leaf.predict(p, h, (), sampler.update, errors=e.drop("sample"))

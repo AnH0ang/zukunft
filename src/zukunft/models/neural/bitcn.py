@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,38 @@ class BiTCN(Neural):
     kernel_size: int = 3
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.convolution import _Convolution
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _Convolution(self, shape, kernel_size=self.kernel_size, bidirectional=True)
+        h, d = shape.horizon, shape.outputs
+
+        class BiTCNNetwork(nn.Module):
+            def __init__(self, m: BiTCN):
+                super().__init__()
+                w = m.hidden_size
+                self.embed = nn.Conv1d(1, w, 1)
+                self.out = nn.Linear(2 * w, h * d)
+                self.stack = nn.ModuleList(
+                    nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
+                )
+                self.backward_stack = nn.ModuleList(
+                    nn.Conv1d(w, w, m.kernel_size, dilation=2**i) for i in range(m.n_layers)
+                )
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                seq = self.embed(x.reshape(b * s, 1, c))
+                states = []
+                for values, stack in ((seq, self.stack), (seq.flip(-1), self.backward_stack)):
+                    for layer in stack:
+                        assert isinstance(layer, nn.Conv1d)
+                        pad = (layer.kernel_size[0] - 1) * layer.dilation[0]
+                        values = values + F.gelu(layer(F.pad(values, (pad, 0))))
+                    states.append(values[:, :, -1])
+                return self.out(torch.cat(states, -1)).reshape(b, s, h, d)
+
+        return BiTCNNetwork(self)
 
 
 def bitcn(trial: Any) -> BiTCN:
@@ -74,4 +102,9 @@ def bitcn(trial: Any) -> BiTCN:
     ...     model = bitcn(trial)
     ...     assert type(model).__name__ == "BiTCN"
     """
-    return BiTCN(**_settings(trial))
+    return BiTCN(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

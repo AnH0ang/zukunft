@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import polars as pl
 
 from .._expressions import numerical
-from ._expressions import Column, Params, _alias, _input, _kernel
+from .expressions import Column, Params, _alias, _input
 
 
 def benford_correlation(x: Column) -> pl.Expr:
@@ -189,7 +190,16 @@ def symmetry_looking(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr 
     >>> df.select(ts.symmetry_looking("value", r=0.2)).item()
     True
     """
-    return _kernel(x, "symmetry_looking", param, **kwargs)
+    y = _input(x)
+
+    def one(opts: Mapping[str, Any]) -> pl.Expr:
+        args = {**kwargs, **opts}
+        expr = (y.mean() - y.median()).abs() < args["r"] * (y.max() - y.min())
+        return expr.alias(_alias(x, "symmetry_looking", **args))
+
+    if param is None or isinstance(param, Mapping):
+        return one(param or {})
+    return [one(opts) for opts in param]
 
 
 def variance_larger_than_standard_deviation(x: Column) -> pl.Expr:

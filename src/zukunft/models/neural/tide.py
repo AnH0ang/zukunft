@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -80,7 +79,60 @@ class TiDE(Neural):
             raise ValueError("TiDE decoder and temporal dimensions must be positive")
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.sequence import DenseTemporal
+        import torch
+        from torch import Tensor, nn
+
+        class DenseResidual(nn.Module):
+            def __init__(self, n: int, w: int, d: int, m: TiDE):
+                super().__init__()
+                self.main = nn.Sequential(
+                    nn.Linear(n, w), nn.ReLU(), nn.Linear(w, d), nn.Dropout(m.dropout)
+                )
+                self.skip = nn.Linear(n, d)
+                self.norm = nn.LayerNorm(d) if m.layernorm else nn.Identity()
+
+            def forward(self, x: Tensor) -> Tensor:
+                return self.norm(self.main(x) + self.skip(x))
+
+        class DenseTemporal(nn.Module):
+            """Compress whole windows, then decode one representation per horizon step."""
+
+            encodes_covariates = True
+
+            def __init__(self, m: TiDE, c: int, h: int, d: int, roles: tuple[int, int, int]):
+                super().__init__()
+                self.h, self.d, self.roles = h, d, roles
+                stat, known, hist = roles
+                w = m.hidden_size
+                past = m.temporal_width if hist else 0
+                future = m.temporal_width if known else 0
+                self.hist = DenseResidual(hist, w, past, m) if hist else nn.Identity()
+                self.plan = DenseResidual(known, w, future, m) if known else nn.Identity()
+                size = c * (1 + past) + (c + h) * future + stat
+                encoder = [DenseResidual(size if i == 0 else w, w, w, m) for i in range(m.n_layers)]
+                decoder = [DenseResidual(w, w, w, m) for _ in range(m.decoder_layers - 1)]
+                self.layers = nn.Sequential(
+                    *encoder, *decoder, DenseResidual(w, w, h * m.decoder_size, m)
+                )
+                self.time_head = DenseResidual(
+                    m.decoder_size + future, m.temporal_decoder_size, d, m
+                )
+                self.skip = nn.Linear(c, h * d)
+
+            def forward(
+                self, x: Tensor, mask: Tensor | None = None, cov: Tensor | None = None
+            ) -> Tensor:
+                b, s, c = x.shape
+                data = cov.flatten(0, 1) if cov is not None else x.new_empty((b * s, c + self.h, 0))
+                stat, known, hist = data.split(self.roles, -1)
+                stat, hist = stat[:, c - 1], hist[:, :c]
+                values = x.flatten(0, 1)
+                baseline = self.skip(values).unflatten(-1, (self.h, self.d))
+                plan = self.plan(known)
+                inputs = torch.cat((values, self.hist(hist).flatten(1), plan.flatten(1), stat), -1)
+                latent = self.layers(inputs).unflatten(-1, (self.h, -1))
+                residual = self.time_head(torch.cat((latent, plan[:, -self.h :]), -1))
+                return (baseline + residual).unflatten(0, x.shape[:2])
 
         return DenseTemporal(self, shape.context, shape.horizon, shape.outputs, shape.roles)
 
@@ -107,4 +159,9 @@ def tide(trial: Any) -> TiDE:
     ...     model = tide(trial)
     ...     assert type(model).__name__ == "TiDE"
     """
-    return TiDE(**_settings(trial))
+    return TiDE(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

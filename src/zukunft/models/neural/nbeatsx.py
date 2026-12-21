@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,72 @@ class NBEATSx(Neural):
     n_blocks: int = 3
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.basis import _Basis
+        import numpy as np
+        import torch
+        from torch import Tensor, nn
 
-        return _Basis(self, shape, blocks=self.n_blocks)
+        c, h, d, _, _ = shape
+
+        class Block(nn.Module):
+            def __init__(self, m: NBEATSx, kind: str):
+                super().__init__()
+                self.kind = kind
+                if kind == "identity":
+                    n_out = c + h * d
+                else:
+                    grids = []
+                    for length, sign in ((c, -1), (h, 1)):
+                        t = np.arange(length, dtype=np.float64)
+                        if kind == "trend":
+                            grid = (t[None] / length) ** np.arange(3)[:, None]
+                        else:
+                            frequencies = np.r_[0, np.arange(2, h) / 2]
+                            phase = sign * 2 * np.pi * (t[None] / h) * frequencies[:, None]
+                            grid = np.concatenate((np.cos(phase), np.sin(phase)))
+                        grids.append(torch.as_tensor(grid, dtype=torch.float32))
+                    self.backward_grid = nn.Parameter(grids[0], requires_grad=False)
+                    self.forward_grid = nn.Parameter(grids[1], requires_grad=False)
+                    n_out = len(self.backward_grid) * (1 + d)
+
+                width = m.hidden_size
+                layers: list[nn.Module] = [nn.Linear(c, width)]
+                for _ in range(m.n_layers):
+                    layers.extend((nn.Linear(width, width), nn.ReLU(), nn.Dropout(m.dropout)))
+                self.layers = nn.Sequential(*layers, nn.Linear(width, n_out))
+
+            def forward(self, x: Tensor) -> tuple[Tensor, Tensor]:
+                theta = self.layers(x)
+                if self.kind == "identity":
+                    return theta[:, :c], theta[:, c:].reshape(-1, h, d)
+                p = len(self.backward_grid)
+                back = torch.einsum("bp,pt->bt", theta[:, :p], self.backward_grid)
+                forecast = torch.einsum(
+                    "bpd,pt->btd", theta[:, p:].reshape(-1, p, d), self.forward_grid
+                )
+                return back, forecast
+
+        class NBEATSxNetwork(nn.Module):
+            uses_mask = True
+
+            def __init__(self, m: NBEATSx):
+                super().__init__()
+                bases = ("identity", "trend", "seasonality")
+                self.blocks = nn.ModuleList(Block(m, bases[i % 3]) for i in range(m.n_blocks))
+
+            def forward(self, x: Tensor, mask: Tensor | None = None) -> Tensor:
+                b, s, _ = x.shape
+                residual = x.flatten(0, 1).flip(-1)
+                available = (
+                    mask.flatten(0, 1).flip(-1) if mask is not None else torch.ones_like(residual)
+                )
+                total = residual[:, :1, None]
+                for block in self.blocks:
+                    back, forecast = block(residual)
+                    residual = (residual - back) * available
+                    total = total + forecast
+                return total.unflatten(0, (b, s))
+
+        return NBEATSxNetwork(self)
 
 
 def nbeatsx(trial: Any) -> NBEATSx:
@@ -74,4 +136,9 @@ def nbeatsx(trial: Any) -> NBEATSx:
     ...     model = nbeatsx(trial)
     ...     assert type(model).__name__ == "NBEATSx"
     """
-    return NBEATSx(**_settings(trial))
+    return NBEATSx(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

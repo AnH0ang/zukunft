@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -45,9 +44,23 @@ class XLinear(Neural):
     multivariate: ClassVar[bool] = True
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.dense import _Dense
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _Dense(self, shape, mode="decomposed")
+        c, h, d, s, _ = shape
+
+        class XLinearNetwork(nn.Module):
+            def __init__(self, m: XLinear):
+                super().__init__()
+                self.readout = nn.Linear(c * s, h * s * d)
+                self.trend = nn.Linear(c * s, h * s * d)
+
+            def forward(self, x: Tensor) -> Tensor:
+                smooth = F.avg_pool1d(F.pad(x, (2, 2), mode="replicate"), 5, stride=1)
+                residual = self.readout((x - smooth).flatten(1))
+                return (residual + self.trend(smooth.flatten(1))).reshape(*x.shape[:2], h, d)
+
+        return XLinearNetwork(self)
 
 
 def xlinear(trial: Any) -> XLinear:
@@ -72,4 +85,9 @@ def xlinear(trial: Any) -> XLinear:
     ...     model = xlinear(trial)
     ...     assert type(model).__name__ == "XLinear"
     """
-    return XLinear(**_settings(trial))
+    return XLinear(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

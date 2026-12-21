@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,43 @@ class TimesNet(Neural):
     top_k: int = 3
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.convolution import _Convolution
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _Convolution(self, shape, top_k=self.top_k)
+        h, d = shape.horizon, shape.outputs
+
+        class TimesNetNetwork(nn.Module):
+            def __init__(self, m: TimesNet):
+                super().__init__()
+                w = m.hidden_size
+                self.embed = nn.Conv1d(1, w, 1)
+                self.out = nn.Linear(w, h * d)
+                self.top_k = m.top_k
+                self.periodic = nn.Sequential(
+                    nn.Conv2d(w, w, 3, padding=1), nn.GELU(), nn.Conv2d(w, w, 3, padding=1)
+                )
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                seq = self.embed(x.reshape(b * s, 1, c))
+                score = torch.fft.rfft(seq, dim=-1).abs().mean(1)
+                k = min(self.top_k, max(1, c // 2))
+                freq = (
+                    score.mean(0)[1:].topk(k).indices + 1
+                    if c > 1
+                    else torch.tensor([0], device=seq.device)
+                )
+                weights = score.index_select(1, freq).softmax(1)
+                outputs = []
+                for j in freq.tolist():
+                    p = max(1, c // max(1, j))
+                    grid = F.pad(seq, (0, -c % p)).reshape(b * s, seq.size(1), -1, p)
+                    outputs.append(self.periodic(grid).flatten(2)[:, :, c - 1])
+                state = seq[:, :, -1] + (weights.unsqueeze(-1) * torch.stack(outputs, 1)).sum(1)
+                return self.out(state).reshape(b, s, h, d)
+
+        return TimesNetNetwork(self)
 
 
 def timesnet(trial: Any) -> TimesNet:
@@ -74,4 +107,9 @@ def timesnet(trial: Any) -> TimesNet:
     ...     model = timesnet(trial)
     ...     assert type(model).__name__ == "TimesNet"
     """
-    return TimesNet(**_settings(trial))
+    return TimesNet(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

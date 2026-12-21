@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import _unit_interval
 from .holt import Holt
 
 
@@ -50,4 +49,5 @@ class HoltWinters(Holt):
     def __post_init__(self) -> None:
         """Check the seasonal smoothing weight."""
         super().__post_init__()
-        _unit_interval(gamma=self.gamma)
+        if self.gamma is not None and not 0 <= self.gamma <= 1:
+            raise ValueError("gamma must be between 0 and 1")

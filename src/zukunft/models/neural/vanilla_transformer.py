@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -46,10 +45,37 @@ class VanillaTransformer(Neural):
 
     n_heads: int = 4
 
-    def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.attention import _Attention
+    def __post_init__(self) -> None:
+        """Check that the hidden units split evenly across attention heads."""
+        super().__post_init__()
+        if self.n_heads < 1 or self.hidden_size % self.n_heads:
+            raise ValueError("hidden_size must be a multiple of n_heads")
 
-        return _Attention(self, shape, mode="standard")
+    def _build(self, shape: _Shape) -> nn.Module:
+        import torch
+        from torch import Tensor, nn
+
+        c, h, d, _, _ = shape
+
+        class VanillaTransformerNetwork(nn.Module):
+            def __init__(self, m: VanillaTransformer):
+                super().__init__()
+                w = m.hidden_size
+                self.embed = nn.Linear(1, w)
+                self.pos = nn.Parameter(torch.randn(1, c + 1, w) * 0.02)
+                layer = nn.TransformerEncoderLayer(
+                    w, m.n_heads, 4 * w, m.dropout, batch_first=True, activation="gelu"
+                )
+                self.encoder = nn.TransformerEncoder(layer, m.n_layers, enable_nested_tensor=False)
+                self.out = nn.Linear(w, h * d)
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                tokens = self.embed(x.reshape(b * s, c, 1)) + self.pos[:, :c]
+                out = self.encoder(tokens).mean(1)
+                return self.out(out).reshape(b, s, h, d)
+
+        return VanillaTransformerNetwork(self)
 
 
 def vanillatransformer(trial: Any) -> VanillaTransformer:
@@ -74,4 +100,9 @@ def vanillatransformer(trial: Any) -> VanillaTransformer:
     ...     model = vanillatransformer(trial)
     ...     assert type(model).__name__ == "VanillaTransformer"
     """
-    return VanillaTransformer(**_settings(trial))
+    return VanillaTransformer(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

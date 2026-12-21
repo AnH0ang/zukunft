@@ -3,20 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 import polars as pl
 
 from .._expressions import numerical
-from ._expressions import Column, Params, _alias, _input, _kernel
-
-
-def _peaks(y: pl.Expr, n: int) -> pl.Expr:
-    if n < 1:
-        raise ValueError("number_peaks requires positive support n.")
-    return (
-        (y > y.shift(1).rolling_max(n)) & (y > y.reverse().shift(1).rolling_max(n).reverse())
-    ).sum()
+from .expressions import Column, Params, _alias, _input
 
 
 def energy_ratio_by_chunks(
@@ -53,7 +46,24 @@ def energy_ratio_by_chunks(
     >>> round(df.select(feature).item(), 4)
     0.1667
     """
-    return _kernel(x, "energy_ratio_by_chunks", param, **kwargs)
+    y = _input(x)
+
+    def one(opts: Mapping[str, Any]) -> pl.Expr:
+        args = {**kwargs, **opts}
+        k = args["num_segments"]
+        i = args["segment_focus"]
+        if k <= 0 or i < 0 or i >= k:
+            raise ValueError("segment_focus must be in [0, num_segments).")
+        base = y.len() // k
+        extra = y.len() % k
+        start = base * i + pl.min_horizontal(extra, i)
+        count = base + (extra > i).cast(pl.UInt32)
+        expr = y.slice(start, count).pow(2).sum() / y.pow(2).sum()
+        return expr.alias(_alias(x, "energy_ratio_by_chunks", **args))
+
+    if param is None or isinstance(param, Mapping):
+        return one(param or {})
+    return [one(opts) for opts in param]
 
 
 def first_location_of_maximum(x: Column) -> pl.Expr:
@@ -142,7 +152,19 @@ def index_mass_quantile(x: Column, param: Params = None, **kwargs: Any) -> pl.Ex
     >>> df.select(ts.index_mass_quantile("value", q=0.5)).item()
     0.5
     """
-    return _kernel(x, "index_mass_quantile", param, **kwargs)
+    y = _input(x)
+
+    def one(opts: Mapping[str, Any]) -> pl.Expr:
+        args = {**kwargs, **opts}
+        mass = y.abs()
+        expr = pl.when(mass.sum() > 0).then(
+            ((mass.cum_sum() / mass.sum() >= args["q"]).arg_true().first() + 1) / y.len()
+        )
+        return expr.alias(_alias(x, "index_mass_quantile", **args))
+
+    if param is None or isinstance(param, Mapping):
+        return one(param or {})
+    return [one(opts) for opts in param]
 
 
 def last_location_of_maximum(x: Column) -> pl.Expr:
@@ -261,4 +283,8 @@ def number_peaks(x: Column, n: int) -> pl.Expr:
     1
     """
     y = _input(x)
-    return (_peaks(y, n)).alias(_alias(x, "number_peaks", n=n))
+    if n < 1:
+        raise ValueError("number_peaks requires positive support n.")
+    left = y.shift(1).rolling_max(n)
+    right = y.reverse().shift(1).rolling_max(n).reverse()
+    return ((y > left) & (y > right)).sum().alias(_alias(x, "number_peaks", n=n))

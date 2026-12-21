@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ._expressions import Column, _alias, _input
+from .expressions import Column, _alias, _input
 
 
 def abs_energy(x: Column) -> pl.Expr:

@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -47,9 +46,42 @@ class DilatedRNN(Neural):
     dilation: int = 2
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.recurrent import _Recurrent
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _Recurrent(self, shape, cell="dilated", dilation=self.dilation)
+        h, d = shape.horizon, shape.outputs
+
+        class DilatedRNNNetwork(nn.Module):
+            def __init__(self, m: DilatedRNN):
+                super().__init__()
+                w = m.hidden_size
+                self.out = nn.Linear(w, h * d)
+                self.dilation = m.dilation
+                self.cells = nn.ModuleList(
+                    nn.GRU(1 if i == 0 else w, w, batch_first=True) for i in range(m.n_layers)
+                )
+
+            def forward(self, x: Tensor) -> Tensor:
+                b, s, c = x.shape
+                seq = x.reshape(-1, c, 1)
+                for j, rnn in enumerate(self.cells):
+                    k = self.dilation**j
+                    padded = F.pad(seq, (0, 0, 0, (-c) % k))
+                    inputs = (
+                        padded.reshape(b * s, -1, k, seq.size(-1))
+                        .transpose(1, 2)
+                        .reshape(b * s * k, -1, seq.size(-1))
+                    )
+                    state = rnn(inputs)[0]
+                    seq = (
+                        state.reshape(b * s, k, -1, state.size(-1))
+                        .transpose(1, 2)
+                        .reshape(b * s, -1, state.size(-1))[:, :c]
+                    )
+                last = seq[:, -1]
+                return self.out(last).reshape(b, s, h, d)
+
+        return DilatedRNNNetwork(self)
 
 
 def dilatedrnn(trial: Any) -> DilatedRNN:
@@ -74,4 +106,9 @@ def dilatedrnn(trial: Any) -> DilatedRNN:
     ...     model = dilatedrnn(trial)
     ...     assert type(model).__name__ == "DilatedRNN"
     """
-    return DilatedRNN(**_settings(trial))
+    return DilatedRNN(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )

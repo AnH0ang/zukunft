@@ -8,7 +8,7 @@ from typing import Any
 import polars as pl
 
 from .._expressions import numerical
-from ._expressions import Column, Params, _alias, _input, _kernel
+from .expressions import Column, Params, _alias, _input, _kernel
 
 
 def agg_linear_trend(x: Column, param: Params = None, **kwargs: Any) -> pl.Expr | list[pl.Expr]:

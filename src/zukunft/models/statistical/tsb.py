@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-from ._base import Statistical, _unit_interval
+from ._base import Statistical
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,10 @@ class TSB(Statistical):
     def __post_init__(self) -> None:
         """Check demand and probability smoothing weights."""
         super().__post_init__()
-        _unit_interval(alpha_d=self.alpha_d, alpha_p=self.alpha_p)
+        if self.alpha_d is not None and not 0 <= self.alpha_d <= 1:
+            raise ValueError("alpha_d must be between 0 and 1")
+        if self.alpha_p is not None and not 0 <= self.alpha_p <= 1:
+            raise ValueError("alpha_p must be between 0 and 1")
 
     def _settings(self) -> dict[str, Any]:
         args = super()._settings()

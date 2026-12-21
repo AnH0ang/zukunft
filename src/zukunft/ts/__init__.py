@@ -4,14 +4,26 @@ Each reduction ignores nulls, including the leading nulls of a lag. A single
 parameter mapping produces one expression. A list of mappings produces a list.
 """
 
-from ._changes import (
+from . import changes as changes
+from . import complexity as complexity
+from . import counts as counts
+from . import dependence as dependence
+from . import distribution as distribution
+from . import expressions as expressions
+from . import locations as locations
+from . import presets as presets
+from . import repetition as repetition
+from . import spectral as spectral
+from . import summary as summary
+from . import trends as trends
+from .changes import (
     absolute_sum_of_changes,
     change_quantiles,
     mean_abs_change,
     mean_change,
     mean_second_derivative_central,
 )
-from ._complexity import (
+from .complexity import (
     approximate_entropy,
     binned_entropy,
     cid_ce,
@@ -21,7 +33,7 @@ from ._complexity import (
     query_similarity_count,
     sample_entropy,
 )
-from ._counts import (
+from .counts import (
     count_above,
     count_above_mean,
     count_below,
@@ -32,7 +44,7 @@ from ._counts import (
     range_count,
     value_count,
 )
-from ._dependence import (
+from .dependence import (
     agg_autocorrelation,
     ar_coefficient,
     augmented_dickey_fuller,
@@ -41,7 +53,7 @@ from ._dependence import (
     partial_autocorrelation,
     time_reversal_asymmetry_statistic,
 )
-from ._distribution import (
+from .distribution import (
     benford_correlation,
     kurtosis,
     large_standard_deviation,
@@ -50,9 +62,9 @@ from ._distribution import (
     symmetry_looking,
     variance_larger_than_standard_deviation,
 )
-from ._expressions import Column as Column
-from ._expressions import Params as Params
-from ._locations import (
+from .expressions import Column as Column
+from .expressions import Params as Params
+from .locations import (
     energy_ratio_by_chunks,
     first_location_of_maximum,
     first_location_of_minimum,
@@ -62,8 +74,8 @@ from ._locations import (
     number_cwt_peaks,
     number_peaks,
 )
-from ._presets import comprehensive, efficient, minimal, relevant
-from ._repetition import (
+from .presets import comprehensive, efficient, minimal, relevant
+from .repetition import (
     has_duplicate,
     has_duplicate_max,
     has_duplicate_min,
@@ -73,14 +85,14 @@ from ._repetition import (
     sum_of_reoccurring_data_points,
     sum_of_reoccurring_values,
 )
-from ._spectral import (
+from .spectral import (
     cwt_coefficients,
     fft_aggregated,
     fft_coefficient,
     fourier_entropy,
     spkt_welch_density,
 )
-from ._summary import (
+from .summary import (
     abs_energy,
     absolute_maximum,
     length,
@@ -96,7 +108,7 @@ from ._summary import (
     variance,
     variation_coefficient,
 )
-from ._trends import (
+from .trends import (
     agg_linear_trend,
     friedrich_coefficients,
     linear_trend,

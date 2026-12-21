@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ._base import _positive_integer, _Regression
+from ._base import _Regression
 
 
 @dataclass(frozen=True)
@@ -38,4 +38,5 @@ class AutoARIMA(_Regression):
     def __post_init__(self) -> None:
         """Check the model search limit."""
         super().__post_init__()
-        _positive_integer("max_models", self.max_models)
+        if type(self.max_models) is not int or self.max_models < 1:
+            raise ValueError("max_models requires a positive integer")

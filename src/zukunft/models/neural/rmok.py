@@ -6,7 +6,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from ._base import Neural, _Shape
-from ._space import _settings
 
 if TYPE_CHECKING:
     from torch import nn
@@ -48,9 +47,33 @@ class RMoK(Neural):
     grid_size: int = 8
 
     def _build(self, shape: _Shape) -> nn.Module:
-        from ._networks.kan import _KAN
+        import torch
+        from torch import Tensor, nn
+        from torch.nn import functional as F
 
-        return _KAN(self, shape, experts=3)
+        c, h, d, _, _ = shape
+
+        class RMoKNetwork(nn.Module):
+            grid: Tensor
+
+            def __init__(self, m: RMoK):
+                super().__init__()
+                self.register_buffer("grid", torch.linspace(-2, 2, m.grid_size))
+                self.maps = nn.ModuleList(nn.Linear(c * m.grid_size, h * d) for _ in range(3))
+                self.route = nn.Linear(c, len(self.maps))
+                self.base = nn.Linear(c, h * d)
+
+            def forward(self, x: Tensor) -> Tensor:
+                z = x.unsqueeze(-1) - self.grid
+                spline = (1 - z.abs() * (len(self.grid) - 1) / 4).clamp_min(0)
+                bases = [spline, (-z.square()).exp(), torch.sin(z)]
+                output = self.base(F.silu(x))
+                weights = self.route(x).softmax(-1)
+                for i, layer in enumerate(self.maps):
+                    output = output + weights[..., i : i + 1] * layer(bases[i].flatten(-2))
+                return output.reshape(*x.shape[:-1], h, d)
+
+        return RMoKNetwork(self)
 
 
 def rmok(trial: Any) -> RMoK:
@@ -75,4 +98,9 @@ def rmok(trial: Any) -> RMoK:
     ...     model = rmok(trial)
     ...     assert type(model).__name__ == "RMoK"
     """
-    return RMoK(**_settings(trial))
+    return RMoK(
+        context=trial.suggest_categorical("context", [12, 24, 48, 96]),
+        learning_rate=trial.suggest_float("learning_rate", 1e-4, 0.01, log=True),
+        hidden_size=trial.suggest_categorical("hidden_size", [32, 64, 128]),
+        dropout=trial.suggest_float("dropout", 0, 0.3),
+    )
