@@ -15,9 +15,9 @@ illustrates the local model protocol.
 ## Contributing
 
 A development environment needs CPython 3.13 or newer, the toolchain in
-`rust-toolchain.toml`, uv and just. Run `just install` to create `.venv` and
-install an editable build with `maturin develop --uv`. Use `just setup` for
-all extras and dependency groups. Run `just build` after editing Rust.
+`rust-toolchain.toml`, uv and just. Run `just sync` to install all extras and
+dependency groups in `.venv`. After editing Rust, run `just build` for a debug
+build or `just build-release` for an optimized build.
 The source checkout includes the full contributor instructions in
 `CONTRIBUTING.md` and the commands in `justfile`.
 
@@ -45,7 +45,7 @@ to record new results.
 
 The **Tests** workflow runs the core Python and Rust suites once on
 Linux with Python 3.13. Run `just test-python tests/reference` to check the
-inline references. Run `just install --extras gbm,torch` first to include
+inline references. Run `uv sync --locked --extra gbm --extra torch` first to include
 the optional models. The nightly **Reference parity**
 workflow runs those tests and smoke-tests the benchmark comparisons.
 

@@ -26,7 +26,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
 
-      - run: just install --group docs --extras gbm,plots,tune,torch,holidays
+      - run: uv sync --locked --group docs --extra gbm --extra plots --extra tune --extra torch --extra holidays
       - name: Test examples and build the documentation
         run: just docs
         env:

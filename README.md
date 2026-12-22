@@ -10,8 +10,8 @@ It tracks runtime and peak memory across commits. You can also
 
 ## First forecast
 
-Install the package with `python -m pip install zukunft`. For an editable
-source checkout, install Rust, uv and just, then run `just install`.
+Install the package with `python -m pip install zukunft`. From a source
+checkout with Rust and uv installed, run `uv sync --locked`.
 
 ```python
 import zukunft as zk
@@ -35,8 +35,8 @@ series attributes as `static`. Use `panel.as_of(cutoff)` to hold out a period.
 
 The core requires Python 3.13+, Polars 2.2+, NumPy 2.1+, SciPy 1.14.1+,
 attrs 25.4+ and cattrs 25.3+. A source build compiles the Rust expression
-plugin with Maturin. Enable individual extras in a source checkout with
-`just install --extras gbm,tune` or install a built wheel with pip.
+plugin with maturin. Enable individual extras
+with `uv sync --extra gbm --extra tune` or install a built wheel with pip.
 Available extras include `gbm`, `torch`, `tune`, `plots` and `holidays`.
 For [pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies/#pretrained-models),
 install the `chronos` or `timesfm` extra.

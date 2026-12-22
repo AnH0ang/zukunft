@@ -1,12 +1,12 @@
 # Benchmarks
 
 Run [Airspeed Velocity](https://asv.readthedocs.io/) from the repository root.
-After `just setup`, activate `.venv` and register your machine once with `asv machine`.
+After `just sync`, activate `.venv` and register your machine once with `asv machine`.
 ASV builds a release wheel and installs the comparison libraries from
 each revision's `uv.lock` in an isolated environment.
 
 ```sh
-just bench                    # Try each case once on HEAD without saving
+just benchmark                # Try each case once in the current environment
 asv run HEAD                  # Record measurements for the current commit
 asv continuous HEAD^ HEAD     # Compare two commits
 asv publish                   # Generate the interactive report

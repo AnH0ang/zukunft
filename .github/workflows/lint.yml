@@ -24,6 +24,6 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Install dependencies for type checking
-        run: just install --extras gbm,torch,tune,plots,holidays
+        run: uv sync --locked --no-install-project --extra gbm --extra torch --extra tune --extra plots --extra holidays
 
-      - run: just lint
+      - run: just verify
