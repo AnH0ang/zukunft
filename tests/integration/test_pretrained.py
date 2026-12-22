@@ -74,9 +74,12 @@ def test_checkpoint_rejects_incomplete_prediction_grid(timesfm_checkpoint, panel
         state.predict(panel, 3)
 
 
-def test_checkpoint_options():
+def test_chronos_requires_a_checkpoint():
     with pytest.raises(ValueError, match="checkpoint"):
         p.Chronos("")
+
+
+def test_timesfm_requires_positive_context():
     with pytest.raises(ValueError, match="context"):
         p.TimesFM("local").replace(context=0)
 

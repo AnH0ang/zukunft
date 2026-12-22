@@ -292,6 +292,7 @@ def test_statsforecast_optimized(model, values, selected, mse, loglik, aicc, exp
             ],
         ),
     ],
+    ids=["season-4", "seasons-4-7"],
 )
 def test_mstl_components(periods, expected):
     model = models.MSTL(season=periods)
@@ -371,6 +372,7 @@ def test_mstl_components(periods, expected):
             ],
         ),
     ],
+    ids=["sales", "demand", "intermittent", "short", "decreasing", "constant"],
 )
 def test_auto_arima_orders(values, order, constant, aic, expected):
     state, _, result = fit_and_predict(models.AutoARIMA(season=4), values)

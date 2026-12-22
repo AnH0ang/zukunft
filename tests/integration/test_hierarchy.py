@@ -3,6 +3,7 @@
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 import zukunft as zk
 
@@ -46,7 +47,7 @@ def test_crossed_dimensions_include_static_columns(panel):
     total = grouped.frame.filter(t=2, level="total").collect()
     assert total.select("price", "visits", "region").row(0) == (3.5, 41, None)
     assert grouped.static == ()
-    assert CROSSED.matrix(grouped).equals(CROSSED.matrix(panel))
+    assert_frame_equal(CROSSED.matrix(grouped), CROSSED.matrix(panel), check_exact=True)
 
 
 def test_unaggregated_covariates_are_only_required_at_the_bottom(panel):
@@ -58,10 +59,10 @@ def test_unaggregated_covariates_are_only_required_at_the_bottom(panel):
     assert roles.filter(column="price")["bottom_only"].item() is True
 
 
-def test_missing_prices_are_reported_only_for_bottom_series(panel):
+def test_missing_prices_are_reported_only_for_bottom_series(panel, naive_forecaster):
     frame = panel.frame.with_columns(price=pl.when(pl.col("t") != 12).then("price"))
     grouped = panel.replace(frame=frame).aggregate(STORES)
-    fitted = zk.Forecaster({"a": zk.models.Naive()}).fit(grouped, 2)
+    fitted = naive_forecaster.fit(grouped, 2)
 
     missing = fitted.missing()
 
@@ -90,13 +91,13 @@ def test_nonnegative_reconciliation_keeps_models_separate(levels, method):
 
     result = stage.apply(pred)
 
-    assert result.equals(stage.apply(pred.lazy()).collect())
+    assert_frame_equal(result, stage.apply(pred.lazy()).collect(), check_exact=True)
     assert (result.filter(model="a")["pred"] == 0).all()
     assert result.filter(model="b")["pred"].min() > 0
 
 
-def test_missing_forecast_level_is_rejected(levels):
-    pred = zk.Forecaster({"a": zk.models.Naive()}).forecast(levels, 2)
+def test_missing_forecast_level_is_rejected(levels, naive_forecaster):
+    pred = naive_forecaster.forecast(levels, 2)
     incomplete = pred.filter(pl.col("level") != "total")
     with pytest.raises(ValueError, match="every series"):
         zk.adjustments.reconcile(STORES).apply(incomplete)
@@ -122,10 +123,12 @@ def test_projection_keeps_shuffled_models_and_scenarios_independent():
     )
     pred = rows.drop("scale", "expected")
     stage = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]), method="ols")
+
     result = stage.apply(pred)
-    assert result.drop("pred").equals(pred.drop("pred"))
+
+    assert_frame_equal(result.drop("pred"), pred.drop("pred"), check_exact=True)
     assert result["pred"].to_list() == pytest.approx(rows["expected"].to_list())
-    assert result.equals(stage.apply(pred.lazy()).collect())
+    assert_frame_equal(result, stage.apply(pred.lazy()).collect(), check_exact=True)
 
 
 def test_independent_conformal_paths_stay_coherent(panel):
@@ -148,11 +151,11 @@ def test_independent_conformal_paths_stay_coherent(panel):
 
 
 @pytest.mark.parametrize(
-    "groups,message",
+    "groups, message",
     [
-        ((["id"], ["id"]), "unique levels"),
-        (([], ["total"], ["id"]), "level labels"),
-        ((["id", "id"],), "Duplicate column"),
+        pytest.param((["id"], ["id"]), "unique levels", id="duplicate-level"),
+        pytest.param(([], ["total"], ["id"]), "level labels", id="reserved-label"),
+        pytest.param((["id", "id"],), "Duplicate column", id="duplicate-column"),
     ],
 )
 def test_invalid_hierarchy(groups, message):
@@ -176,12 +179,13 @@ def test_matrix_requires_the_original_hierarchy(levels):
 
 
 @pytest.mark.parametrize(
-    "hier,covariates,error",
+    "hier, covariates, error",
     [
         (STORES, {"price": "bogus"}, "Unknown aggregation"),
         (STORES, {"store": "first"}, "non-grouping"),
         (zk.Hierarchy([], ["store"]), {}, "panel.keys"),
     ],
+    ids=["unknown-function", "grouping-column", "missing-bottom-key"],
 )
 def test_invalid_aggregation(panel, hier, covariates, error):
     with pytest.raises(ValueError, match=error):
@@ -189,13 +193,14 @@ def test_invalid_aggregation(panel, hier, covariates, error):
 
 
 @pytest.mark.parametrize(
-    "hier,method,options,error",
+    "hier, method, options, error",
     [
         (STORES, "missing", {}, "Unknown reconciliation"),
         (STORES, "top_down", {"shares": "missing"}, "shares"),
         (STORES, "middle_out", {"level": ["category"]}, "intermediate"),
         (CROSSED, "top_down", {}, "nested"),
     ],
+    ids=["unknown-method", "invalid-shares", "missing-middle-level", "crossed-top-down"],
 )
 def test_invalid_reconciliation(hier, method, options, error):
     stage = zk.adjustments.reconcile(hier)
@@ -205,12 +210,13 @@ def test_invalid_reconciliation(hier, method, options, error):
 
 
 @pytest.mark.parametrize(
-    "method,columns,error",
+    "method, columns, error",
     [
         ("top_down", {}, "fitted history"),
         ("bottom_up", {"q0.1": [0.5]}, "sample paths"),
         ("bottom_up", {}, "level column"),
     ],
+    ids=["missing-history", "quantiles-without-paths", "missing-level"],
 )
 def test_reconciliation_requires_valid_forecast_data(method, columns, error):
     frame = pl.DataFrame({"id": [1], "pred": [1.0], **columns})
@@ -222,8 +228,9 @@ def test_reconciliation_requires_valid_forecast_data(method, columns, error):
 def test_single_level_projection_is_identity():
     frame = pl.DataFrame({"id": [1, 2], "level": ["id", "id"], "pred": [7.0, 8.0]})
     stage = zk.adjustments.reconcile(zk.Hierarchy(["id"]), "ols")
-    assert stage.apply(frame).equals(frame)
-    assert stage.apply(frame.clear()).equals(frame.clear())
+
+    assert_frame_equal(stage.apply(frame), frame, check_exact=True)
+    assert_frame_equal(stage.apply(frame.clear()), frame.clear(), check_exact=True)
 
 
 @pytest.mark.parametrize("method", ["bottom_up", "ols"])

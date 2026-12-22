@@ -226,27 +226,38 @@ EXPECTED = {
 # fmt: on
 
 
-def test_reductions() -> None:
-    result = pl.DataFrame({"y": SIGNAL}).select(ts.comprehensive("y")).row(0, named=True)
+@pytest.fixture(scope="module")
+def signal():
+    return pl.DataFrame({"y": SIGNAL})
+
+
+@pytest.fixture(scope="module")
+def reductions(signal):
+    result = signal.select(ts.comprehensive("y")).row(0, named=True)
     by_calculator = {}
     for alias, value in result.items():
         name = alias.split("__")[1]
         by_calculator.setdefault(name, []).append(value)
-
-    assert by_calculator.keys() == EXPECTED.keys()
-    for name, values in EXPECTED.items():
-        np.testing.assert_allclose(
-            by_calculator[name],
-            values,
-            rtol=1e-8,
-            atol=0 if name == "linear_trend_timewise" else 1e-8,
-            equal_nan=True,
-            err_msg=name,
-        )
+    return by_calculator
 
 
-def test_query_similarity_count() -> None:
-    result = pl.DataFrame({"y": SIGNAL}).select(
+def test_comprehensive_calculators(reductions) -> None:
+    assert reductions.keys() == EXPECTED.keys()
+
+
+@pytest.mark.parametrize("name", EXPECTED)
+def test_reductions(reductions, name) -> None:
+    np.testing.assert_allclose(
+        reductions[name],
+        EXPECTED[name],
+        rtol=1e-8,
+        atol=0 if name == "linear_trend_timewise" else 1e-8,
+        equal_nan=True,
+    )
+
+
+def test_query_similarity_count(signal) -> None:
+    result = signal.select(
         ts.query_similarity_count("y", query=SIGNAL[5:13], threshold=2.0, normalize=flag)
         for flag in (True, False)
     )
@@ -259,10 +270,11 @@ def test_query_similarity_count() -> None:
         (6, [1.109118502, 0.3327922621, 1.95639094, 1.191845739, 0.7972881795, 1.353264523]),
         (12, [2.550839731, 1.510399535, 3.46607002, 2.585934432, 2.320686079, 2.749199648]),
     ],
+    ids=["width-6", "width-12"],
 )
-def test_matrix_profile(width: int, expected: list[float]) -> None:
+def test_matrix_profile(signal, width: int, expected: list[float]) -> None:
     """Nearest z-normalized windows via SciPy correlation distance, excluding ceil(width/4)."""
-    result = pl.DataFrame({"y": SIGNAL}).select(
+    result = signal.select(
         ts.matrix_profile("y", windows=width, feature=feature)
         for feature in ("mean", "min", "max", "median", "25", "75")
     )

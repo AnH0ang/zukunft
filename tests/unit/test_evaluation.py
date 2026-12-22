@@ -1,9 +1,11 @@
+import numpy as np
 import polars as pl
 import pytest
 
 from zukunft import evaluation as ev
 from zukunft import metrics as m
 from zukunft.panel import Panel
+from zukunft.uncertainty.sampling import draw_errors
 
 
 @pytest.fixture
@@ -40,15 +42,17 @@ def test_override_adds_one_manual_forecast(forecasts):
 
 
 def test_draw_rejects_empty_innovation_pool():
-    import numpy as np
-
-    from zukunft.uncertainty.sampling import draw_errors
-
     with pytest.raises(ValueError, match="residuals"):
         draw_errors(np.array([]), "normal", np.array([0.5]))
 
 
-@pytest.mark.parametrize("indices,expected", [([2, 1, 2], [6, 4, 6]), ([0, 3], [2, 8])])
+@pytest.mark.parametrize(
+    "indices, expected",
+    [
+        pytest.param([2, 1, 2], [6, 4, 6], id="repeated-nanoseconds"),
+        pytest.param([0, 3], [2, 8], id="null-time"),
+    ],
+)
 def test_actual_range_preserves_nanosecond_and_null_time(indices, expected):
     t = pl.Series("time", [None, 42, 43, 61], dtype=pl.Datetime("ns"))
     actual = pl.DataFrame({"id": [1] * 4, "time": t, "y": [2, 4, 6, 8]})
@@ -115,7 +119,9 @@ def test_quantile_metrics_use_their_own_levels_after_replacement():
     rows = pl.DataFrame({"actual": [10.0], "pred": [8.0], "q0.1": [8.0], "q0.9": [11.0]})
     low = m.pinball().replace(name="low", q=0.1)
     all_levels = m.crps([0.1]).replace(name="all", q=None)
-    assert rows.select(low.expr).item() == pytest.approx(0.2)
+
     result = ev.evaluate(rows, [low, all_levels], by=None)
+
+    assert rows.select(low.expr).item() == pytest.approx(0.2)
     assert result.columns == ["low", "all"]
     assert result.row(0) == pytest.approx((0.2, 0.3))

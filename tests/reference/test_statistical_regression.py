@@ -51,6 +51,7 @@ def calendar():
             ],
         ),
     ],
+    ids=["autoregressive", "auto-arima"],
 )
 def test_joint_regression(calendar, model, expected):
     state = model.fit_frame(calendar.head(72), ["id"], "t", "y")
@@ -80,10 +81,9 @@ def test_autoarima_price_change_shifts_the_entire_interval(auto_arima) -> None:
 
     scenario = fitted.predict(data=changed)
 
-    for column in ("pred", "q0.1", "q0.9"):
-        np.testing.assert_allclose(
-            scenario[column] - baseline[column], 1.96688502, rtol=1e-4, atol=0
-        )
+    interval = ["pred", "q0.1", "q0.9"]
+    shift = scenario.select(interval) - baseline.select(interval)
+    np.testing.assert_allclose(shift, 1.96688502, rtol=1e-4, atol=0)
 
 
 def test_autoarima_observing_the_predicted_value_preserves_later_forecasts(auto_arima) -> None:

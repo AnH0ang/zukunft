@@ -85,8 +85,24 @@ FORECASTS = {
 }
 
 
+@pytest.fixture(scope="module")
+def panel():
+    rng = np.random.default_rng(42)
+    # NeuralForecast's reference run drew five 12-step inputs before training.
+    rng.normal(size=60)
+    histories = [
+        2 * i + np.sin(np.arange(n) * 0.7) + rng.normal(scale=0.5, size=n)
+        for i, n in enumerate(range(16, 32, 2))
+    ]
+    train = pl.concat(
+        pl.DataFrame({"unique_id": str(i), "ds": range(len(y)), "y": y})
+        for i, y in enumerate(histories)
+    )
+    return zk.Panel(train, keys="unique_id", time="ds", target="y", freq="1i")
+
+
 @pytest.mark.parametrize("name", FORECASTS)
-def test_sampled_training(name):
+def test_sampled_training(panel, name):
     kw = (
         dict(n_layers=2, n_heads=4, linear_hidden_size=32, patch_len=4, stride=2)
         if name == "PatchTST"
@@ -102,20 +118,10 @@ def test_sampled_training(name):
         device="cpu",
         **kw,
     )
-    rng = np.random.default_rng(42)
-    # NeuralForecast's reference run drew five 12-step inputs before training.
-    rng.normal(size=60)
-    histories = [
-        2 * i + np.sin(np.arange(n) * 0.7) + rng.normal(scale=0.5, size=n)
-        for i, n in enumerate(range(16, 32, 2))
-    ]
-    train = pl.concat(
-        pl.DataFrame({"unique_id": str(i), "ds": range(len(y)), "y": y})
-        for i, y in enumerate(histories)
-    )
-    panel = zk.Panel(train, keys="unique_id", time="ds", target="y", freq="1i")
+
     fitted = spec.fit(panel, 4)
     pred = fitted.predict(panel.extend(4), 4).sort("unique_id", "ds")
+
     np.testing.assert_allclose(
         pred["pred"].to_numpy().reshape(8, 4), FORECASTS[name], atol=1e-5, rtol=1e-5
     )
