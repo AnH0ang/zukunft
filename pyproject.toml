@@ -71,6 +71,7 @@ manifest-path = "crates/zukunft-plugin/Cargo.toml"
 include = [
     { path = "CHANGELOG.md", format = "sdist" },
     { path = "CONTRIBUTING.md", format = "sdist" },
+    { path = "conftest.py", format = "sdist" },
     { path = "rust-toolchain.toml", format = "sdist" },
     { path = "tests/**/*.py", format = "sdist" },
 ]

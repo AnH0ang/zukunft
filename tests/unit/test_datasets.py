@@ -1,6 +1,6 @@
 """Offline loader checks."""
 
-from datetime import date, timedelta
+from datetime import date, datetime
 from zipfile import ZipFile
 
 import pytest
@@ -9,7 +9,6 @@ from zukunft import datasets as ds
 from zukunft.datasets.archives import cached_file
 from zukunft.datasets.bundle import make_bundle
 from zukunft.datasets.competitions import read_tsf
-from zukunft.datasets.sources import SOURCES
 
 
 def test_synthetic_masks_the_holdout():
@@ -41,22 +40,9 @@ def test_corrupt_archive_fails_checksum(tmp_path):
         ds.m3(cache_dir=tmp_path)
 
 
-def local_source(monkeypatch, root, name, files):
-    """Provide a real ZIP over file://, including the independent integrity hash."""
-    import hashlib
-
-    source = root / (name + "-published.zip")
-    with ZipFile(source, "w") as archive:
-        for path, text in files.items():
-            archive.writestr(path, text)
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    monkeypatch.setitem(SOURCES, name, (source.as_uri(), digest))
-    return source
-
-
-def test_weekly_m4_uses_a_one_step_season(monkeypatch, tmp_path):
+def test_weekly_m4_uses_a_one_step_season(local_source, tmp_path):
     tsf = "@frequency weekly\n@horizon 2\n@data\na:1,2,3,4\nb:2,3,4\n"
-    local_source(monkeypatch, tmp_path, "m4_weekly", {"data.tsf": tsf})
+    local_source("m4_weekly", {"data.tsf": tsf})
 
     data = ds.m4("weekly", cache_dir=tmp_path)
 
@@ -65,9 +51,9 @@ def test_weekly_m4_uses_a_one_step_season(monkeypatch, tmp_path):
     assert data.train.cutoff == -2
 
 
-def test_cached_panel_is_usable_without_the_archive(monkeypatch, tmp_path):
+def test_cached_panel_is_usable_without_the_archive(local_source, tmp_path):
     tsf = "@frequency monthly\n@horizon 2\n@data\na:1,2,3,4\n"
-    published = local_source(monkeypatch, tmp_path, "m3_monthly", {"data.tsf": tsf})
+    published = local_source("m3_monthly", {"data.tsf": tsf})
     ds.m3(cache_dir=tmp_path)
     published.unlink()
     (tmp_path / "m3_monthly.zip").unlink()
@@ -77,84 +63,34 @@ def test_cached_panel_is_usable_without_the_archive(monkeypatch, tmp_path):
     assert cached.test["y"].to_list() == [3, 4]
 
 
-def phase(start, end):
-    weeks = range(start, end)
-    dates = ",".join(str(date(2024, 1, 1) + timedelta(weeks=w)) for w in weeks)
-    return f"Store,Product,{dates}\nA,B,{','.join(map(str, weeks))}\n"
-
-
-def test_vn1_combines_sales_phases(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
-        "vn1-forecasting-competition",
-        {"Phase 0 - Sales.csv": phase(0, 5), "Phase 1 - Sales.csv": phase(5, 18)},
-    )
-    data = ds.vn1(cache_dir=tmp_path)
+def test_vn1_combines_sales_phases(benchmark_cache):
+    data = ds.vn1(cache_dir=benchmark_cache)
     assert data.test["y"].to_list() == list(range(5, 18))
     assert data.test["id"].unique().to_list() == ["A/B"]
 
 
-def test_vn2_uses_the_last_snapshot(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
-        "vn2-inventory-competition",
-        {"Week 0 - Sales.csv": phase(0, 10), "Week 8 - Sales.csv": phase(0, 18)},
-    )
-    data = ds.vn2(cache_dir=tmp_path)
+def test_vn2_uses_the_last_snapshot(benchmark_cache):
+    data = ds.vn2(cache_dir=benchmark_cache)
     assert data.test["y"].to_list() == list(range(10, 18))
     assert data.panel.validate()["duplicates"].item() == 0
 
 
-def test_retail_calendar(monkeypatch, tmp_path):
-    def sales(start, end):
-        headers = ",".join(f"d_{i}" for i in range(start, end))
-        values = ",".join(map(str, range(start, end)))
-        return f"store_id,item_id,{headers}\nX,01,{values}\n"
-
-    local_source(
-        monkeypatch,
-        tmp_path,
-        "m5",
-        {"sales_train_evaluation.csv": sales(1, 4), "sales_test_evaluation.csv": sales(4, 32)},
-    )
-    retail = ds.m5(cache_dir=tmp_path)
+def test_retail_calendar(benchmark_cache):
+    retail = ds.m5(cache_dir=benchmark_cache)
     assert retail.train.cutoff == date(2011, 1, 31)
     assert retail.test["y"].to_list() == list(range(4, 32))
 
 
-def test_hierarchical_dataset_includes_the_aggregation_matrix(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
-        "hierarchy",
-        {
-            "TourismSmall/data.csv": ",total,a,b\n"
-            + "\n".join(f"{i},{3 * i},{i},{2 * i}" for i in range(7)),
-            "TourismSmall/agg_mat.csv": ",a,b\ntotal,1,1\na,1,0\nb,0,1\n",
-        },
-    )
-    hier = ds.hierarchical("tourismsmall", cache_dir=tmp_path)
+def test_hierarchical_dataset_includes_the_aggregation_matrix(benchmark_cache):
+    hier = ds.hierarchical("tourismsmall", cache_dir=benchmark_cache)
     assert hier.info["matrix"].row(0) == ("total", 1, 1)
     assert hier.train.cutoff == 2
     assert hier.test.height == 12
 
 
-def test_long_horizon_holds_out_each_series(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
-        "long",
-        {
-            "ETTh1/M/df_y.csv": "ds,unique_id,y\n"
-            + "\n".join(
-                f"2024-01-01 {i:02}:00:00,{key},{i}" for i in range(10) for key in ["a", "b"]
-            )
-        },
-    )
-    long = ds.long_horizon("etth1", h=3, cache_dir=tmp_path)
-    assert long.train.cutoff.hour == 6
+def test_long_horizon_holds_out_each_series(benchmark_cache):
+    long = ds.long_horizon("etth1", h=3, cache_dir=benchmark_cache)
+    assert long.train.cutoff == datetime(2024, 1, 4, 22)
     assert long.test.height == 6
     assert long.panel.freq == "1h"
 
