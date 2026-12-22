@@ -82,7 +82,7 @@ def plot_data(
     df = data.collect() if isinstance(data, pl.LazyFrame) else data
     if target is not None and target in df and target != "actual":
         df = df.rename({target: "actual"})
-    if time is None:
+    if time is None and source != "importance":
         barrier = next((x for x in ("model", "actual", "pred") if x in df), None)
         if barrier and df.columns.index(barrier) > 0:
             time = df.columns[df.columns.index(barrier) - 1]
@@ -117,7 +117,10 @@ def plot_data(
         parts = [pl.col(c).cast(pl.String).fill_null("∅") for c in cols]
         return pl.concat_str(parts, separator=" · ")
 
-    detail = [s for s in ("model", "scenario", "sample", "fold", "cutoff") if s in df]
+    detail = [s for s in ("model", "scenario", "sample", "fold") if s in df]
+    # In-sample residuals have a new cutoff at each time step.
+    if "cutoff" in df and (source != "residuals" or ("step" in df and df["step"].n_unique() > 1)):
+        detail.append("cutoff")
     line = list(dict.fromkeys([*group, *split, *detail]))
     df = df.with_columns(_name=label(split), _line=label(line), _series=label(group))
     if time is not None and time in df:

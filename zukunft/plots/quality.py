@@ -8,7 +8,7 @@ import polars as pl
 
 from ..base.frames import Frame
 from ..panel import Panel
-from .charts import bars, chart, line
+from .charts import PALETTE, altair, axis, bars, chart, line, time_tooltip
 from .data import PlotOptions, plot_data, require
 
 if TYPE_CHECKING:
@@ -17,8 +17,10 @@ if TYPE_CHECKING:
     from ..outliers import Detector
 
 
-def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart:
+def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     """Classify demand by average interval and squared coefficient of variation.
+
+    Dashed lines separate classes when the observations span a threshold.
 
     Parameters
     ----------
@@ -45,8 +47,10 @@ def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart
         data = data.profile()
     df = plot_data(data, **options)
     require(df, "adi", "cv2")
-    interval = pl.col("adi") > 1.32
-    variable = pl.col("cv2") > 0.49
+    df = df.filter(pl.col("adi").is_finite() & pl.col("cv2").is_finite())
+    adi_limit, cv2_limit = 1.32, 0.49
+    interval = pl.col("adi") > adi_limit
+    variable = pl.col("cv2") > cv2_limit
     df = df.with_columns(
         pl.when(interval & variable)
         .then(pl.lit("Lumpy"))
@@ -57,14 +61,64 @@ def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart
         .otherwise(pl.lit("Smooth"))
         .alias("class")
     )
-    return (
-        chart(df, "Demand classes")
-        .mark_circle(size=68)
+    alt = altair()
+    classes = ["Smooth", "Erratic", "Intermittent", "Lumpy"]
+    legend = alt.Legend(
+        orient="top",
+        labelFontSize=12,
+        labelColor="#334155",
+        values=[c for c in classes if c in df["class"]],
+    )
+    note = f"Class boundaries at ADI {adi_limit} and CV² {cv2_limit}"
+    if df.is_empty():
+        legend = None
+        note = "No series with both ADI and CV² available"
+    points = (
+        chart(df, "Demand classes", subtitle=note)
+        .mark_point(filled=True, size=94, opacity=0.85, stroke="white", strokeWidth=1, clip=True)
         .encode(
-            x="adi:Q", y="cv2:Q", color="class:N", tooltip=["_name:N", "adi:Q", "cv2:Q", "class:N"]
+            x=alt.X(
+                "adi:Q",
+                title="Average demand interval (ADI)",
+                axis=axis(tickCount=6),
+                scale=alt.Scale(zero=False, padding=10),
+            ),
+            y=alt.Y(
+                "cv2:Q",
+                title="Squared coefficient of variation (CV²)",
+                axis=axis(tickCount=6),
+                scale=alt.Scale(zero=False, padding=10),
+            ),
+            color=alt.Color(
+                "class:N",
+                title=None,
+                legend=legend,
+                scale=alt.Scale(domain=classes, range=PALETTE[:4]),
+            ),
+            shape=alt.Shape(
+                "class:N",
+                title=None,
+                legend=legend,
+                scale=alt.Scale(
+                    domain=classes, range=["circle", "triangle-up", "square", "diamond"]
+                ),
+            ),
+            tooltip=[
+                alt.Tooltip("_name:N", title="Series"),
+                alt.Tooltip("class:N", title="Demand class"),
+                alt.Tooltip("adi:Q", title="ADI", format=".4~g"),
+                alt.Tooltip("cv2:Q", title="CV²", format=".4~g"),
+            ],
         )
         .interactive()
     )
+    rule = alt.Chart(alt.Data(values=[{}])).mark_rule(strokeDash=[5, 4], color="#64748b", clip=True)
+    layers = []
+    if df.select(interval.n_unique()).item() > 1:
+        layers.append(rule.encode(x=alt.datum(adi_limit)))
+    if df.select(variable.n_unique()).item() > 1:
+        layers.append(rule.encode(y=alt.datum(cv2_limit)))
+    return alt.layer(*layers, points)
 
 
 def gaps(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart:
@@ -133,11 +187,36 @@ def outliers(
         data = detect(data, detector or hampel(7))
     df = plot_data(data, **options)
     require(df, "is_outlier")
-    flagged = df.filter(pl.col("is_outlier"))
-    kind = "T" if df.schema["_time"].is_temporal() else "Q"
-    dots = (
-        chart(flagged, "Outliers")
-        .mark_point(color="#d34225", size=86, filled=True)
-        .encode(x=f"_time:{kind}", y="actual:Q")
+    alt = altair()
+    note = (
+        "Diamonds mark flagged observations" if df["is_outlier"].any() else "No outliers detected"
     )
-    return line(df, "Outliers", "actual") + dots
+    curve = line(df, "Outliers", "actual", subtitle=note)
+    tooltip = [
+        alt.Tooltip("_name:N", title="Series"),
+        time_tooltip(df),
+        alt.Tooltip("actual:Q", title="Outlier", format=".4~g"),
+    ]
+    for bound in ("lower", "upper"):
+        if bound in df:
+            tooltip.append(alt.Tooltip(f"{bound}:Q", title=f"{bound.title()} bound", format=".4~g"))
+    dots = (
+        alt.Chart(curve.data)
+        .transform_filter(alt.datum.is_outlier)
+        .mark_point(
+            shape="diamond",
+            color=PALETTE[1],
+            size=150,
+            filled=True,
+            opacity=1,
+            stroke="white",
+            strokeWidth=1.5,
+            clip=True,
+        )
+        .encode(
+            x=curve.encoding.x,
+            y=curve.encoding.y,
+            tooltip=tooltip,
+        )
+    )
+    return curve + dots
