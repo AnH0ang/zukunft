@@ -59,7 +59,7 @@ execute = true
 allow_errors = false
 
 [project.plugins.mkdocstrings.handlers.python]
-paths = ["src"]
+paths = ["."]
 
 [project.plugins.mkdocstrings.handlers.python.options]
 # Inspect the constructors that attrs generates at import time.

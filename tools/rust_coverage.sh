@@ -21,7 +21,9 @@ cargo build --package zukunft-plugin --locked
 coverage_package=$(mktemp -d)
 trap 'rm -rf -- "$coverage_package"' EXIT
 export PYTHONPATH="$coverage_package"
-cp -R src/zukunft "$PYTHONPATH/"
+# Keep the checkout from taking precedence over the instrumented package.
+export PYTHONSAFEPATH=1
+cp -R zukunft "$PYTHONPATH/"
 plugin="$CARGO_TARGET_DIR/debug/$library"
 cp "$plugin" "$PYTHONPATH/zukunft/_kernels.abi3.so"
 python - <<'PY'

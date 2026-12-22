@@ -7,7 +7,7 @@ The [model catalogue](../reference/models.md) lists the
 column roles supported by each class. The [installation guide](../reference/dependencies.md)
 covers the optional packages and their Python requirements.
 
-The implementation paths on this page are relative to `src/zukunft/models/`.
+The implementation paths on this page are relative to `zukunft/models/`.
 
 ## Tabular strategies
 

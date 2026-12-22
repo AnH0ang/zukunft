@@ -66,7 +66,7 @@ reference = [
 ]
 
 [tool.maturin]
-python-source = "src"
+python-source = "."
 module-name = "zukunft._kernels"
 manifest-path = "crates/zukunft-plugin/Cargo.toml"
 include = [
@@ -81,7 +81,7 @@ include = [
 ]
 
 [tool.pytest.ini_options]
-pythonpath = ["src", "."]
+pythonpath = ["."]
 testpaths = ["tests"]
 addopts = "-ra --strict-markers --import-mode=importlib"
 
@@ -92,15 +92,15 @@ target-version = "py313"
 [tool.ruff.lint]
 select = ["ANN401", "D", "E4", "E7", "E9", "F", "I", "T20", "TID251"]
 [tool.ruff.lint.per-file-ignores]
-"!src/**" = ["D"]
+"!zukunft/**" = ["D"]
 [tool.ruff.lint.flake8-tidy-imports.banned-api]
 "pandas" = { msg = "Use Polars for frame operations." }
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
 
 [tool.pyrefly]
-project-includes = ["src", "tests/typing"]
-search-path = ["src"]
+project-includes = ["zukunft", "tests/typing"]
+search-path = ["."]
 
 [tool.importlinter]
 root_package = "zukunft"
