@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterable
+from inspect import signature
 from typing import TYPE_CHECKING, cast
 
 import numpy as np
@@ -59,6 +60,9 @@ class LightGBM(HoldoutAdapter["LGBMRegressor"]):
 
         existing = cast(Iterable[object], fit.get("callbacks", ()))
         callbacks = [*existing, early_stopping(10, verbose=False)]
+        if "eval_X" in signature(self.estimator.fit).parameters:
+            return {}, {"eval_X": X, "eval_y": y, "callbacks": callbacks}
+        # LightGBM before 4.7 accepts only the paired validation set.
         return {}, {"eval_set": [(X, y)], "callbacks": callbacks}
 
     def refit_params(self, fitted: LGBMRegressor) -> Params:

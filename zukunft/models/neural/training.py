@@ -17,7 +17,7 @@ from zukunft.frames import qname
 from zukunft.panel import Panel, Roles, steps
 
 from .base import _DIST, Neural
-from .module import ForecastModule
+from .module import ForecastModule, HoldoutModule
 from .windows import CategoryLevels, collect_series, input_limits, make_windows, prepare_frames
 
 
@@ -143,7 +143,8 @@ def fit_network(m: Neural, panel: Panel, h: int, qs: tuple[float, ...]) -> Fitte
         with torch.random.fork_rng(devices=[]):
             torch.manual_seed(m.seed)
             roles = (len(panel.static), len(panel.known), len(panel.observed))
-            module = ForecastModule(m, c, h, windows.past.size(1), len(cols), levels_q, roles)
+            module_type = HoldoutModule if holdout else ForecastModule
+            module = module_type(m, c, h, windows.past.size(1), len(cols), levels_q, roles)
             module.limits = limits
             validation = None
             train_rows = all_rows

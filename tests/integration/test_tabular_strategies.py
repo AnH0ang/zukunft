@@ -318,6 +318,7 @@ def make_estimator(backend):
 
 
 @pytest.mark.parametrize("backend", ["lightgbm", "catboost", "xgboost", "sklearn.ensemble"])
+@pytest.mark.filterwarnings("error:The argument 'eval_set' is deprecated")
 def test_quantile_forecasts_with_categorical_inputs(panel, backend):
     panel = panel.replace(frame=panel.frame.with_columns(category=pl.col("s")), static="category")
     model = Direct(
@@ -361,6 +362,25 @@ def test_early_stopping_leaves_a_gap_before_validation(panel):
     estimator = model.fit(panel, 1).models[1, ()].point
 
     assert estimator.training == {1, 2, 3, 4, 5}
+    assert estimator.validation == {8, 9}
+
+
+def test_lightgbm_holdout_with_legacy_fit_signature(panel):
+    lgb = pytest.importorskip("lightgbm")
+
+    class LegacyRegressor(lgb.LGBMRegressor):
+        def fit(self, X, y, *, eval_set, callbacks, sample_weight=None):
+            self.validation = set(eval_set[0][1])
+
+    model = Direct(
+        LegacyRegressor(),
+        features=[zk.lag("y", 1)],
+        early_stopping=zk.splits.holdout(2),
+        refit_full=False,
+    )
+
+    estimator = model.fit(panel, 1).models[1, ()].point
+
     assert estimator.validation == {8, 9}
 
 

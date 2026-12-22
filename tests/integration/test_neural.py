@@ -13,6 +13,8 @@ from zukunft.models import neural as n
 pytest.importorskip("torch")
 pytest.importorskip("lightning")
 
+pytestmark = pytest.mark.usefixtures("lightning_warnings")
+
 
 def panel():
     return zk.Panel(
@@ -96,16 +98,23 @@ def test_pickle_preserves_predictions():
     assert state.predict(p, 2).equals(copy.predict(p, 2))
 
 
+# The pretrained language model stays frozen while the forecast layers train.
+@pytest.mark.filterwarnings(
+    r"ignore:Found \d+ module\(s\) in eval mode at the start of training"
+    r":UserWarning:lightning\.pytorch\.loops\.fit_loop$"
+)
 def test_time_llm(tmp_path):
     hf = pytest.importorskip("transformers")
     config = hf.GPT2Config(n_embd=16, n_layer=1, n_head=2, n_positions=64, vocab_size=512)
     hf.GPT2Model(config).save_pretrained(tmp_path)
     p = panel()
     fitted = model(n.TimeLLM, checkpoint=str(tmp_path)).fit(p, 2)
+    assert not any(param.requires_grad for param in fitted.network.net.language.parameters())
     assert fitted.predict(p, 2)["pred"].is_finite().all()
 
 
 @pytest.mark.parametrize("refit,cutoff", [(False, 10), (True, 15)])
+@pytest.mark.filterwarnings("error:You defined a `validation_step` but have no `val_dataloader`")
 def test_training_reserves_validation_and_gap_until_refit(refit, cutoff):
     data = panel()
     p = data.replace(frame=data.frame.with_columns(y=pl.col("t") % 3))

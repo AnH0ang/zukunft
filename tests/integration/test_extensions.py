@@ -240,6 +240,7 @@ def test_bag_seed_contract(model, seeds, reason):
         zk.Forecaster({"bag": bag.replace(seeds=seeds)}).fit(panel(), 2)
 
 
+@pytest.mark.usefixtures("lightning_warnings")
 def test_neural_bag():
     pytest.importorskip("torch")
     pytest.importorskip("lightning")
