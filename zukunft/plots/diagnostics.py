@@ -9,7 +9,7 @@ import polars as pl
 from .. import metrics
 from ..base.frames import Frame, Names, qcols
 from ..evaluation import evaluate
-from .charts import altair, bars, chart, line
+from .charts import altair, axis, bars, chart, line, series_color, trajectory
 from .data import ForecastData, PlotOptions, Selection, plot_data, require
 
 if TYPE_CHECKING:
@@ -163,7 +163,14 @@ def leaderboard(
     if metric.name not in frame:
         scores = evaluate(frame, metric, by="_name", panel=getattr(data, "panel", None))
         frame = scores.with_columns(_line=pl.col("_name"))
-    return bars(frame, "Model ranking", metric.name, descending=not metric.lower_is_better)
+    direction = "Lower is better" if metric.lower_is_better else "Higher is better"
+    return bars(
+        frame,
+        "Model ranking",
+        metric.name,
+        descending=not metric.lower_is_better,
+        subtitle=direction,
+    )
 
 
 def calibration(data: Frame, *, by: Names = "model", **options: Unpack[Selection]) -> TopLevelMixin:
@@ -204,11 +211,26 @@ def calibration(data: Frame, *, by: Names = "model", **options: Unpack[Selection
         .with_columns(pl.col("nominal").str.strip_prefix("q").cast(pl.Float64))
     )
     alt = altair()
-    base = chart(frame, "Quantile calibration").encode(
-        x=alt.X("nominal:Q", scale=alt.Scale(domain=[0, 1]))
+    probability = alt.Scale(domain=[0, 1], nice=False)
+    ticks = axis(format=".0%", tickCount=5)
+    reference = (
+        alt.Chart(alt.Data(values=[{}]))
+        .mark_rule(strokeDash=[6, 4], color="#64748B", strokeWidth=1.5)
+        .encode(x=alt.datum(0), y=alt.datum(0), x2=alt.datum(1), y2=alt.datum(1))
     )
-    reference = base.mark_line(strokeDash=[4, 4], color="gray").encode(y="nominal:Q")
-    observed = base.mark_line(point=True).encode(
-        y=alt.Y("observed:Q", scale=alt.Scale(domain=[0, 1])), color="_name:N"
+    color = series_color(frame)
+    observed = (
+        chart(frame, "Quantile calibration", subtitle="The dashed line shows perfect calibration")
+        .properties(width=340, height=340)
+        .encode(
+            x=alt.X("nominal:Q", title="Forecast quantile", scale=probability, axis=ticks),
+            y=alt.Y("observed:Q", title="Observed frequency", scale=probability, axis=ticks),
+            color=color,
+            tooltip=[
+                alt.Tooltip("_name:N", title="Group"),
+                alt.Tooltip("nominal:Q", title="Forecast quantile", format=".2%"),
+                alt.Tooltip("observed:Q", title="Observed frequency", format=".2%"),
+            ],
+        )
     )
-    return reference + observed
+    return reference + trajectory(observed, color, single=len(qs) == 1, points=True)

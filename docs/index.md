@@ -13,9 +13,10 @@ split and score definitions.
 
 The tutorials and how-to guides include interactive charts. To run the chart
 cells locally, add the `plots` extra to your [installation](reference/dependencies.md),
-for example `pip install "zukunft[plots]"`. On forecast charts, the dashed line
+for example `pip install "zukunft[plots]"`. On forecast charts, a dashed line
 shows actual values when available. Shaded bands span the outermost forecast
-quantiles.
+quantiles. For a single forecast time, vertical bars show the intervals and
+diamonds mark the actual values. Hover over a forecast for the exact values.
 
 Try [comparing validation folds](tutorials/backtesting.ipynb),
 [tracing a simulated week](tutorials/intervals.ipynb) or

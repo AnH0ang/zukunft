@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Unpack
 import polars as pl
 
 from ..base.frames import Frame, Names
-from .charts import line
+from .charts import forecast_lines, line
 from .data import ForecastData, PathOptions, PlotOptions, Selection, plot_data, require
 
 if TYPE_CHECKING:
@@ -39,7 +39,7 @@ def forecast(data: ForecastData, **options: Unpack[PlotOptions]) -> TopLevelMixi
     >>> if find_spec("altair"):
     ...     chart = forecast(result)
     """
-    return line(plot_data(data, **options), "Forecast", "pred", bands=True, points=True)
+    return forecast_lines(plot_data(data, **options), "Forecast")
 
 
 def backtest(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
@@ -69,7 +69,7 @@ def backtest(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     """
     df = plot_data(data, **options)
     require(df, "actual", "fold")
-    return line(df, "Rolling forecasts", "pred", bands=True, points=True)
+    return forecast_lines(df, "Rolling forecasts")
 
 
 def paths(data: ForecastData, **options: Unpack[PathOptions]) -> Chart:
@@ -131,7 +131,7 @@ def scenarios(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     """
     df = plot_data(data, **options)
     require(df, "scenario")
-    return line(df, "Scenarios", "pred", bands=True, points=True)
+    return forecast_lines(df, "Scenarios")
 
 
 def sweep(data: Frame, *, by: Names = "model", **options: Unpack[Selection]) -> Chart:

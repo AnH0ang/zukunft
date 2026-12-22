@@ -8,7 +8,7 @@ import polars as pl
 
 from ..base.frames import Frame
 from ..panel import Panel
-from .charts import chart, line
+from .charts import altair, axis, chart, line, series_color
 from .data import ForecastData, PlotOptions, plot_data
 
 if TYPE_CHECKING:
@@ -71,10 +71,10 @@ def seasonal(data: Panel | ForecastData, season: int, **options: Unpack[PlotOpti
     """
     if season < 1:
         raise ValueError("season must be positive")
-    df = plot_data(data, **options).sort("_name", "_time")
-    index = pl.int_range(pl.len()).over("_name")
+    df = plot_data(data, **options).sort("_line", "_time")
+    index = pl.int_range(pl.len()).over("_line")
     df = df.with_columns(
-        period=1 + index % season, _line=pl.concat_str("_name", (index // season).cast(pl.String))
+        period=1 + index % season, _line=pl.concat_str("_line", index // season, separator=" · ")
     )
     return line(
         df,
@@ -117,20 +117,45 @@ def decomposition(
     if "trend" not in df:
         if not season:
             raise ValueError("Provide season for decomposition of raw observations")
-        df = df.sort("_name", "_time").with_columns(
-            trend=pl.col("actual").rolling_mean(season, center=True, min_samples=1).over("_name"),
-            phase=pl.int_range(pl.len()).over("_name") % season,
+        df = df.sort("_line", "_time").with_columns(
+            trend=pl.col("actual").rolling_mean(season, center=True, min_samples=1).over("_line"),
+            phase=pl.int_range(pl.len()).over("_line") % season,
         )
         df = df.with_columns(
-            seasonal=(pl.col("actual") - pl.col("trend")).mean().over("_name", "phase")
+            seasonal=(pl.col("actual") - pl.col("trend")).mean().over("_line", "phase")
         )
         df = df.with_columns(remainder=pl.col("actual") - pl.col("trend") - pl.col("seasonal"))
     parts = [c for c in ("trend", "seasonal", "covariates", "remainder") if c in df]
     df = df.unpivot(parts, index=["_time", "_name", "_line"]).with_columns(
-        _name=pl.concat_str("_name", "variable", separator=" · "),
-        _line=pl.concat_str("_line", "variable"),
+        _line=pl.concat_str("_line", "variable", separator=" · ")
     )
-    return line(df, "Decomposition", "value")
+    alt = altair()
+    return (
+        line(df, "Decomposition", "value", bind_y=False)
+        .properties(height=115)
+        .encode(
+            row=alt.Row(
+                "variable:N",
+                title=None,
+                sort=parts,
+                header=alt.Header(
+                    labelExpr="upper(slice(datum.label, 0, 1)) + slice(datum.label, 1)",
+                    labelOrient="top",
+                    labelAnchor="start",
+                    labelFontSize=12,
+                    labelFontWeight="bold",
+                    labelColor="#334155",
+                ),
+            ),
+            y=alt.Y(
+                "value:Q",
+                title=None,
+                scale=alt.Scale(zero=False),
+                axis=axis(tickCount=3, baseline=True),
+            ),
+        )
+        .resolve_scale(y="independent")
+    )
 
 
 def acf(data: Panel | Frame | Fitted, lags: int = 20, **options: Unpack[PlotOptions]) -> Chart:
@@ -160,26 +185,40 @@ def acf(data: Panel | Frame | Fitted, lags: int = 20, **options: Unpack[PlotOpti
     """
     if lags < 1:
         raise ValueError("lags must be positive")
-    df = plot_data(data, source="residuals", **options).sort("_name", "_time")
+    df = plot_data(data, source="residuals", **options).sort("_line", "_time")
     y = pl.col("residual" if "residual" in df else "actual")
     z = y - y.mean()
     frame = (
-        df.group_by("_name")
+        df.group_by("_name", "_line")
         .agg(
-            ((z * z.shift(k)).sum() / z.pow(2).sum().replace(0, None)).alias(str(k))
+            pl.when((z * z.shift(k)).count() > 0)
+            .then((z * z.shift(k)).sum() / z.pow(2).sum().replace(0, None))
+            .alias(str(k))
             for k in range(1, lags + 1)
         )
-        .unpivot(index="_name", variable_name="lag", value_name="acf")
+        .unpivot(index=["_name", "_line"], variable_name="lag", value_name="acf")
+        .drop_nulls("acf")
         .with_columns(pl.col("lag").cast(pl.UInt32))
     )
+    alt = altair()
+    note = "No valid lag pairs with nonzero variance" if frame.is_empty() else None
     return (
-        chart(frame, "Autocorrelation")
+        chart(frame, "Autocorrelation", subtitle=note)
         .mark_bar()
         .encode(
-            x="lag:O",
-            y="acf:Q",
-            color="_name:N",
-            xOffset="_name:N",
-            tooltip=["_name:N", "lag:O", "acf:Q"],
+            x=alt.X("lag:O", title="Lag", axis=axis(grid=False, labelAngle=0, labelOverlap=True)),
+            y=alt.Y(
+                "acf:Q",
+                title="Correlation",
+                scale=alt.Scale(domain=[-1, 1]),
+                axis=axis(baseline=True, tickCount=5),
+            ),
+            color=series_color(frame),
+            xOffset="_line:N",
+            tooltip=[
+                alt.Tooltip("_line:N", title="Series"),
+                alt.Tooltip("lag:O", title="Lag"),
+                alt.Tooltip("acf:Q", title="Autocorrelation", format=".3f"),
+            ],
         )
     )
