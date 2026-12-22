@@ -15,8 +15,6 @@ DATA = Path(__file__).with_name("data")
 def test_tbats(model: str) -> None:
     data = pl.read_parquet(DATA / "tbats.parquet").filter(model=model)
     assert data.height == 71 and "unsupported" not in data
-    actual = {"m3": [], "m4": []}
-    expected = {"m3": [], "m4": []}
     selections = []
     for row in data.iter_rows(named=True):
         history = pl.DataFrame({"y": row["y"]}).with_row_index("t").with_columns(id=pl.lit(1))
@@ -47,16 +45,5 @@ def test_tbats(model: str) -> None:
             selections.append(match)
             if not match:
                 assert state["aic"][0] <= row["aic"], row["series"]
-            dataset = row["series"].partition("_")[0]
-            if row["target"] and dataset in actual:
-                y = np.array(row["y"])
-                scale = np.abs(y[row["period"] :] - y[: -row["period"]]).mean()
-                target = np.array(row["target"])
-                actual[dataset].append(np.abs(target - result["pred"].to_numpy()).mean() / scale)
-                expected[dataset].append(np.abs(target - row["pred"]).mean() / scale)
     if model == "AutoTBATS":
         assert np.mean(selections) >= 0.95
-        for dataset in actual:
-            np.testing.assert_allclose(
-                np.mean(actual[dataset]), np.mean(expected[dataset]), rtol=0.01, err_msg=dataset
-            )

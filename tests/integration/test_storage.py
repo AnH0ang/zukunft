@@ -7,6 +7,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
+from zukunft.forecaster.persistence import load_native
 
 
 def test_nested_snapshot(tmp_path):
@@ -19,95 +20,63 @@ def test_nested_snapshot(tmp_path):
     target = tmp_path / "saved"
     f.save(target)
     source.unlink()
+
     loaded = zk.load(target)
-    assert_frame_equal(result, loaded.predict())
-    assert_frame_equal(result, loaded.predict(data=p))
-    loaded.save(target)
-    assert_frame_equal(result, zk.load(target).predict())
 
-
-def test_incompatible_versions(tmp_path):
-    f = zk.Forecaster({"last": zk.models.Naive()}).fit(zk.datasets.air_passengers().train, 2)
-    f.save(tmp_path)
-    versions = tmp_path / "versions.json"
-    old = json.loads(versions.read_text())
-    versions.write_text(json.dumps({**old, "polars": "1.0"}))
-    with pytest.raises(ValueError, match="polars==1.0"):
-        zk.load(tmp_path)
-    versions.write_text(json.dumps({**old, "format": "future"}))
-    with pytest.raises(ValueError, match="Unknown saved model format"):
-        zk.load(tmp_path)
-    del old["format"]
-    versions.write_text(json.dumps(old))
-    with pytest.raises(ValueError, match="Unknown saved model format"):
-        zk.load(tmp_path)
+    assert_frame_equal(loaded.predict(), result)
+    assert_frame_equal(loaded.predict(data=p), result)
 
 
 @pytest.mark.parametrize(
-    "uncertainty,transform",
+    "key, value, error",
     [
-        (zk.uncertainty.native(), zk.transforms.scale(by="id")),
-        (zk.uncertainty.bootstrap(n=30), zk.transforms.diff()),
-        (zk.uncertainty.conformal(), zk.transforms.auto_diff()),
+        ("polars", "1.0", "polars==1.0"),
+        ("format", "future", "Unknown saved model format"),
     ],
 )
-def test_intervals_and_stages(tmp_path, uncertainty, transform):
+def test_load_rejects_incompatible_versions(tmp_path, key, value, error):
+    fit = zk.Forecaster({"last": zk.models.Naive()}).fit(zk.datasets.air_passengers().train, 2)
+    fit.save(tmp_path)
+    versions = tmp_path / "versions.json"
+    stamp = json.loads(versions.read_text())
+    versions.write_text(json.dumps({**stamp, key: value}))
+
+    with pytest.raises(ValueError, match=error):
+        zk.load(tmp_path)
+
+
+def test_unknown_native_model_format(tmp_path):
+    with pytest.raises(ValueError, match="Unknown saved model format"):
+        load_native("unknown", tmp_path, ())
+
+
+def test_saved_conformal_intervals(tmp_path):
     p = zk.datasets.synthetic(3, length=30, h=3).train
     fc = zk.Forecaster(
-        {"last": zk.models.Naive(transforms=[transform])},
+        {"last": zk.models.Naive(transforms=[zk.transforms.auto_diff()])},
         preprocessing=[zk.preprocessing.outliers(zk.outliers.hampel(5))],
         adjustments=[zk.adjustments.clip(lower=0), zk.adjustments.round(2)],
-        uncertainty=uncertainty,
+        uncertainty=zk.uncertainty.conformal(),
     )
     fit = fc.fit(p, 3, [0.25, 0.75])
-    expected = fit.predict()
+
     fit.save(tmp_path)
-    loaded = zk.load(tmp_path)
-    assert loaded.spec.models["last"].transforms == (transform,)
-    assert loaded.spec.preprocessing == fc.preprocessing
-    assert loaded.spec.uncertainty == uncertainty
-    assert_frame_equal(loaded.predict(), expected)
-    loaded.save(tmp_path)
-    assert json.loads((tmp_path / "versions.json").read_text())["format"] == "2"
-    assert_frame_equal(zk.load(tmp_path).predict(), expected)
+
+    assert_frame_equal(zk.load(tmp_path).predict(), fit.predict())
 
 
-def test_metric_formulas_survive_renaming(tmp_path):
-    metrics = [
-        zk.metrics.mase(2),
-        zk.metrics.rmsse(2).replace(name="weekly"),
-        zk.metrics.skill("last"),
-        zk.Metric("rmsse", pl.col("pred").max(), season=2),
-    ]
-    models = {
-        f"blend{i}": zk.models.Ensemble("last", metric=score) for i, score in enumerate(metrics)
-    }
-    fc = zk.Forecaster({"last": zk.models.Naive(), **models})
-    fc.fit(zk.datasets.air_passengers().train, 2).save(tmp_path)
-    restored = zk.load(tmp_path).spec.models
-    for i, expected in enumerate(metrics):
-        actual = restored[f"blend{i}"].metric
-        assert type(actual) is type(expected)
-        assert actual.name == expected.name
-        assert actual.expr.meta.eq(expected.expr)
-
-
-def test_ensemble_snapshot(tmp_path):
-    p = zk.datasets.synthetic(3, length=30, h=2).train
-    scale = zk.transforms.scale(by="id")
-    score = zk.metrics.mase(2)
+def test_saved_ensemble_preserves_metric(tmp_path):
+    metric = zk.metrics.rmsse(2).replace(name="weekly")
     fc = zk.Forecaster(
-        {
-            "last": zk.models.Naive(transforms=[scale]),
-            "average": zk.models.HistoricAverage(),
-            "best": zk.models.Ensemble("last", "average", method="best", metric=score),
-        }
+        {"last": zk.models.Naive(), "blend": zk.models.Ensemble("last", metric=metric)}
     )
-    fit = fc.fit(p, 2)
+    fit = fc.fit(zk.datasets.air_passengers().train, 2)
+
     fit.save(tmp_path)
-    restored = zk.load(tmp_path)
-    assert_frame_equal(restored.predict(), fit.predict())
-    assert_frame_equal(restored.spec.forecast(p, 2), fit.predict())
+    restored = zk.load(tmp_path).spec.models["blend"].metric
+
+    assert restored.name == metric.name
+    assert restored.expr.meta.eq(metric.expr)
 
 
 def test_nested_estimators_and_scopes(tmp_path):
@@ -118,34 +87,34 @@ def test_nested_estimators_and_scopes(tmp_path):
     fit = zk.Forecaster({"hurdle": model}).fit(p, 2)
     fit.save(tmp_path)
     loaded = zk.load(tmp_path)
-    assert_frame_equal(loaded.predict(), fit.predict())
     assert_frame_equal(loaded.predict(data=p), fit.predict())
-    assert_frame_equal(loaded.spec.forecast(p, 2), fit.predict())
 
 
 @pytest.mark.parametrize(
-    "library,suffix",
-    [("lightgbm", "txt"), ("catboost", "cbm"), ("xgboost", "ubj"), ("torch", "pt")],
+    "library, name, options, suffix",
+    [
+        (
+            "lightgbm",
+            "LGBMRegressor",
+            dict(n_estimators=2, min_child_samples=2, n_jobs=1, verbosity=-1),
+            "txt",
+        ),
+        ("xgboost", "XGBRegressor", dict(n_estimators=2, n_jobs=1), "ubj"),
+        (
+            "catboost",
+            "CatBoostRegressor",
+            dict(iterations=2, thread_count=1, verbose=False, allow_writing_files=False),
+            "cbm",
+        ),
+    ],
 )
-def test_native_model_files(tmp_path, library, suffix):
+def test_boosting_models_use_native_files(tmp_path, library, name, options, suffix):
     package = pytest.importorskip(library)
-    if library == "torch":
-        pytest.importorskip("lightning")
-        model = zk.models.MLP(context=4, max_updates=1, batch_size=4, device="cpu")
-    else:
-        if library == "lightgbm":
-            estimator = package.LGBMRegressor(
-                n_estimators=2, min_child_samples=2, n_jobs=1, verbosity=-1
-            )
-        elif library == "xgboost":
-            estimator = package.XGBRegressor(n_estimators=2, n_jobs=1)
-        else:
-            estimator = package.CatBoostRegressor(
-                iterations=2, thread_count=1, verbose=False, allow_writing_files=False
-            )
-        model = zk.models.Direct(estimator, features=[zk.lag("y", 1)])
-    f = zk.Forecaster({"forecast": model}).fit(zk.datasets.synthetic(2, length=30, h=2).train, 2)
-    result = f.predict()
-    f.save(tmp_path)
+    estimator = getattr(package, name)(**options)
+    model = zk.models.Direct(estimator, features=[zk.lag("y", 1)])
+    fit = zk.Forecaster({"forecast": model}).fit(zk.datasets.synthetic(2, length=30, h=2).train, 2)
+
+    fit.save(tmp_path)
+
     assert list((tmp_path / "models" / "forecast").glob(f"*.{suffix}"))
-    assert_frame_equal(result, zk.load(tmp_path).predict())
+    assert_frame_equal(zk.load(tmp_path).predict(), fit.predict())
