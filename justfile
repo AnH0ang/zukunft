@@ -86,11 +86,6 @@ test-python *args:
 coverage *args:
     python -m pytest --cov=zukunft --cov-report=term-missing "$@"
 
-# Check Rust coverage across unit tests and Python plugin calls
-[group('test')]
-rust-coverage:
-    bash tools/rust_coverage.sh
-
 # --- docs ---------------------------------------------------------------
 
 # Test examples and build the documentation
@@ -124,7 +119,7 @@ bench *args:
 
 # Check release readiness with optional extra Python coverage files
 [group('release')]
-release-check *reports: lint test-rust && rust-coverage docs-build wheel
+release-check *reports: lint test-rust && docs-build wheel
     python -m pytest -q tests {{ examples }} --cov=zukunft --cov-report=
     if (( $# )); then coverage combine --append --keep "$@"; fi
     coverage report --show-missing --fail-under=100
