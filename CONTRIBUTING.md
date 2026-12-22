@@ -19,9 +19,14 @@ these exports to build each module's API reference. Keep notebooks free of outpu
 Run `just docs` to test the Python examples in `docs/technical`, execute
 notebooks and build the site. Run `just coverage` to see uncovered Python lines.
 
-For pull requests to `main`, **Tests** runs `just test` on Linux with
-Python 3.13 and the locked core and development dependencies. Tests for
-missing extras skip automatically.
+For pull requests to `main`, **Tests and quickstart** builds one Linux
+wheel with Python 3.13 and runs the Rust tests once. Python 3.13, 3.14 and
+3.15 each install that wheel with the locked core and test dependencies,
+run the README forecast and feature examples, then run the Python suite.
+Tests for missing extras skip automatically. Select `quickstart_only` on
+a manual run to check just the examples. To run them locally after
+`just build`, use
+`uv run --no-sync pytest -q --codeblocks README.md docs/technical/features.md`.
 
 ## Source layout
 
@@ -107,6 +112,19 @@ and loading a fitted forecaster.
 
 ## Release verification
 
+**Release Drafter** refreshes a draft on each push to `main`. Run it manually
+on `main` to pick up later edits to PR titles or labels. Use titles such as
+`fix(plots): align forecast intervals` or `feat(models)!: remove an adapter`.
+The [release rules](.github/release-drafter.yml) also recognize labels such as
+`bug`, `enhancement` and `breaking`. Use `skip changelog` or `release` to
+exclude a PR. Direct commits are included.
+
+The initial draft is called `vNext` and covers changes since the source
+snapshot tagged `v0.1.0`. After the first stable GitHub release, breaking
+changes suggest a minor bump and other changes suggest a patch. Review
+the draft, update the package version and record the highlights in
+`CHANGELOG.md`. The tag sets the final version.
+
 Use `just release-check` with the development, documentation and model
 dependencies installed. The Python release threshold is 100% across the
 core and extras. When optional runtimes require separate environments,
@@ -121,5 +139,7 @@ Actions deployment source and that PyPI trusts the
 For the first publication, register a pending publisher in the PyPI account.
 Wait for the applicable CI checks and the dry run of Wheels and release
 to pass on that exact commit before pushing the version tag.
-Pushing the corresponding `v` tag triggers another wheel build,
-publication, the GitHub release and documentation deployment.
+Push the corresponding `v` tag to start publication and documentation
+deployment. After PyPI publication, the workflow regenerates the notes
+at the tagged commit, attaches the distributions and publishes the draft.
+Edits made directly to the draft will be overwritten.

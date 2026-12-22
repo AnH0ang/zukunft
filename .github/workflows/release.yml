@@ -1,4 +1,5 @@
 name: Wheels and release
+
 on:
   push:
     tags: ['v*']
@@ -9,11 +10,13 @@ on:
         required: false
         type: boolean
         default: false
-permissions:
-  contents: read
+
+permissions: {}
 
 jobs:
   wheels:
+    permissions:
+      contents: read
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +55,8 @@ jobs:
 
   sdist:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -100,31 +105,21 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           wheels=(dist/*.whl)
-          [[ -f "dist/zukunft-$version.tar.gz" && ${#wheels[@]} == 7 ]]
+          if [[ ! -f "dist/zukunft-$version.tar.gz" || ${#wheels[@]} != 7 ]]; then
+            echo "::error::Expected a source distribution and seven wheels for $GITHUB_REF_NAME"
+            exit 1
+          fi
           for wheel in "${wheels[@]}"; do
-            [[ "$wheel" == "dist/zukunft-$version-cp313-abi3-"*.whl ]]
+            if [[ "$wheel" != "dist/zukunft-$version-cp313-abi3-"*.whl ]]; then
+              echo "::error::Unexpected wheel for $GITHUB_REF_NAME: $wheel"
+              exit 1
+            fi
           done
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
   release:
     needs: publish
-    runs-on: ubuntu-latest
     permissions:
       contents: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Create the GitHub release from the changelog
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          flags=()
-          if [[ "$GITHUB_REF_NAME" =~ (a|b|rc)[0-9]+$ ]]; then
-            flags+=(--prerelease)
-          fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --notes-file CHANGELOG.md dist/*
+      pull-requests: read
+    uses: ./.github/workflows/release-drafter.yml

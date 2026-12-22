@@ -43,8 +43,10 @@ memory across libraries and commits. Follow the
 [ASV guide](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md)
 to record new results.
 
-The **Tests** workflow runs the core Python and Rust suites once on
-Linux with Python 3.13. Run `just test-python tests/reference` to check the
+The **Tests and quickstart** workflow builds a Linux wheel and runs the Rust
+tests once. Python 3.13, 3.14 and 3.15 each run the README forecast,
+feature examples and core tests against that wheel.
+Run `just test-python tests/reference` to check the
 inline references. Run `uv sync --locked --extra gbm --extra torch` first to include
 the optional models. The nightly **Reference parity** workflow runs those tests
 with the optional models.
@@ -66,12 +68,15 @@ stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
 The workflow checks every wheel's ABI tag.
 
-Run **Wheels and release** manually to build the distributions. The optional
+**Release Drafter** groups merged pull requests and direct commits on `main`
+by title and label. Review the draft before tagging. Run **Wheels and
+release** manually to build the distributions. The optional
 TestPyPI input enables a separate trusted publisher. Wait for this dry run
 and the applicable CI checks to pass on the same commit before
 tagging. A pushed version tag must match the
-built distributions before the PyPI publisher can run. The GitHub release
-uses the changelog and attaches the distributions. The documentation
+built distributions before the PyPI publisher can run. After PyPI publication,
+the workflow refreshes the draft at the tagged commit, attaches the
+distributions and publishes the GitHub release. The documentation
 workflow deploys the tagged site to GitHub Pages. You can also publish the
 site independently by running **Documentation** manually on `main`.
 These publication jobs
