@@ -13,36 +13,36 @@ def panel(series) -> zk.Panel:
 
 
 @pytest.mark.parametrize("library", ["zukunft", "MLForecast"])
-def test_lags(benchmark, panel, series, library):
+def test_lags(measure, panel, series, library):
     lags = [1, 7, 14, 28]
     if library == "zukunft":
         features = [
             *zk.lags("y", *lags),
             zk.lag("y", 1).rolling_mean(7).alias("weekly_mean"),
         ]
-        result = benchmark(lambda: panel.featurize(features).collect())
+        result = measure(lambda: panel.featurize(features).collect())
     else:
         from mlforecast import MLForecast
         from mlforecast.lag_transforms import RollingMean
 
         frame = panel.frame.collect()
         fc = MLForecast(models=[], freq=panel.freq, lags=lags, lag_transforms={1: [RollingMean(7)]})
-        result = benchmark(fc.preprocess, frame, id_col="id", time_col="time", dropna=False)
+        result = measure(fc.preprocess, frame, id_col="id", time_col="time", dropna=False)
 
     assert len(result) == series * 365
 
 
 @pytest.mark.parametrize("library", ["zukunft", "tsfresh"])
-def test_minimal(benchmark, panel, series, library):
+def test_minimal(measure, panel, series, library):
     frame = panel.frame.select("id", "y").collect()
     if library == "zukunft":
         features = zk.ts.minimal("y")
-        result = benchmark(lambda: frame.group_by("id").agg(features))
+        result = measure(lambda: frame.group_by("id").agg(features))
     else:
         from tsfresh import extract_features
         from tsfresh.feature_extraction import MinimalFCParameters
 
-        result = benchmark(
+        result = measure(
             extract_features,
             frame.to_pandas(),
             column_id="id",

@@ -23,23 +23,23 @@ def forecaster(request, data, library):
 
 
 @pytest.mark.parametrize("library", ["zukunft", "StatsForecast"])
-def test_forecast(benchmark, data, library, forecaster):
+def test_forecast(measure, data, library, forecaster):
     train = data.train.frame.drop_nulls("y").collect()
     if library == "zukunft":
-        result = benchmark(forecaster.forecast, data.panel.replace(frame=train), h=data.h)
+        result = measure(forecaster.forecast, data.panel.replace(frame=train), h=data.h)
     else:
-        result = benchmark(forecaster.forecast, df=train, h=data.h, id_col="id", time_col="time")
+        result = measure(forecaster.forecast, df=train, h=data.h, id_col="id", time_col="time")
 
     assert len(result) == len(data.test)
 
 
 @pytest.mark.parametrize("library", ["zukunft", "StatsForecast"])
-def test_backtest(benchmark, data, library, forecaster):
+def test_backtest(measure, data, library, forecaster):
     if library == "zukunft":
         splits = zk.splits.expanding(h=data.h, folds=3)
-        result = benchmark(zk.backtest, forecaster, data.panel, splits)
+        result = measure(zk.backtest, forecaster, data.panel, splits)
     else:
-        result = benchmark(
+        result = measure(
             forecaster.cross_validation,
             df=data.panel.frame.collect(),
             h=data.h,
@@ -53,7 +53,7 @@ def test_backtest(benchmark, data, library, forecaster):
 
 
 @pytest.mark.parametrize("library", ["zukunft", "MLForecast"])
-def test_lightgbm(benchmark, data, library):
+def test_lightgbm(measure, data, library):
     from lightgbm import LGBMRegressor
 
     train = data.train.frame.drop_nulls("y").collect()
@@ -64,7 +64,7 @@ def test_lightgbm(benchmark, data, library):
             regressor, features=zk.lags("y", *lags), lookback=max(lags), dtype=float
         )
         fc = zk.Forecaster({"LightGBM": model})
-        result = benchmark(fc.forecast, data.panel.replace(frame=train), h=data.h)
+        result = measure(fc.forecast, data.panel.replace(frame=train), h=data.h)
     else:
         from mlforecast import MLForecast
 
@@ -74,6 +74,6 @@ def test_lightgbm(benchmark, data, library):
             fc.fit(train, id_col="id", time_col="time", as_numpy=True)
             return fc.predict(h=data.h)
 
-        result = benchmark(forecast)
+        result = measure(forecast)
 
     assert len(result) == len(data.test)

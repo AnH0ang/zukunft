@@ -6,21 +6,19 @@ import zukunft as zk
 
 
 @pytest.mark.parametrize("library", ["zukunft", "NeuralForecast"])
-def test_nhits(benchmark, library):
+def test_nhits(measure, library):
     import torch
 
     torch.set_num_threads(1)
     data = zk.datasets.synthetic(n_series=10, length=365, h=14, seed=82)
 
-    def setup():
-        if library == "zukunft":
-            import lightning.pytorch  # noqa: F401 - exclude the lazy import from the first fit
+    if library == "zukunft":
+        import lightning.pytorch  # noqa: F401 - exclude the lazy import from the fit
 
-            model = zk.models.NHITS(
-                context=28, max_updates=20, batch_size=32, seed=82, device="cpu"
-            )
-            return (zk.Forecaster({"NHITS": model}), data.train), {}
-
+        model = zk.models.NHITS(context=28, max_updates=20, batch_size=32, seed=82, device="cpu")
+        fc = zk.Forecaster({"NHITS": model})
+        result = measure(fc.forecast, data.train, h=data.h)
+    else:
         from neuralforecast import NeuralForecast
         from neuralforecast.models import NHITS
 
@@ -36,14 +34,12 @@ def test_nhits(benchmark, library):
             enable_model_summary=False,
         )
         fc = NeuralForecast(models=[model], freq=data.train.freq)
-        return (fc, data.train.frame.drop_nulls("y").collect()), {}
+        train = data.train.frame.drop_nulls("y").collect()
 
-    def forecast(fc, train):
-        if library == "zukunft":
-            return fc.forecast(train, h=data.h)
-        fc.fit(df=train, id_col="id", time_col="time")
-        return fc.predict()
+        def forecast():
+            fc.fit(df=train, id_col="id", time_col="time")
+            return fc.predict()
 
-    # Each training round needs a fresh model, including the untimed warmup.
-    result = benchmark.pedantic(forecast, setup=setup, warmup_rounds=1, rounds=5)
+        result = measure(forecast)
+
     assert len(result) == len(data.test)

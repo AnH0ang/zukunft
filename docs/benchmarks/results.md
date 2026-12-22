@@ -7,7 +7,7 @@ hide:
 # Benchmarks
 
 [Open the CodSpeed dashboard](https://app.codspeed.io/AnH0ang/zukunft)
-to compare CPU performance and peak memory across commits. To compare two
+to compare runtimes across commits. To compare two
 libraries, select the same operation, model and series count for each.
 
 | Library | Compare with zukunft |
@@ -22,9 +22,10 @@ libraries, select the same operation, model and series count for each.
 Each pair uses the same seeded series of 365 daily observations with a
 weekly cycle. The runs use one thread, the release extension and the
 library versions in each commit's `uv.lock`. Each test prepares its inputs
-before measuring the operation. On GitHub Actions, CodSpeed estimates
-[CPU time](https://codspeed.io/docs/instruments/cpu) and tracks
-[memory usage](https://codspeed.io/docs/instruments/memory) in separate passes.
+before measuring the operation once, with no warm-up. CodSpeed records
+[elapsed time](https://codspeed.io/docs/instruments/walltime) on a shared
+GitHub Actions runner. Check trends across commits because a single timing
+can vary with runner load.
 
 - **Forecasts** fit on the first 351 days and predict the final 14 days.
   Statistical models and LightGBM use 10 and 100 series. Backtests refit

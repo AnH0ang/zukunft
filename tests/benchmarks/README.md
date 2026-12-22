@@ -10,7 +10,8 @@ just benchmark
 ```
 
 `just benchmark` runs [pytest-benchmark](https://pytest-benchmark.readthedocs.io/en/latest/usage.html)
-and accepts pytest options. The regular test and coverage runs skip this directory.
+and accepts pytest options. Both plugins time each case once, with no warm-up
+or calibration. The regular test and coverage runs skip this directory.
 
 ```sh
 just benchmark --benchmark-disable    # Check each case once without timing
@@ -18,16 +19,17 @@ just benchmark -k AutoTheta           # Measure both libraries at both panel siz
 just benchmark --codspeed -k nhits    # Exercise pytest-codspeed locally
 ```
 
-Keep dataset generation, conversions and model setup outside the `benchmark`
-call. Check the returned result after measurement. Use stable parameter names
-for libraries, models and input sizes so CodSpeed can match cases across commits.
+Use the `measure` fixture to time a callable. Keep dataset generation, conversions
+and model setup outside the call. Check the returned result after measurement.
+Use stable names for libraries, models and input sizes so CodSpeed can match
+cases across commits.
 See the [workloads](../../docs/benchmarks/results.md) for the comparison settings.
 
 ## Results on CodSpeed
 
-The [CodSpeed workflow](../../.github/workflows/codspeed.yml) uploads CPU
-simulation and memory measurements to the
-[dashboard](https://app.codspeed.io/AnH0ang/zukunft). Pushes to `main` establish
+The [CodSpeed workflow](../../.github/workflows/codspeed.yml) uploads elapsed
+times to the [dashboard](https://app.codspeed.io/AnH0ang/zukunft).
+Pushes to `main` establish
 the baseline for pull requests. A manual run on `main` can seed the baseline.
 Local pytest runs stay on your machine.
 

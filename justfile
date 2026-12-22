@@ -82,7 +82,7 @@ test-python *args:
     uv run --no-sync pytest -vv --show-capture=no --tb=line "$@"
 
 [group("Test")]
-[doc("Measure performance with pytest-benchmark or pass --codspeed")]
+[doc("Time each case once with pytest-benchmark or pass --codspeed")]
 benchmark *args:
     # Set limits before pytest plugins import NumPy and initialize BLAS.
     POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \

@@ -16,7 +16,7 @@ concurrency:
 jobs:
   benchmarks:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
@@ -41,8 +41,8 @@ jobs:
       - name: Build the release extension
         run: just build-release
 
-      - name: Measure CPU and memory and upload results
+      - name: Measure elapsed time and upload results
         uses: CodSpeedHQ/action@v5
         with:
-          mode: simulation,memory
-          run: just benchmark --codspeed
+          mode: walltime
+          run: just benchmark --codspeed -v --durations=5

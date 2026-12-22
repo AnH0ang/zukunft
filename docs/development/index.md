@@ -42,7 +42,7 @@ The **CodSpeed** workflow runs the [benchmarks](../benchmarks/results.md)
 on pull requests and pushes to `main`. See the
 [benchmark guide](https://github.com/AnH0ang/zukunft/tree/main/tests/benchmarks)
 for local timing and the [CodSpeed dashboard](https://app.codspeed.io/AnH0ang/zukunft)
-for CPU and memory trends.
+for runtime trends.
 
 The **Tests and quickstart** workflow builds a Linux wheel and runs the Rust
 tests once. Python 3.13, 3.14 and 3.15 each run the README forecast,
