@@ -1,9 +1,9 @@
 # Contributing to zukunft
 
-Use Python 3.13 or later, Rust from `rust-toolchain.toml`, uv and just.
-Run `just setup` from the repository root to install all extras and dependency
-groups from the lockfile. For just the core and development dependencies,
-run `just install`.
+Use Rust from `rust-toolchain.toml`, uv and just. Run `just setup` from the
+repository root. uv reads the Python version from `.python-version`, creates
+`.venv` and installs all extras and dependency groups from the lockfile.
+For just the core and development dependencies, run `just install`.
 Run `just build` after editing Rust. The extension and the installed Polars
 runtime must use compatible plugin interfaces.
 
