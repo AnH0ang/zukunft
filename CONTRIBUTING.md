@@ -125,8 +125,7 @@ changes suggest a minor bump and other changes suggest a patch. Review
 the draft and start a release branch from `main`. With a clean working tree,
 run `just bump minor` (or `patch` or `major`). This updates the version in
 `pyproject.toml`, the Cargo workspace, the Python fallback and `Cargo.lock`.
-Record the highlights in `CHANGELOG.md` and include all changes in the
-release PR. The recipe leaves committing and tagging to you.
+Record the highlights in `CHANGELOG.md` and label the PR `release`.
 
 Use `just release-check` with the development, documentation and model
 dependencies installed. The Python release threshold is 100% across the
@@ -134,15 +133,20 @@ core and extras. When optional runtimes require separate environments,
 pass their coverage data files to `just release-check`. The recipe combines
 their measurements with the main test run before checking the threshold.
 
-Run the Wheels and release workflow manually on the candidate revision
-with TestPyPI disabled. It builds the source distribution and all seven
-wheels and checks their ABI tags. Confirm that GitHub Pages uses the
-Actions deployment source and that PyPI trusts the
+Before the first release, confirm that GitHub Pages uses the Actions
+deployment source and that PyPI trusts the
 `AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
-For the first publication, register a pending publisher in the PyPI account.
-Wait for the applicable CI checks and the dry run of Wheels and release
-to pass on that exact commit before pushing the version tag.
-Push the corresponding `v` tag to start publication and documentation
-deployment. After PyPI publication, the workflow regenerates the notes
-at the tagged commit, attaches the distributions and publishes the draft.
-Edits made directly to the draft will be overwritten.
+Register a pending publisher in the PyPI account if needed.
+
+Merge the version bump after the PR checks pass. Merging updates the draft.
+To publish, open **Actions → Wheels and release → Run workflow** on `main`.
+
+1. Select `dry-run` (the default) to build the source distribution and seven
+   wheels. Optionally select `testpypi` to upload the builds to TestPyPI.
+2. Verify that CI and the dry run passed on the current `main` commit.
+3. Run the workflow again with `pypi`. It reads the version from the root
+   `Cargo.toml`, builds and publishes the distributions, then publishes the
+   GitHub release with those files and creates the `v` tag at the built commit.
+
+The workflow regenerates release notes at publication. Edits made directly
+to the draft will be overwritten.
