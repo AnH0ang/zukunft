@@ -17,6 +17,7 @@ jobs:
       OMP_NUM_THREADS: "1"
       OPENBLAS_NUM_THREADS: "1"
       MKL_NUM_THREADS: "1"
+      UV_PRERELEASE: disallow
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,8 +26,11 @@ jobs:
 
       - name: Install current reference packages and stable Polars
         run: >-
-          uv sync --group reference --extra gbm --extra torch
-          --upgrade-group reference --upgrade-package polars --prerelease disallow
+          uv sync --no-install-project --group reference --extra gbm --extra torch
+          --upgrade-group reference --upgrade-package polars
+
+      - name: Build the extension
+        run: just build
 
       - name: Check inline references with optional models
         run: uv run --no-sync python -m pytest -q tests/reference
