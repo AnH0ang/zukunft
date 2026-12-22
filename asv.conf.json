@@ -5,10 +5,9 @@
     "show_commit_url": "https://github.com/AnH0ang/zukunft/commit/",
     "repo": ".",
     "branches": ["HEAD"],
-    "environment_type": "uv",
+    "environment_type": "virtualenv",
     "pythons": ["3.13"],
     "matrix": {
-        "req": {"uv": ["0.13.12"]},
         "env_nobuild": {
             "POLARS_MAX_THREADS": ["1"],
             "OMP_NUM_THREADS": ["1"],
@@ -19,10 +18,7 @@
         }
     },
     "build_command": "CARGO_TARGET_DIR={env_dir}/target maturin build --release --locked --out {build_cache_dir}",
-    "install_command": [
-        "UV_PROJECT_ENVIRONMENT={env_dir} uv sync --frozen --inexact --no-dev --no-install-project --group reference --extra gbm --extra torch",
-        "uv pip install --python {env_dir} --no-deps {wheel_file}"
-    ],
+    "install_command": "python -m pip install --group reference {wheel_file}[gbm,torch]",
     "env_dir": ".asv/env",
     "results_dir": "benchmarks/results",
     "html_dir": "site/asv"

@@ -22,8 +22,9 @@ see changes over time, or [view all measurements](../asv/#/summarylist).
 ## What the benchmarks measure
 
 Each pair uses the same seeded series of 365 daily observations with a
-weekly cycle. The runs use one thread and the library versions in each
-commit's `uv.lock`. ASV times the operations after input preparation.
+weekly cycle. The runs use one thread. ASV installs the comparison libraries
+from each revision's `pyproject.toml` and times the operations after input
+preparation.
 Peak memory covers the whole process, including imports and setup.
 
 - **Forecasts** fit on the first 351 days and predict the final 14 days.

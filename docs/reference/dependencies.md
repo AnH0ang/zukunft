@@ -10,12 +10,11 @@ An extra adds packages for one use case. For example, the installation
 requirement `zukunft[gbm,plots]` combines the tabular learners and charts.
 Statistical models, panel operations and evaluation use the core installation.
 
-For a reproducible installation with model extras, use CPython 3.13.
-CI runs the core suite on 3.13. The repository lock
-selects PyTorch 2.11.0, which has no CPython 3.15 wheel. This affects
-the `torch` extra and all local checkpoint models. A package installer
-outside the locked environment can select other versions subject to
-each upstream package's requirements.
+Use CPython 3.13 to match CI when working with model extras. In a source
+checkout, `just build --extras gbm,plots` installs the requested extras
+with maturin. The version ranges in `pyproject.toml` apply to both source
+and wheel installs. Available versions depend on your platform and Python
+version.
 
 | Extra | Libraries | Purpose |
 | --- | --- | --- |

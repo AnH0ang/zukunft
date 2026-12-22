@@ -10,7 +10,7 @@ if TYPE_CHECKING:
     from optuna.trial import BaseTrial
     from sklearn.ensemble import RandomForestRegressor
     from sklearn.linear_model import ElasticNet, Lasso, LinearRegression, Ridge
-    from xgboost import XGBRegressor
+    from xgboost.sklearn import XGBRegressor
 
 
 def lightgbm(trial: BaseTrial) -> LGBMRegressor:
@@ -66,7 +66,7 @@ def xgboost(trial: BaseTrial) -> XGBRegressor:
     ...     model = xgboost(trial)
     ...     assert type(model).__name__ == "XGBRegressor"
     """
-    from xgboost import XGBRegressor
+    from xgboost.sklearn import XGBRegressor
 
     return XGBRegressor(
         max_depth=trial.suggest_int("max_depth", 2, 12),

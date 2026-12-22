@@ -2,8 +2,10 @@
 
 Run [Airspeed Velocity](https://asv.readthedocs.io/) from the repository root.
 After `just sync`, activate `.venv` and register your machine once with `asv machine`.
-ASV builds a release wheel and installs the comparison libraries from
-each revision's `uv.lock` in an isolated environment.
+ASV builds each revision's release wheel with maturin in an isolated
+virtualenv. It installs the wheel with the `gbm` and `torch` extras and the
+`reference` group from that revision's `pyproject.toml`. For comparisons,
+check whether the two revisions changed their dependency requirements.
 
 ```sh
 just benchmark                # Try each case once in the current environment

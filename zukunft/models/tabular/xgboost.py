@@ -9,7 +9,7 @@ import numpy as np
 from .adapter import HoldoutAdapter, Params
 
 if TYPE_CHECKING:
-    from xgboost import XGBRegressor
+    from xgboost.sklearn import XGBRegressor
 
     from .base import Tabular
     from .estimators import Encoder

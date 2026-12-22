@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     from catboost import CatBoost
     from lightgbm import Booster as LightGBMBooster
-    from xgboost import Booster as XGBooster
+    from xgboost.core import Booster as XGBooster
 
     from .neural import Neural
     from .neural.module import ForecastModule

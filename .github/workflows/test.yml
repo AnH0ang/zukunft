@@ -32,10 +32,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
 
-      - name: Install core and development dependencies
-        run: uv sync --locked --no-install-project
-
-      - name: Build the extension
+      - name: Install core and development dependencies and build the extension
         run: just build
 
       - name: Run Rust and Python tests

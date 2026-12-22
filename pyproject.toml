@@ -35,9 +35,9 @@ chronos = ["chronos-forecasting"]
 timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
 
 [dependency-groups]
+build = ["maturin==1.16.0"]
 dev = [
     "asv>=0.6.6",
-    "maturin==1.16.0",
     "pytest>=8",
     "pytest-cov",
     "ruff",

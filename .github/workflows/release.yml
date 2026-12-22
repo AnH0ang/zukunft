@@ -13,7 +13,31 @@ permissions:
   contents: read
 
 jobs:
+  sdist:
+    runs-on: ubuntu-latest
+    outputs:
+      maturin-version: ${{ steps.build.outputs.maturin-version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+      - name: Build the source distribution and share the maturin version
+        id: build
+        run: |
+          python -m pip install --group build
+          echo "maturin-version=$(maturin --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
+          maturin sdist --out dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
   wheels:
+    needs: sdist
     strategy:
       fail-fast: false
       matrix:
@@ -32,10 +56,10 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version-file: .python-version
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
-          maturin-version: '1.16.0'
+          maturin-version: ${{ needs.sdist.outputs.maturin-version }}
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.linux || 'auto' }}
           args: --release --locked --out dist
@@ -48,23 +72,6 @@ jobs:
         with:
           name: wheels-${{ strategy.job-index }}
           path: dist/*.whl
-          if-no-files-found: error
-
-  sdist:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          maturin-version: '1.16.0'
-          command: sdist
-          args: --out dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sdist
-          path: dist/*.tar.gz
           if-no-files-found: error
 
   test-pypi:

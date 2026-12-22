@@ -1,13 +1,31 @@
 # Contributing to zukunft
 
-Use Rust from `rust-toolchain.toml`, uv and just. Run `just sync` from the
-repository root to install all extras and dependency groups from `uv.lock`.
-For the core package and development tools, run `uv sync --locked`. Select
-individual extras with `uv sync --locked --extra gbm --extra tune`.
+Install CPython 3.13, the Rust toolchain from `rust-toolchain.toml` and just.
+The versions are also listed in `mise.toml`. From the repository root,
+choose the smallest install that covers your work.
 
-Run `just build` for a debug build or `just build-release` for an optimized
-build. Both use `maturin develop --uv`. Rebuild after editing Rust or if
-the compiled extension is missing. Tests use the installed build directly.
+| Command | What it installs |
+| --- | --- |
+| `just build` | Editable package, debug Rust extension and development tools |
+| `just build --extras gbm,tune` | The same environment plus selected model extras |
+| `just build --group docs --extras gbm,plots,tune,torch,holidays` | The documentation build and its examples |
+| `just sync` | All extras and groups, including the reference libraries |
+
+These commands create `.venv` if needed and install maturin from the
+`build` dependency group with pip.
+`maturin develop --locked --group dev` builds the extension and installs
+the dependencies from `pyproject.toml`. The recipes use `.venv` automatically.
+For interactive work, run `source .venv/bin/activate`. Rebuild after editing
+Rust, or use `just build-release` for an optimized extension. Installing a
+smaller set of extras keeps any previously installed packages.
+
+Manage Python requirements in `pyproject.toml`. Use `project.dependencies`
+for runtime packages, `project.optional-dependencies` for extras and
+`dependency-groups` for contributor tools. `just sync` picks up new extras
+and groups automatically. Fresh installs can select different versions
+within the declared ranges. The `--locked` flag checks Rust's `Cargo.lock`.
+Run `just upgrade` to update that lockfile and upgrade the installed Python
+packages within their allowed ranges.
 
 Run `just fmt` to format code, `just check` to lint Python and `just typecheck`
 to check types. Run `just verify` for all static checks and `just test` for
@@ -19,7 +37,7 @@ Run `just docs` to test docstrings and Python examples, execute notebooks
 and build the site. Run `just coverage` to see uncovered Python lines.
 
 For pull requests to `main`, **Tests** runs `just test` on Linux with
-Python 3.13 and the locked core and development dependencies. Tests for
+Python 3.13 and the core and development dependencies. Tests for
 missing extras skip automatically.
 
 ## Source layout
@@ -105,6 +123,10 @@ and loading a fitted forecaster.
   updating the results in the documentation.
 
 ## Release verification
+
+Run `just publish-dry-run` to build a wheel and source distribution in
+`dist/` with maturin's PyPI compatibility checks. This runs locally and
+uploads nothing.
 
 Use `just release-check` with the development, documentation and model
 dependencies installed. The Python release threshold is 100% across the
