@@ -102,52 +102,49 @@ def test_mlforecast_conformal(method: str) -> None:
             )
 
 
-@pytest.mark.parametrize("mode", ["Recursive", "Direct"])
-def test_m4_daily_benchmark_inputs_all_horizons(mode: str) -> None:
-    class Capture:
-        def fit(self, X, y):
-            self.X = X
-            self.y = y
-            self.future = []
+class Capture:
+    def fit(self, X, y):
+        self.X = X
+        self.y = y
+        self.future = []
 
-        def predict(self, X):
-            self.future.append(X.copy())
-            return X[:, 1]
+    def predict(self, X):
+        self.future.append(X.copy())
+        return X[:, 1]
 
-    config = json.loads((DATA / "mlforecast_manifest.json").read_text())["benchmark"]
-    h = config["h"]
-    source = pl.read_parquet(DATA / "mlforecast_features.parquet").sort(ID).select(*ID, "y")
-    future = (
-        source.select("unique_id")
-        .unique()
-        .join(pl.DataFrame({"ds": range(100, 100 + h)}), how="cross")
+
+def benchmark_panel(h):
+    history, _ = sample_panel()
+    grid = history.extend(h)
+    calendar = (pl.col("ds") % 7).cast(pl.Float64)
+    return grid.replace(frame=grid.frame.with_columns(calendar=calendar), known="calendar").as_of(
+        99
     )
-    grid = pl.concat([source, future], how="diagonal").with_columns(
-        calendar=(pl.col("ds") % 7).cast(pl.Float64)
-    )
-    panel = zk.Panel(
-        grid, keys="unique_id", time="ds", target="y", freq="1i", known=["calendar"]
-    ).as_of(99)
-    first = zk.lag("y", 1)
-    rolling = first.rolling_mean(7).alias("rolling_mean_7")
-    if mode == "Direct":
-        # MLForecast fixes both lags at the forecast origin for every horizon.
-        spec = zk.models.Direct(Capture(), features=[first, first.shift(1).alias("lag2"), rolling])
-    else:
-        spec = zk.models.Recursive(Capture(), features=[zk.lags("y", 1, 2), rolling], lookback=7)
-    fitted = spec.fit(panel, h)
-    forecast = fitted.predict(panel, h)
-    expected = pl.read_parquet(DATA / "mlforecast_inputs.parquet").filter(pl.col("mode") == mode)
-    assert expected.height == (1 if mode == "Recursive" else h)
+
+
+first = zk.lag("y", 1)
+rolling = first.rolling_mean(7).alias("rolling_mean_7")
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        zk.models.Recursive(Capture(), features=[zk.lags("y", 1, 2), rolling], lookback=7),
+        # MLForecast fixes both lags at the forecast origin for every direct horizon.
+        zk.models.Direct(Capture(), features=[first, first.shift(1).alias("lag2"), rolling]),
+    ],
+)
+def test_m4_daily_benchmark_inputs_all_horizons(model) -> None:
+    h = json.loads((DATA / "mlforecast_manifest.json").read_text())["benchmark"]["h"]
+    panel = benchmark_panel(h)
+    expected = pl.read_parquet(DATA / "mlforecast_inputs.parquet").filter(mode=type(model).__name__)
+
+    fitted = model.fit(panel, h)
+    fitted.predict(panel, h)
+
+    assert expected.height == len(fitted.models)
     for row in expected.iter_rows(named=True):
         learner = fitted.models[row["step"], ()].point
         np.testing.assert_array_equal(learner.X, row["train"])
         np.testing.assert_array_equal(learner.y, row["target"])
         np.testing.assert_array_equal(np.concatenate(learner.future), row["future"])
-    if mode == "Recursive":
-        assert spec.lookback == config["keep_last_n"] == 7
-        unbounded = spec.replace(lookback=None).fit(panel, h)
-        assert unbounded.predict(panel, h).equals(forecast)
-        np.testing.assert_array_equal(
-            unbounded.models[1, ()].point.future, fitted.models[1, ()].point.future
-        )

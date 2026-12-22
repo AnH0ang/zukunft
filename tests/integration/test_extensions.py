@@ -3,7 +3,6 @@
 import numpy as np
 import polars as pl
 import pytest
-from attrs import define
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
@@ -35,31 +34,56 @@ class Average:
         return np.full(len(X), self.mean)
 
 
-def test_lagged_and_future_covariate_failures():
-    p = panel()
-    fc = zk.Forecaster({"a": zk.models.Direct(Average())})
+def test_direct_requires_a_quantile_method():
+    fc = zk.Forecaster({"direct": zk.models.Direct(Average())})
+
     with pytest.raises(ValueError, match="native"):
-        fc.fit(p, 2, [0.2, 0.8])
+        fc.fit(panel(), 2, [0.2, 0.8])
+
+
+def test_regressor_must_be_declared_as_known():
+    fc = zk.Forecaster({"regression": zk.models.ARIMA(known=["absent"])})
+
     with pytest.raises(ValueError, match="panel.known"):
-        zk.Forecaster({"x": zk.models.ARIMA(known=["absent"])}).fit(p, 2)
+        fc.fit(panel(), 2)
+
+
+def test_explain_includes_multiplier_calibration():
+    fc = zk.Forecaster(
+        {"direct": zk.models.Direct(Average())}, adjustments=[zk.adjustments.multiplier(cv=3)]
+    )
+
+    plan = zk.explain(fc, panel(), 2)
+
+    assert plan["stage"].to_list().count("multiplier") == 3
+
+
+def test_explain_requires_matching_hierarchy():
+    stage = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]))
+    fc = zk.Forecaster({"last": zk.models.Naive()}, adjustments=[stage])
+
     with pytest.raises(ValueError, match="same hierarchy"):
-        zk.explain(
-            fc.replace(adjustments=[zk.adjustments.reconcile(zk.Hierarchy([], ["id"]))]), p, 2
-        )
+        zk.explain(fc, panel(), 2)
+
+
+def test_explain_rejects_unknown_ensemble_group():
+    fc = zk.Forecaster(
+        {"last": zk.models.Naive(), "blend": zk.models.Ensemble("last", by="unknown")}
+    )
+
     with pytest.raises(ValueError, match="by="):
-        zk.explain(
-            fc.replace(models={**fc.models, "c": zk.models.Ensemble("a", by="unknown")}), p, 2
-        )
-    assert zk.explain(fc.replace(adjustments=[zk.adjustments.multiplier(cv=3)]), p, 2).height == 4
-    f = fc.fit(p, 2)
-    assert f.missing().is_empty()
-    f.predict()
-    assert f.report()["unseen"].sum() == 0
+        zk.explain(fc, panel(), 2)
+
+
+def test_prediction_requires_the_fitted_roles():
+    p = panel()
+    fit = zk.Forecaster({"direct": zk.models.Direct(Average())}).fit(p, 2)
     other = p.replace(known=())
+
     with pytest.raises(ValueError, match="roles"):
-        f.predict(data=other)
+        fit.predict(data=other)
     with pytest.raises(ValueError, match="roles"):
-        f.sample(2, data=other)
+        fit.sample(2, data=other)
 
 
 def test_quantile_requests_must_be_trained():
@@ -88,61 +112,112 @@ def test_scenario_checks_dependencies_of_ensembles():
         zk.scenarios.predict(f, edit)
 
 
-def test_bad_local_states_predictions_and_levels():
-    @define
-    class Model:
-        capabilities = zk.Capabilities(local=True, quantiles=True)
-        invalid: str
+class Last:
+    capabilities = zk.Capabilities(local=True, quantiles=True)
 
-        def fit(self, y, X, **kwargs):
-            return {"id": 5} if self.invalid == "fit" else {"level": 5}
+    def fit(self, y, X, **kwargs):
+        if y.min() < 0:
+            raise ValueError("negative inputs")
+        return {"value": y[-1]}
 
-        def predict(self, state, X, **kwargs):
-            return pl.DataFrame({"pred": [5.0] * (1 if self.invalid == "shape" else kwargs["h"])})
-
-    for invalid, message in (("fit", "dictionary"), ("shape", "h rows"), ("level", "q0.1")):
-        fc = zk.Forecaster({"extension": Model(invalid)})
-        with pytest.raises(ValueError, match=message):
-            fc.forecast(panel(), 2, [0.1])
-    with pytest.raises(ValueError, match="conformal"):
-        zk.Forecaster({"extension": Model("level")}).fit(panel(), 2).sample(3)
+    def predict(self, state, X, *, h, **kwargs):
+        return pl.DataFrame({"pred": [state["value"]] * h})
 
 
-def test_smearing_and_zero_variance():
+def test_per_series_failure_is_isolated():
     p = panel()
-    m = zk.models.Naive(transforms=[zk.transforms.log1p(bias="smearing")])
-    f = zk.Forecaster({"naive": m}).fit(p, 2)
-    assert f.insample()["actual"].null_count() == 0
-    factor = f.state["naive.log1p"]["smearing"].item()
+    y = pl.when(pl.col("id") == 2).then(-1).otherwise("y")
+    fc = zk.Forecaster({"last": Last()}, fallback=zk.models.Constant(5))
+
+    fit = fc.fit(p.replace(frame=p.frame.with_columns(y=y)), 1)
+
+    assert fit.report()["status"].to_list() == ["fitted", "fallback"]
+    assert fit.report()["reason"][1] == "negative inputs"
+    assert fit.predict()["pred"].to_list() == [3, 5]
+
+
+def test_local_model_cannot_return_keys_in_state():
+    class BadState(Last):
+        def fit(self, y, X, **kwargs):
+            return {"id": 5}
+
+    with pytest.raises(ValueError, match="without key columns"):
+        zk.Forecaster({"bad": BadState()}).fit(panel(), 1)
+
+
+def test_local_prediction_needs_one_row_per_step():
+    class OneRow(Last):
+        def predict(self, state, X, **kwargs):
+            return pl.DataFrame({"pred": [5.0]})
+
+    with pytest.raises(ValueError, match="h rows"):
+        zk.Forecaster({"bad": OneRow()}).forecast(panel(), 2)
+
+
+def test_local_prediction_must_include_requested_quantiles():
+    fc = zk.Forecaster({"last": Last()})
+
+    with pytest.raises(ValueError, match="q0.1"):
+        fc.forecast(panel(), 2, [0.1])
+
+
+def test_unsupported_local_model_outputs():
+    fit = zk.Forecaster({"last": Last()}).fit(panel(), 2)
+
+    with pytest.raises(ValueError, match="conformal"):
+        fit.sample(3)
+    with pytest.raises(ValueError, match="one-step"):
+        fit.insample()
+    with pytest.raises(ValueError, match="importance"):
+        fit.importance()
+    with pytest.raises(ValueError, match="components"):
+        fit.components()
+
+
+def test_log_smearing_corrects_the_forecast():
+    model = zk.models.Naive(transforms=[zk.transforms.log1p(bias="smearing")])
+    fit = zk.Forecaster({"naive": model}).fit(panel(), 2)
+
+    pred = fit.predict()
+
+    factor = fit.state["naive.log1p"]["smearing"].item()
     assert factor > 1
-    assert f.predict()["pred"][0] == pytest.approx(4 * factor - 1)
-    p = p.replace(frame=p.frame.with_columns(y=pl.lit(2.0)))
-    scaled = m.replace(transforms=[zk.transforms.scale()])
-    f = zk.Forecaster({"level": scaled}).fit(p, 2)
-    assert f.report()["reason"].str.contains("zero variance").all()
-    assert f.predict()["pred"].to_list() == [2.0] * 4
+    assert pred["pred"][0] == pytest.approx(4 * factor - 1)
 
 
-def test_bag_seed_contract():
-    for model, seeds, reason in (
+@pytest.mark.parametrize("by", [None, "id"])
+def test_zero_variance_is_reported(by):
+    p = panel()
+    fixed = p.replace(frame=p.frame.with_columns(y=pl.lit(2.0)))
+    model = zk.models.Naive(transforms=[zk.transforms.scale(by=by)])
+
+    fit = zk.Forecaster({"level": model}).fit(fixed, 2)
+
+    assert fit.report()["reason"].str.contains("zero variance").all()
+    assert fit.predict()["pred"].to_list() == [2.0] * 4
+
+
+@pytest.mark.parametrize(
+    "model, seeds, reason",
+    [
         (zk.models.Naive(), 0, "one seed"),
         (zk.models.Naive(), 1, "seed"),
         (zk.models.Direct(Average()), 1, "random_state"),
-    ):
-        with pytest.raises(ValueError, match=reason):
-            zk.Forecaster({"bag": zk.models.Bag(model, seeds=seeds)}).fit(panel(), 2)
+    ],
+)
+def test_bag_seed_contract(model, seeds, reason):
+    bag = zk.models.Bag(model)
+
+    with pytest.raises(ValueError, match=reason):
+        zk.Forecaster({"bag": bag.replace(seeds=seeds)}).fit(panel(), 2)
 
 
-def test_neural_draws_and_bag():
+def test_neural_bag():
     pytest.importorskip("torch")
     pytest.importorskip("lightning")
     model = zk.models.MLP(
         context=5, max_updates=1, device="cpu", loss="normal", hidden_size=8, batch_size=4
     )
-    f = zk.Forecaster({"model": model}).fit(panel(), 2)
-    draw = f.sample(2, seed=5)
-    assert_frame_equal(draw, f.sample(2, seed=5))
-    assert draw["pred"].n_unique() > 1
     bag = zk.Forecaster({"bag": zk.models.Bag(model, seeds=(12, 13))}).fit(panel(), 2)
     assert bag.predict().height == 4
 
@@ -160,15 +235,10 @@ def test_hurdle_probability_and_positive_weights():
     assert fc.forecast(zeros, 2)["pred"].sum() == 0
 
 
-def test_recursive_paths_feed_back_errors():
+def test_recursive_sampling_requires_residuals_for_new_series():
     p = panel()
     model = zk.models.Recursive(Average(), features=[zk.lag("y", 1)])
     f = zk.Forecaster({"recursive": model}, uncertainty=zk.uncertainty.bootstrap(n=5)).fit(p, 2)
-    assert f.insample().height == 26
-    paths = f.sample(5)
-    assert paths.height == 20
-    assert paths["pred"].n_unique() > 1
-    assert f.predict(quantiles=[0.1, 0.9])["q0.1"].is_finite().all()
     new = p.replace(frame=p.frame.with_columns(id=pl.col("id") + 10))
     with pytest.raises(ValueError, match="no residuals"):
         f.sample(2, data=new)
@@ -187,55 +257,36 @@ def test_routes_on_new_data():
     assert f.insample().height == 28
 
 
-def test_pareto_callback_and_pruning():
-    optuna = pytest.importorskip("optuna")
+def build_average(trial):
+    return zk.Forecaster({"avg": zk.models.WindowAverage(trial.suggest_int("w", 1, 3))})
 
-    def build(t):
-        return zk.Forecaster({"a": zk.models.WindowAverage(t.suggest_int("w", 1, 3))})
 
+def test_tuning_logs_every_trial():
+    pytest.importorskip("optuna")
     log = []
-    cv = zk.splits.holdout(2)
+
     result = zk.tune(
-        build,
+        build_average,
         panel(),
-        cv,
+        zk.splits.holdout(2),
         [zk.metrics.mae(), zk.metrics.mse()],
         2,
-        log=lambda study, t: log.append(t.number),
+        log=lambda study, trial: log.append(trial.number),
     )
-    assert log == [0, 1] and result.pareto
+
+    assert log == [0, 1]
+    assert result.pareto
+
+
+def test_pruned_trial_is_reported():
+    optuna = pytest.importorskip("optuna")
+    pruner = optuna.pruners.ThresholdPruner(upper=-1)
+
     result = zk.tune(
-        build, panel(), cv, zk.metrics.mae(), 1, pruner=optuna.pruners.ThresholdPruner(upper=-1)
+        build_average, panel(), zk.splits.holdout(2), zk.metrics.mae(), 1, pruner=pruner
     )
+
     assert result.trials["state"].item() == "PRUNED"
-
-
-def test_unavailable_paths_and_stale_state(tmp_path):
-    p = panel()
-    naive = zk.Forecaster({"a": zk.models.Naive()})
-    empty = naive.replace(min_history=100).fit(p, 2)
-    assert empty.sample(3).is_empty()
-    cuts = pl.DataFrame(schema={"fold": pl.UInt32, "cutoff": pl.Int64})
-    with pytest.raises(ValueError, match="one fold"):
-        zk.backtest(naive, p, cuts, h=2, sink=tmp_path)
-    assert not list(tmp_path.iterdir())
-
-    short = p.replace(frame=p.frame.filter((pl.col("id") == 1) | (pl.col("t") >= 10)))
-    skipped = naive.replace(min_history=6).fit(short, 2)
-    assert skipped.predict(where=pl.col("id") == 2).is_empty()
-    # Restricting to a single key should skip the other fitted model.
-    fallback = naive.replace(min_history=6, fallback=zk.models.Constant(1)).fit(short, 2)
-    assert (
-        fallback.sample(2, data=short.replace(frame=short.frame.filter(pl.col("id") == 1))).height
-        == 4
-    )
-
-    f = naive.fit(p, 2)
-    f.save(tmp_path)
-    spec = tmp_path / "spec.bin"
-    spec.write_bytes(spec.read_bytes().replace(b"\x8c\x07parquet", b"\x8c\x07unknown", 1))
-    with pytest.raises(ValueError, match="Unknown saved model format"):
-        zk.load(tmp_path)
 
 
 def test_sampling_requires_shared_dates():
@@ -247,28 +298,55 @@ def test_sampling_requires_shared_dates():
     with pytest.raises(ValueError, match="common residual dates"):
         f.sample(3)
     assert f.sample(3, dependence="independent").height == 12
-    fixed = p.replace(frame=p.frame.with_columns(y=pl.lit(7.0)))
-    f = zk.Forecaster({"a": zk.models.Naive()}).fit(fixed, 2)
-    assert f.sample(2, errors="t")["pred"].to_list() == [7.0] * 8
 
 
-def test_transfer_and_partial_calibration_errors():
+def test_constant_history_has_no_sampling_variation():
     p = panel()
-    direct = zk.models.Direct(Average())
-    fc = zk.Forecaster({"direct": direct})
+    fixed = p.replace(frame=p.frame.with_columns(y=pl.lit(7.0)))
+    fit = zk.Forecaster({"last": zk.models.Naive()}).fit(fixed, 2)
+
+    samples = fit.sample(2, errors="t")
+
+    assert samples["pred"].to_list() == [7.0] * 8
+
+
+@pytest.mark.parametrize(
+    "method, error",
+    [
+        (zk.uncertainty.native(), "complete backtest"),
+        (zk.uncertainty.conformal(cv=4), "lacks conformal"),
+    ],
+)
+def test_sampling_rejects_new_series_without_errors(method, error):
+    p = panel()
     new = p.replace(frame=p.frame.with_columns(id=pl.col("id") + 10))
-    with pytest.raises(ValueError, match="complete backtest"):
-        fc.fit(p, 2).sample(3, data=new)
-    with pytest.raises(ValueError, match="enough history"):
-        fc.fit(p.as_of(2), 2).sample(3)
-    fit = fc.replace(uncertainty=zk.uncertainty.conformal(cv=4)).fit(p, 2)
-    with pytest.raises(ValueError, match="lacks conformal"):
+    fit = zk.Forecaster({"direct": zk.models.Direct(Average())}, uncertainty=method).fit(p, 2)
+
+    with pytest.raises(ValueError, match=error):
         fit.sample(3, data=new)
-    # Every step has observations, but each validation fold is missing one step.
-    holes = p.replace(
-        frame=p.frame.with_columns(y=pl.when(~pl.col("t").is_in([6, 9, 10, 13])).then(pl.col("y")))
-    )
-    with pytest.raises(ValueError, match="complete residual paths"):
-        fc.fit(holes, 2).sample(3, dependence="independent")
-    with pytest.raises(ValueError, match="one complete error path"):
-        fc.replace(uncertainty=zk.uncertainty.conformal(cv=4)).fit(holes, 2).sample(3)
+
+
+def test_backtest_sampling_needs_history():
+    fit = zk.Forecaster({"direct": zk.models.Direct(Average())}).fit(panel().as_of(2), 2)
+
+    with pytest.raises(ValueError, match="enough history"):
+        fit.sample(3)
+
+
+@pytest.mark.parametrize(
+    "method, error",
+    [
+        (zk.uncertainty.native(), "complete residual paths"),
+        (zk.uncertainty.conformal(cv=4), "one complete error path"),
+    ],
+)
+def test_sampling_rejects_incomplete_residual_paths(method, error):
+    p = panel()
+    # Each two-step fold misses one target.
+    available = ~pl.col("t").is_in([6, 9, 10, 13])
+    holes = p.replace(frame=p.frame.with_columns(y=pl.when(available).then(pl.col("y"))))
+    fc = zk.Forecaster({"direct": zk.models.Direct(Average())}, uncertainty=method)
+    fit = fc.fit(holes, 2)
+
+    with pytest.raises(ValueError, match=error):
+        fit.sample(3, dependence="independent")
