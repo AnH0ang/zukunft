@@ -76,8 +76,10 @@ and the applicable CI checks to pass on the same commit before
 tagging. A pushed version tag must match the
 built distributions before the PyPI publisher can run. After PyPI publication,
 the workflow refreshes the draft at the tagged commit, attaches the
-distributions and publishes the GitHub release. The documentation
-workflow deploys the tagged site to GitHub Pages. You can also publish the
-site independently by running **Documentation** manually on `main`.
-These publication jobs
-require the corresponding repository environments and hosting settings.
+distributions and publishes the GitHub release.
+
+The **Documentation** workflow builds and checks the site on pull requests
+to `main`. Every push to `main`, including a merge, deploys the site to GitHub
+Pages once the checks pass. Pushing a `v*` tag or running the workflow
+manually on `main` also deploys the site. These publication jobs require
+the corresponding repository environments and hosting settings.
