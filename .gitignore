@@ -1,5 +1,6 @@
 .venv/
-.asv/
+.benchmarks/
+.codspeed/
 target/
 __pycache__/
 *.py[cod]

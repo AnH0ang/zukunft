@@ -106,9 +106,9 @@ and loading a fitted forecaster.
   Put expected values directly in the test and name the independent
   implementation and version that produced them. Use tolerances appropriate
   to the quantity being checked. See [reference tests](docs/development/index.md#verification).
-- Run `just benchmark` to try the benchmarks in the current environment. The
-  [ASV guide](benchmarks/README.md) covers comparing commits and
-  updating the results in the documentation.
+- Run `just benchmark` with the release extension to measure performance.
+  The [benchmark guide](tests/benchmarks/README.md) covers setup, selecting
+  cases and comparing commits in CodSpeed.
 
 ## Release verification
 

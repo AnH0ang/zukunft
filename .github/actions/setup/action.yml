@@ -24,9 +24,9 @@ runs:
       if: inputs.python-only != 'true'
       with:
         # Docs and reference checks reuse the wheel's dev build.
-        # Clippy produces different artifacts.
-        shared-key: ${{ github.job == 'lint' && 'lint' || 'dev' }}
-        save-if: ${{ github.ref == 'refs/heads/main' && (github.job == 'build-wheel' || github.job == 'lint') }}
+        # Clippy and release benchmarks each produce different artifacts.
+        shared-key: ${{ github.job == 'lint' && 'lint' || github.job == 'benchmarks' && 'release' || 'dev' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.job == 'build-wheel' || github.job == 'lint' || github.job == 'benchmarks') }}
         cache-directories: .maturin
     - name: Preserve Maturin's PyO3 config across builds
       if: inputs.python-only != 'true' && github.job != 'lint'
