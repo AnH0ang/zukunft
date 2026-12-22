@@ -21,10 +21,8 @@ notebooks and build the site. Run `just coverage` to see uncovered Python lines.
 
 For pull requests to `main`, **Tests** runs `just test` on Linux with
 Python 3.13 and the locked core and development dependencies. Tests for
-missing extras skip automatically. **Quickstart** builds one stable ABI
-wheel and runs the README forecast with only the locked runtime dependencies
-on Python 3.13, 3.14 and 3.15. **Lint** runs `just verify` and audits GitHub
-Actions with zizmor.
+missing extras skip automatically. **Lint** runs `just verify` and audits
+GitHub Actions with zizmor.
 
 ## Source layout
 

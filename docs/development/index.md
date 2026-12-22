@@ -43,13 +43,11 @@ memory across libraries and commits. Follow the
 [ASV guide](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md)
 to record new results.
 
-The **Tests** workflow runs the core Python and Rust suites on Linux with
-Python 3.13. **Quickstart** builds one wheel and runs the README example on
-Python 3.13, 3.14 and 3.15 with only core dependencies.
-
-Run `just test-python tests/reference` to check the inline references.
-Run `uv sync --locked --extra gbm --extra torch` first to include the optional
-models. The nightly **Reference parity** workflow includes these models.
+The **Tests** workflow runs the core Python and Rust suites once on
+Linux with Python 3.13. Run `just test-python tests/reference` to check the
+inline references. Run `uv sync --locked --extra gbm --extra torch` first to include
+the optional models. The nightly **Reference parity** workflow runs those tests
+with the optional models.
 
 Keep the input and expected values together in the test. Each history
 and its forecast horizon must fit within 99 points. For a new numerical
