@@ -20,21 +20,27 @@ def test_original_extension_paths_resolve_to_the_same_types_for_saved_models():
     assert expressions.recency is zk.recency
 
 
-def test_nested_snapshot(tmp_path):
-    p = zk.datasets.synthetic(n_series=2, length=30, h=2).train
+def test_nested_snapshot_survives_removal_of_source_data(two_series, tmp_path):
+    train = two_series.train
     source = tmp_path / "source.parquet"
-    p.frame.sink_parquet(source)
+    train.frame.sink_parquet(source)
+    scanned = train.replace(frame=pl.scan_parquet(source))
     model = zk.models.Residual(zk.models.Naive(), zk.models.Naive())
-    f = zk.Forecaster({"both": model}).fit(p.replace(frame=pl.scan_parquet(source)), 2)
-    result = f.predict()
+    fit = zk.Forecaster({"both": model}).fit(scanned, two_series.h)
+    expected = fit.predict()
     target = tmp_path / "saved"
-    f.save(target)
-    source.unlink()
 
+    fit.save(target)
+    source.unlink()
     loaded = zk.load(target)
 
-    assert_frame_equal(loaded.predict(), result)
-    assert_frame_equal(loaded.predict(data=p), result)
+    assert_frame_equal(loaded.predict(), expected)
+    assert_frame_equal(loaded.predict(data=train), expected)
+
+
+@pytest.fixture(scope="module")
+def history():
+    return zk.datasets.synthetic(n_series=1, length=24, h=2).train
 
 
 @pytest.mark.parametrize(
@@ -43,9 +49,10 @@ def test_nested_snapshot(tmp_path):
         ("polars", "1.0", "polars==1.0"),
         ("format", "future", "Unknown saved model format"),
     ],
+    ids=["polars-version", "snapshot-format"],
 )
-def test_load_rejects_incompatible_versions(tmp_path, key, value, error):
-    fit = zk.Forecaster({"last": zk.models.Naive()}).fit(zk.datasets.synthetic(1, 24, h=2).train, 2)
+def test_load_rejects_incompatible_versions(history, naive_forecaster, tmp_path, key, value, error):
+    fit = naive_forecaster.fit(history, 2)
     fit.save(tmp_path)
     versions = tmp_path / "versions.json"
     stamp = json.loads(versions.read_text())
@@ -75,12 +82,12 @@ def test_saved_conformal_intervals(tmp_path):
     assert_frame_equal(zk.load(tmp_path).predict(), fit.predict())
 
 
-def test_saved_ensemble_preserves_metric(tmp_path):
+def test_saved_ensemble_preserves_metric(history, tmp_path):
     metric = zk.metrics.rmsse(2).replace(name="weekly")
     fc = zk.Forecaster(
         {"last": zk.models.Naive(), "blend": zk.models.Ensemble("last", metric=metric)}
     )
-    fit = fc.fit(zk.datasets.synthetic(1, 24, h=2).train, 2)
+    fit = fc.fit(history, 2)
 
     fit.save(tmp_path)
     restored = zk.load(tmp_path).spec.models["blend"].metric
@@ -89,20 +96,20 @@ def test_saved_ensemble_preserves_metric(tmp_path):
     assert restored.expr.meta.eq(metric.expr)
 
 
-def test_nested_estimators_and_scopes(tmp_path):
+def test_nested_estimators_and_scopes(three_series, tmp_path):
     sklearn = pytest.importorskip("sklearn.linear_model")
     feature = zk.window(zk.lag("y", 1).mean().alias("mean"), 2)
     model = zk.models.Hurdle(sklearn.LogisticRegression(), sklearn.Ridge(), features=[feature])
-    p = zk.datasets.synthetic(3, length=30, h=2).train
-    fit = zk.Forecaster({"hurdle": model}).fit(p, 2)
+    fit = zk.Forecaster({"hurdle": model}).fit(three_series.train, three_series.h)
+
     fit.save(tmp_path)
     loaded = zk.load(tmp_path)
-    assert_frame_equal(loaded.predict(data=p), fit.predict())
+
+    assert_frame_equal(loaded.predict(data=three_series.train), fit.predict())
 
 
-@pytest.mark.parametrize(
-    "library, name, options, suffix",
-    [
+@pytest.fixture(
+    params=[
         (
             "lightgbm",
             "LGBMRegressor",
@@ -117,12 +124,18 @@ def test_nested_estimators_and_scopes(tmp_path):
             "cbm",
         ),
     ],
+    ids=lambda backend: backend[0],
 )
-def test_boosting_models_use_native_files(tmp_path, library, name, options, suffix):
+def native_estimator(request):
+    library, name, options, suffix = request.param
     package = pytest.importorskip(library)
-    estimator = getattr(package, name)(**options)
+    return getattr(package, name)(**options), suffix
+
+
+def test_boosting_models_use_native_files(two_series, native_estimator, tmp_path):
+    estimator, suffix = native_estimator
     model = zk.models.Direct(estimator, features=[zk.lag("y", 1)])
-    fit = zk.Forecaster({"forecast": model}).fit(zk.datasets.synthetic(2, length=30, h=2).train, 2)
+    fit = zk.Forecaster({"forecast": model}).fit(two_series.train, two_series.h)
 
     fit.save(tmp_path)
 

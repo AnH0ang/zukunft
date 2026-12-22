@@ -1,5 +1,6 @@
 """Offline loader checks."""
 
+import hashlib
 from datetime import date, timedelta
 from zipfile import ZipFile
 
@@ -41,22 +42,25 @@ def test_corrupt_archive_fails_checksum(tmp_path):
         ds.m3(cache_dir=tmp_path)
 
 
-def local_source(monkeypatch, root, name, files):
-    """Provide a real ZIP over file://, including the independent integrity hash."""
-    import hashlib
+@pytest.fixture
+def publish_archive(monkeypatch, tmp_path):
+    """Serve a ZIP and its checksum over file:// for the offline loader tests."""
 
-    source = root / (name + "-published.zip")
-    with ZipFile(source, "w") as archive:
-        for path, text in files.items():
-            archive.writestr(path, text)
-    digest = hashlib.sha256(source.read_bytes()).hexdigest()
-    monkeypatch.setitem(SOURCES, name, (source.as_uri(), digest))
-    return source
+    def publish(name, files):
+        source = tmp_path / f"{name}-published.zip"
+        with ZipFile(source, "w") as archive:
+            for path, text in files.items():
+                archive.writestr(path, text)
+        digest = hashlib.sha256(source.read_bytes()).hexdigest()
+        monkeypatch.setitem(SOURCES, name, (source.as_uri(), digest))
+        return source
+
+    return publish
 
 
-def test_weekly_m4_uses_a_one_step_season(monkeypatch, tmp_path):
+def test_weekly_m4_uses_a_one_step_season(publish_archive, tmp_path):
     tsf = "@frequency weekly\n@horizon 2\n@data\na:1,2,3,4\nb:2,3,4\n"
-    local_source(monkeypatch, tmp_path, "m4_weekly", {"data.tsf": tsf})
+    publish_archive("m4_weekly", {"data.tsf": tsf})
 
     data = ds.m4("weekly", cache_dir=tmp_path)
 
@@ -65,9 +69,9 @@ def test_weekly_m4_uses_a_one_step_season(monkeypatch, tmp_path):
     assert data.train.cutoff == -2
 
 
-def test_cached_panel_is_usable_without_the_archive(monkeypatch, tmp_path):
+def test_cached_panel_is_usable_without_the_archive(publish_archive, tmp_path):
     tsf = "@frequency monthly\n@horizon 2\n@data\na:1,2,3,4\n"
-    published = local_source(monkeypatch, tmp_path, "m3_monthly", {"data.tsf": tsf})
+    published = publish_archive("m3_monthly", {"data.tsf": tsf})
     ds.m3(cache_dir=tmp_path)
     published.unlink()
     (tmp_path / "m3_monthly.zip").unlink()
@@ -83,51 +87,49 @@ def phase(start, end):
     return f"Store,Product,{dates}\nA,B,{','.join(map(str, weeks))}\n"
 
 
-def test_vn1_combines_sales_phases(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
+def test_vn1_combines_sales_phases(publish_archive, tmp_path):
+    publish_archive(
         "vn1-forecasting-competition",
         {"Phase 0 - Sales.csv": phase(0, 5), "Phase 1 - Sales.csv": phase(5, 18)},
     )
+
     data = ds.vn1(cache_dir=tmp_path)
+
     assert data.test["y"].to_list() == list(range(5, 18))
     assert data.test["id"].unique().to_list() == ["A/B"]
 
 
-def test_vn2_uses_the_last_snapshot(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
+def test_vn2_uses_the_last_snapshot(publish_archive, tmp_path):
+    publish_archive(
         "vn2-inventory-competition",
         {"Week 0 - Sales.csv": phase(0, 10), "Week 8 - Sales.csv": phase(0, 18)},
     )
+
     data = ds.vn2(cache_dir=tmp_path)
+
     assert data.test["y"].to_list() == list(range(10, 18))
     assert data.panel.validate()["duplicates"].item() == 0
 
 
-def test_retail_calendar(monkeypatch, tmp_path):
+def test_retail_calendar(publish_archive, tmp_path):
     def sales(start, end):
         headers = ",".join(f"d_{i}" for i in range(start, end))
         values = ",".join(map(str, range(start, end)))
         return f"store_id,item_id,{headers}\nX,01,{values}\n"
 
-    local_source(
-        monkeypatch,
-        tmp_path,
+    publish_archive(
         "m5",
         {"sales_train_evaluation.csv": sales(1, 4), "sales_test_evaluation.csv": sales(4, 32)},
     )
+
     retail = ds.m5(cache_dir=tmp_path)
+
     assert retail.train.cutoff == date(2011, 1, 31)
     assert retail.test["y"].to_list() == list(range(4, 32))
 
 
-def test_hierarchical_dataset_includes_the_aggregation_matrix(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
+def test_hierarchical_dataset_includes_the_aggregation_matrix(publish_archive, tmp_path):
+    publish_archive(
         "hierarchy",
         {
             "TourismSmall/data.csv": ",total,a,b\n"
@@ -135,16 +137,16 @@ def test_hierarchical_dataset_includes_the_aggregation_matrix(monkeypatch, tmp_p
             "TourismSmall/agg_mat.csv": ",a,b\ntotal,1,1\na,1,0\nb,0,1\n",
         },
     )
+
     hier = ds.hierarchical("tourismsmall", cache_dir=tmp_path)
+
     assert hier.info["matrix"].row(0) == ("total", 1, 1)
     assert hier.train.cutoff == 2
     assert hier.test.height == 12
 
 
-def test_long_horizon_holds_out_each_series(monkeypatch, tmp_path):
-    local_source(
-        monkeypatch,
-        tmp_path,
+def test_long_horizon_holds_out_each_series(publish_archive, tmp_path):
+    publish_archive(
         "long",
         {
             "ETTh1/M/df_y.csv": "ds,unique_id,y\n"
@@ -153,21 +155,28 @@ def test_long_horizon_holds_out_each_series(monkeypatch, tmp_path):
             )
         },
     )
+
     long = ds.long_horizon("etth1", h=3, cache_dir=tmp_path)
+
     assert long.train.cutoff.hour == 6
     assert long.test.height == 6
     assert long.panel.freq == "1h"
 
 
-def test_invalid_dataset_specs():
+def test_synthetic_requires_history_before_holdout():
     with pytest.raises(ValueError, match="length"):
         ds.synthetic(length=3, h=4)
+
+
+def test_hierarchical_rejects_unknown_group():
     with pytest.raises(ValueError, match="Unknown group"):
         ds.hierarchical("missing")
-    with pytest.raises(ValueError, match="Unknown dataset"):
-        ds.monash("missing")
-    with pytest.raises(ValueError, match="dedicated"):
-        ds.monash("m5")
+
+
+@pytest.mark.parametrize("name, error", [("missing", "Unknown dataset"), ("m5", "dedicated")])
+def test_monash_rejects_unsupported_dataset(name, error):
+    with pytest.raises(ValueError, match=error):
+        ds.monash(name)
 
 
 def test_cache_rejects_paths_as_group_names(tmp_path):
@@ -175,9 +184,12 @@ def test_cache_rejects_paths_as_group_names(tmp_path):
         cached_file("long", tmp_path, read_tsf, "../outside")
 
 
-def test_bundle_requires_history_and_a_positive_horizon():
-    history = ds.synthetic(1, 24, h=2, freq="1mo").panel.frame
-    with pytest.raises(ValueError, match="positive"):
-        make_bundle(history, "sample", 0, 12, "1mo")
-    with pytest.raises(ValueError, match="no usable series"):
-        make_bundle(history.head(0), "sample", 1, 12, "1mo")
+@pytest.mark.parametrize(
+    "length, horizon, error",
+    [(24, 0, "positive"), (0, 1, "no usable series")],
+)
+def test_invalid_bundle(length, horizon, error):
+    history = ds.synthetic(1, 24, h=2, freq="1mo").panel.frame.head(length)
+
+    with pytest.raises(ValueError, match=error):
+        make_bundle(history, "sample", horizon, 12, "1mo")

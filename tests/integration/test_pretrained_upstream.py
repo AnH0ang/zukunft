@@ -12,25 +12,30 @@ torch = pytest.importorskip("torch")
 QS = [0.1, 0.5, 0.9]
 
 
+@pytest.fixture(autouse=True)
+def checkpoint_seed():
+    with torch.random.fork_rng(devices=[]):
+        torch.manual_seed(19)
+        yield
+
+
 @pytest.fixture
 def series():
     data = pl.DataFrame(
         {
             "id": ["A"] * 10,
-            "t": list(range(10)),
-            "y": list(range(10)),
-            "plan": list(range(10, 20)),
-            "visits": list(range(20, 30)),
+            "t": range(10),
+            "y": range(10),
+            "plan": range(10, 20),
+            "visits": range(20, 30),
         }
     )
-    with torch.random.fork_rng(devices=[]):
-        torch.manual_seed(19)
-        yield zk.Panel(
-            data, keys="id", time="t", target="y", freq="1i", known="plan", observed="visits"
-        ).as_of(7)
+    return zk.Panel(
+        data, keys="id", time="t", target="y", freq="1i", known="plan", observed="visits"
+    ).as_of(7)
 
 
-def check_predictions(actual, point, quantiles):
+def assert_predictions(actual, point, quantiles):
     assert actual["t"].to_list() == [8, 9]
     assert actual["pred"].is_finite().all()
     np.testing.assert_allclose(actual["pred"], np.asarray(point).reshape(-1), rtol=1e-5, atol=1e-6)
@@ -43,7 +48,10 @@ def check_predictions(actual, point, quantiles):
     )
 
 
+@pytest.fixture
 def tiny_timesfm(monkeypatch, tmp_path):
+    pytest.importorskip("jax")
+    pytest.importorskip("sklearn")
     timesfm = pytest.importorskip("timesfm")
     from timesfm.timesfm_2p5.timesfm_2p5_torch import TimesFM_2p5_200M_torch_module as Module
 
@@ -78,25 +86,23 @@ def tiny_timesfm(monkeypatch, tmp_path):
             fix_quantile_crossing=True,
         )
     )
-    return native
+    return native, zk.models.TimesFM(tmp_path, context=8)
 
 
-def test_timesfm_with_covariates(monkeypatch, series, tmp_path):
-    pytest.importorskip("jax")
-    pytest.importorskip("sklearn")
-    native = tiny_timesfm(monkeypatch, tmp_path)
+def test_timesfm_with_covariates(series, tiny_timesfm):
+    native, model = tiny_timesfm
     point, quantiles = native.forecast_with_covariates(
         inputs=[np.arange(8, dtype=np.float32)],
         dynamic_numerical_covariates={"plan": [list(range(10, 20))]},
     )
-    spec = zk.models.TimesFM(tmp_path, context=8)
 
-    pred = spec.fit(series, 2).predict(series, 2, QS)
+    pred = model.fit(series, 2).predict(series, 2, QS)
 
-    check_predictions(pred, point, np.asarray(quantiles)[..., [1, 5, 9]])
+    assert_predictions(pred, point, np.asarray(quantiles)[..., [1, 5, 9]])
 
 
-def test_chronos2_renamed_checkpoint(series, tmp_path):
+@pytest.fixture
+def tiny_chronos2(tmp_path):
     chronos = pytest.importorskip("chronos")
     config_module = pytest.importorskip("chronos.chronos2.config")
     from chronos.chronos2.model import Chronos2Model
@@ -119,6 +125,11 @@ def test_chronos2_renamed_checkpoint(series, tmp_path):
     )
     Chronos2Model(config).save_pretrained(tmp_path)
     native = chronos.BaseChronosPipeline.from_pretrained(tmp_path)
+    return native, zk.models.Chronos(tmp_path, context=8)
+
+
+def test_chronos2_renamed_checkpoint(series, tiny_chronos2):
+    native, model = tiny_chronos2
     inputs = [
         {
             "target": np.arange(8, dtype=np.float32),
@@ -126,15 +137,15 @@ def test_chronos2_renamed_checkpoint(series, tmp_path):
             "future_covariates": {"plan": np.arange(18, 20)},
         }
     ]
-    expected, point = native.predict_quantiles(inputs, prediction_length=2, quantile_levels=QS)
-    spec = zk.models.Chronos(tmp_path, context=8)
+    quantiles, point = native.predict_quantiles(inputs, prediction_length=2, quantile_levels=QS)
 
-    pred = spec.fit(series, 2).predict(series, 2, QS)
+    pred = model.fit(series, 2).predict(series, 2, QS)
 
-    check_predictions(pred, point[0].numpy(), expected[0].numpy())
+    assert_predictions(pred, point[0].numpy(), quantiles[0].numpy())
 
 
-def test_chronos_bolt(series, tmp_path):
+@pytest.fixture
+def tiny_chronos_bolt(tmp_path):
     hf = pytest.importorskip("transformers")
     chronos = pytest.importorskip("chronos")
     from chronos.chronos_bolt import ChronosBoltModelForForecasting
@@ -158,11 +169,15 @@ def test_chronos_bolt(series, tmp_path):
     )
     ChronosBoltModelForForecasting(config).save_pretrained(tmp_path)
     native = chronos.BaseChronosPipeline.from_pretrained(tmp_path)
+    return native, zk.models.Chronos(tmp_path, context=8)
+
+
+def test_chronos_bolt(series, tiny_chronos_bolt):
+    native, model = tiny_chronos_bolt
     quantiles, point = native.predict_quantiles(
         [torch.arange(8, dtype=torch.float)], prediction_length=2, quantile_levels=QS
     )
-    spec = zk.models.Chronos(tmp_path, context=8)
 
-    pred = spec.fit(series, 2).predict(series, 2, QS)
+    pred = model.fit(series, 2).predict(series, 2, QS)
 
-    check_predictions(pred, point.numpy(), quantiles.numpy())
+    assert_predictions(pred, point.numpy(), quantiles.numpy())

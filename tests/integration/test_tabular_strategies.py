@@ -5,6 +5,7 @@ import sys
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 import zukunft as zk
 from zukunft.models.tabular import Direct, MultiOutput, Recursive
@@ -31,6 +32,16 @@ def panel():
     return zk.Panel(
         frame.reverse(), keys="s", time="t", target="y", freq="1i", observed="obs", weight="w"
     )
+
+
+@pytest.fixture
+def recursive():
+    return Recursive(NextValue(), features=[zk.lag("y", 1)])
+
+
+@pytest.fixture
+def direct():
+    return Direct(NextValue(), features=[zk.lag("y", 1)])
 
 
 def test_multioutput_reports_coefficients_for_each_horizon(panel):
@@ -65,33 +76,30 @@ def test_recursive_rolling_mean_includes_previous_predictions(panel):
     assert result["pred"].to_list() == pytest.approx([1.85, 2.375, 3.1125] * 2)
 
 
-def test_recursive_samples_feed_errors_into_the_next_step(panel):
+def test_recursive_samples_feed_errors_into_the_next_step(panel, recursive):
     # The series grows by two, but NextValue adds one. Each residual is one.
     panel = panel.replace(frame=panel.frame.with_columns(y=2 * pl.col("t")))
-    model = Recursive(NextValue(), features=[zk.lag("y", 1)])
-    fit = zk.Forecaster({"recursive": model}).fit(panel, 2)
+    fit = zk.Forecaster({"recursive": recursive}).fit(panel, 2)
 
     path = fit.sample(1)
 
     assert path["pred"].to_list() == [20, 22] * 2
 
 
-def test_recursive_window_on_expanding_folds(panel):
+def test_recursive_window_on_expanding_folds(panel, recursive):
     panel = panel.replace(frame=panel.frame.sort("s", "t").collect())
-    model = Recursive(NextValue(), features=[zk.lag("y", 1)], lookback=2)
-    fc = zk.Forecaster({"a": model})
+    fc = zk.Forecaster({"a": recursive.replace(lookback=2)})
 
     result = zk.backtest(fc, panel, zk.splits.expanding(h=2, folds=2))
 
     assert result["pred"].to_list() == [6, 7, 8, 9] * 2
 
 
-def test_recursive_predictions_follow_available_times(panel):
+def test_recursive_predictions_follow_available_times(panel, recursive):
     future = panel.extend(3)
     sparse = future.replace(frame=future.frame.filter(pl.col("t") != 11))
-    model = Recursive(NextValue(), features=[zk.lag("y", 1)])
 
-    result = model.fit(panel, 3).predict(sparse, 3)
+    result = recursive.fit(panel, 3).predict(sparse, 3)
 
     assert result.select("t", "pred").rows() == [(10, 10), (12, 11)] * 2
 
@@ -114,10 +122,10 @@ def test_observed_hold_retains_cutoff_past_lookback(panel):
     assert result["pred"].to_list() == [20] * 4 + [10] * 4
 
 
-def test_pooled_predictions_follow_each_series_origin(panel):
+def test_pooled_predictions_follow_each_series_origin(panel, recursive):
     frame = panel.frame.filter((pl.col("s") == "b") | (pl.col("t") < 7))
     panel = panel.replace(frame=frame.with_columns(y=pl.col("obs")))
-    model = Recursive(NextValue(), features=[zk.lag("y", 1)], by="s", min_series=2)
+    model = recursive.replace(by="s", min_series=2)
 
     fitted = model.fit(panel, 3)
 
@@ -125,8 +133,8 @@ def test_pooled_predictions_follow_each_series_origin(panel):
     assert fitted.predict(panel.extend(3), 3)["pred"].to_list() == [17, 18, 19, 10, 11, 12]
 
 
-def test_masked_history_keeps_lags_and_weights_aligned(panel):
-    model = Direct(NextValue(), features=[zk.lag("y", 1)], history=4, weight=pl.col("t"))
+def test_masked_history_keeps_lags_and_weights_aligned(panel, direct):
+    model = direct.replace(history=4, weight=pl.col("t"))
     fc = zk.Forecaster({"a": model}, preprocessing=[zk.preprocessing.mask(7, 7)])
 
     train = fc.training_frame(panel, model="a").collect()
@@ -194,9 +202,9 @@ def test_empty_one_hot_encoding(panel):
 @pytest.mark.parametrize(
     "kwargs,error",
     [
-        ({"steps": []}, "unique"),
-        ({"block": 0}, "positive"),
-        ({"monotone": {"a": 1}}, "supported estimator"),
+        pytest.param({"steps": []}, "unique", id="empty-steps"),
+        pytest.param({"block": 0}, "positive", id="empty-block"),
+        pytest.param({"monotone": {"a": 1}}, "supported estimator", id="unsupported-monotone"),
     ],
 )
 def test_invalid_direct_options(kwargs, error):
@@ -212,26 +220,24 @@ def test_estimator_requires_fit_and_predict():
 @pytest.mark.parametrize(
     "kwargs,error",
     [
-        ({"features": []}, "no inputs"),
-        ({"by": ["obs"]}, "key or static"),
-        ({"exclude": ["missing"]}, "Unknown excluded"),
-        ({"history": 0}, "one or more steps"),
-        ({"steps": [3]}, "inside h"),
-        ({"features": [zk.lag("y", 20)]}, "No training rows"),
+        pytest.param({"features": []}, "no inputs", id="empty-features"),
+        pytest.param({"by": ["obs"]}, "key or static", id="group-by-observed"),
+        pytest.param({"exclude": ["missing"]}, "Unknown excluded", id="unknown-column"),
+        pytest.param({"history": 0}, "one or more steps", id="empty-history"),
+        pytest.param({"steps": [3]}, "inside h", id="step-beyond-horizon"),
+        pytest.param({"features": [zk.lag("y", 20)]}, "No training rows", id="lag-beyond-history"),
     ],
 )
-def test_invalid_training_plans(panel, kwargs, error):
-    model = Direct(NextValue(), features=[zk.lag("y", 1)]).replace(**kwargs)
+def test_invalid_training_plans(panel, direct, kwargs, error):
+    model = direct.replace(**kwargs)
 
     with pytest.raises(ValueError, match=error):
         model.fit(panel, 2)
 
 
-def test_training_step_must_be_positive(panel):
-    model = Direct(NextValue(), features=[zk.lag("y", 1)])
-
+def test_training_step_must_be_positive(panel, direct):
     with pytest.raises(ValueError, match="step must"):
-        model.training_frame(panel, step=0)
+        direct.training_frame(panel, step=0)
 
 
 def test_multioutput_rejects_quantile_training(panel):
@@ -242,11 +248,15 @@ def test_multioutput_rejects_quantile_training(panel):
 
 
 @pytest.mark.parametrize(
-    "h,quantiles,error", [(4, [], "exceeds"), (1, [], "No requested"), (2, [0.5], "not fitted")]
+    "h,quantiles,error",
+    [
+        pytest.param(4, [], "exceeds", id="longer-horizon"),
+        pytest.param(1, [], "No requested", id="no-matching-step"),
+        pytest.param(2, [0.5], "not fitted", id="untrained-quantile"),
+    ],
 )
-def test_untrained_forecast_requests(panel, h, quantiles, error):
-    model = Direct(NextValue(), features=[zk.lag("y", 1)], steps=[2, 3])
-    fitted = model.fit(panel, 3)
+def test_untrained_forecast_requests(panel, direct, h, quantiles, error):
+    fitted = direct.replace(steps=[2, 3]).fit(panel, 3)
 
     with pytest.raises(ValueError, match=error):
         fitted.predict(panel.extend(h), h, quantiles)
@@ -306,22 +316,35 @@ def test_recursive_prediction_rejects_nonfinite_features(panel):
         fitted.predict(panel.extend(3), 3)
 
 
-def make_estimator(backend):
-    package = pytest.importorskip(backend)
-    if backend == "lightgbm":
-        return package.LGBMRegressor(n_estimators=5, n_jobs=1, min_child_samples=2, verbosity=-1)
-    if backend == "catboost":
-        return package.CatBoostRegressor(iterations=5, thread_count=1, depth=2)
-    if backend == "xgboost":
-        return package.XGBRegressor(n_estimators=5, n_jobs=1, max_depth=2)
-    return package.HistGradientBoostingRegressor(max_iter=5, min_samples_leaf=2)
+def lightgbm():
+    lgb = pytest.importorskip("lightgbm")
+    return lgb.LGBMRegressor(n_estimators=5, n_jobs=1, min_child_samples=2, verbosity=-1)
 
 
-@pytest.mark.parametrize("backend", ["lightgbm", "catboost", "xgboost", "sklearn.ensemble"])
-def test_quantile_forecasts_with_categorical_inputs(panel, backend):
+def catboost():
+    cb = pytest.importorskip("catboost")
+    return cb.CatBoostRegressor(iterations=5, thread_count=1, depth=2)
+
+
+def xgboost():
+    xgb = pytest.importorskip("xgboost")
+    return xgb.XGBRegressor(n_estimators=5, n_jobs=1, max_depth=2)
+
+
+def hist_gradient_boosting():
+    sklearn = pytest.importorskip("sklearn.ensemble")
+    return sklearn.HistGradientBoostingRegressor(max_iter=5, min_samples_leaf=2)
+
+
+@pytest.fixture(params=[lightgbm, catboost, xgboost, hist_gradient_boosting])
+def boosting_estimator(request):
+    return request.param()
+
+
+def test_quantile_forecasts_with_categorical_inputs(panel, boosting_estimator):
     panel = panel.replace(frame=panel.frame.with_columns(category=pl.col("s")), static="category")
     model = Direct(
-        make_estimator(backend),
+        boosting_estimator,
         features=[zk.lag("y", 1)],
         block="all",
         early_stopping=zk.splits.holdout(2),
@@ -334,9 +357,8 @@ def test_quantile_forecasts_with_categorical_inputs(panel, backend):
     assert (result["q0.1"] <= result["q0.9"]).all()
 
 
-@pytest.mark.parametrize("backend", ["lightgbm", "catboost", "xgboost", "sklearn.ensemble"])
-def test_monotone_constraints(panel, backend):
-    model = Direct(make_estimator(backend), features=[zk.lag("y", 1)], monotone={"y_lag1": -1})
+def test_monotone_constraints(panel, boosting_estimator):
+    model = Direct(boosting_estimator, features=[zk.lag("y", 1)], monotone={"y_lag1": -1})
 
     history = model.fit(panel, 1).insample()
 
@@ -367,8 +389,10 @@ def test_early_stopping_leaves_a_gap_before_validation(panel):
 @pytest.mark.parametrize(
     "options,error",
     [
-        ({"monotone": {"x": 1}}, "monotonic_cst"),
-        ({"early_stopping": zk.splits.holdout(3)}, "validation set"),
+        pytest.param({"monotone": {"x": 1}}, "monotonic_cst", id="monotone"),
+        pytest.param(
+            {"early_stopping": zk.splits.holdout(3)}, "validation set", id="early-stopping"
+        ),
     ],
 )
 def test_unsupported_ridge_options(options, error):
@@ -381,13 +405,15 @@ def test_unsupported_ridge_options(options, error):
 @pytest.mark.parametrize(
     "options,error",
     [
-        ({"monotone": {"x": 2}}, "monotone values"),
-        ({"monotone": {"x": 1}}, "columns received"),
-        ({"early_stopping": zk.splits.holdout(30)}, "shorten the holdout"),
+        pytest.param({"monotone": {"x": 2}}, "monotone values", id="invalid-direction"),
+        pytest.param({"monotone": {"x": 1}}, "columns received", id="unknown-column"),
+        pytest.param(
+            {"early_stopping": zk.splits.holdout(30)}, "shorten the holdout", id="long-holdout"
+        ),
     ],
 )
 def test_invalid_boosting_options(panel, options, error):
-    model = Direct(make_estimator("sklearn.ensemble"), features=[zk.lag("y", 1)])
+    model = Direct(hist_gradient_boosting(), features=[zk.lag("y", 1)])
 
     with pytest.raises(ValueError, match=error):
         model.replace(**options).fit(panel, 2)
@@ -402,7 +428,7 @@ def test_ridge_does_not_support_quantile_regression(panel):
 
 
 def test_catboost_without_sklearn(panel, monkeypatch):
-    model = Direct(make_estimator("catboost"), features=[zk.lag("y", 1)])
+    model = Direct(catboost(), features=[zk.lag("y", 1)])
     monkeypatch.setitem(sys.modules, "sklearn.base", None)
 
     result = model.fit(panel, 1).predict(panel.extend(1), 1)
@@ -424,25 +450,28 @@ def test_lightgbm_honors_predict_override(panel):
     assert result["pred"].to_list() == [42, 42]
 
 
-def test_native_lightgbm_matches_sklearn_trees(panel):
+@pytest.fixture
+def recursive_lightgbm():
+    return Recursive(lightgbm(), features=zk.lags("y", 1, 2))
+
+
+def test_native_lightgbm_matches_sklearn_trees(panel, recursive_lightgbm):
     panel = panel.replace(weight=None)
-    model = Recursive(make_estimator("lightgbm"), features=zk.lags("y", 1, 2))
     # Gain importance uses the sklearn wrapper and should produce the same trees.
-    wrapper = model.replace(estimator=make_estimator("lightgbm").set_params(importance_type="gain"))
+    wrapper = recursive_lightgbm.replace(estimator=lightgbm().set_params(importance_type="gain"))
     expected = wrapper.fit(panel, 3).models[1, ()].point.booster_
 
-    booster = model.fit(panel, 3).models[1, ()].point.booster_
+    booster = recursive_lightgbm.fit(panel, 3).models[1, ()].point.booster_
 
     assert booster.params == expected.params
     assert booster.model_to_string() == expected.model_to_string()
 
 
-def test_recursive_lightgbm_roundtrip(panel, tmp_path):
-    model = Recursive(make_estimator("lightgbm"), features=zk.lags("y", 1, 2))
-    fitted = zk.Forecaster({"g": model}).fit(panel.replace(weight=None), 3)
+def test_recursive_lightgbm_roundtrip(panel, recursive_lightgbm, tmp_path):
+    fitted = zk.Forecaster({"g": recursive_lightgbm}).fit(panel.replace(weight=None), 3)
 
     fitted.save(tmp_path)
     restored = zk.load(tmp_path)
 
-    assert restored.predict().equals(fitted.predict())
-    assert restored.importance().equals(fitted.importance())
+    assert_frame_equal(restored.predict(), fitted.predict(), check_exact=True)
+    assert_frame_equal(restored.importance(), fitted.importance(), check_exact=True)

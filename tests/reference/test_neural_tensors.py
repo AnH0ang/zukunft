@@ -9,8 +9,16 @@ from zukunft.models.neural.losses import location_scale, normalize, training_los
 PAST = torch.tensor([[[7.0] * 5, [-1, 2, 3, 5, 9]], [[3, 1, 1, 1, 1], [2, 2, 5, 6, 8]]])
 
 
-# Each scaler sees a constant, a partially masked series, a zero-MAD series,
-# and a fully masked series. NeuralForecast still transforms masked entries.
+@pytest.fixture
+def history_mask():
+    # Each scaler sees a constant, a partially masked series, a zero-MAD series,
+    # and a fully masked series. NeuralForecast still transforms masked entries.
+    mask = torch.ones_like(PAST)
+    mask[0, 1, :2] = 0
+    mask[1, 1, :] = 0
+    return mask
+
+
 @pytest.mark.parametrize(
     "method,expected",
     [
@@ -72,14 +80,24 @@ PAST = torch.tensor([[[7.0] * 5, [-1, 2, 3, 5, 9]], [[3, 1, 1, 1, 1], [2, 2, 5, 
             ],
         ),
     ],
+    ids=["standard", "robust", "invariant", "minmax", "minmax1", "identity"],
 )
-def test_temporal_normalization(method, expected):
-    mask = torch.ones_like(PAST)
-    mask[0, 1, :2] = 0
-    mask[1, 1, :] = 0
-    center, scale = location_scale(PAST, method, mask)
+def test_temporal_normalization(history_mask, method, expected):
+    center, scale = location_scale(PAST, method, history_mask)
     result = normalize(PAST, center, scale, method)
+
     torch.testing.assert_close(result, torch.tensor(expected), rtol=1e-6, atol=0)
+
+
+@pytest.fixture
+def loss_batch():
+    rng = torch.Generator().manual_seed(82)
+    y = torch.randint(0, 7, (2, 2, 4), generator=rng).float()
+    draws = torch.rand((*y.shape, 9), generator=rng) * 5 + 0.1
+    mask = torch.ones_like(y)
+    mask[0, 0, 1:] = 0
+    mask[1, 1, :] = 0
+    return y, draws, mask
 
 
 @pytest.mark.parametrize(
@@ -105,17 +123,14 @@ def test_temporal_normalization(method, expected):
         ("nbmm", 9, 2.52397585),
     ],
 )
-def test_neural_objective(name, width, expected):
-    rng = torch.Generator().manual_seed(82)
-    y = torch.randint(0, 7, (2, 2, 4), generator=rng).float()
-    draws = torch.rand((*y.shape, 9), generator=rng) * 5 + 0.1
+def test_neural_objective(loss_batch, name, width, expected):
+    y, draws, mask = loss_batch
     forecast = draws[..., :width].requires_grad_()
-    mask = torch.ones_like(y)
-    mask[0, 0, 1:] = 0
-    mask[1, 1, :] = 0
     levels = torch.tensor([0.1, 0.5, 0.9])
+
     result = training_loss(name, forecast, y, PAST, levels, mask)
-    torch.testing.assert_close(result, torch.tensor(expected), rtol=1e-6, atol=0)
     result.backward()
+
+    torch.testing.assert_close(result, torch.tensor(expected), rtol=1e-6, atol=0)
     assert torch.isfinite(forecast.grad).all()
     assert not forecast.grad[mask == 0].any()
