@@ -1,0 +1,4 @@
+/* The docs theme styles Vega's actions menu as a full-height callout. */
+.md-typeset .vega-embed > details {
+  display: none;
+}
