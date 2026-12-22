@@ -1,13 +1,17 @@
 # Contributing to zukunft
 
-Use Rust from `rust-toolchain.toml`, uv and just. Run `just setup` from the
-repository root. uv reads the Python version from `.python-version`, creates
-`.venv` and installs all extras and dependency groups from the lockfile.
-For just the core and development dependencies, run `just install`.
-Run `just build` after editing Rust. The extension and the installed Polars
-runtime must use compatible plugin interfaces.
+Use Rust from `rust-toolchain.toml`, uv and just. Run `just sync` from the
+repository root to install all extras and dependency groups from `uv.lock`.
+For the core package and development tools, run `uv sync --locked`. Select
+individual extras with `uv sync --locked --extra gbm --extra tune`.
 
-Run `just format` before `just check`. Add type annotations, a short NumPy
+Run `just build` for a debug build or `just build-release` for an optimized
+build. Both use `maturin develop --uv`. Rebuild after editing Rust or if
+the compiled extension is missing. Tests use the installed build directly.
+
+Run `just fmt` to format code, `just check` to lint Python and `just typecheck`
+to check types. Run `just verify` for all static checks and `just test` for
+Rust and Python tests. Add type annotations, a short NumPy
 docstring and a runnable example to public objects, export them through
 `__all__`, and link to a guide or tutorial. mkdocstrings uses these exports
 to build each module's API reference. Keep notebooks free of output.
@@ -17,8 +21,6 @@ and build the site. Run `just coverage` to see uncovered Python lines.
 For pull requests to `main`, **Tests** runs `just test` on Linux with
 Python 3.13 and the locked core and development dependencies. Tests for
 missing extras skip automatically.
-If you started with `just install`, use `just install --extra <name>` to
-include a specific integration before running `just test`.
 
 ## Source layout
 
@@ -98,7 +100,7 @@ and loading a fitted forecaster.
   Put expected values directly in the test and name the independent
   implementation and version that produced them. Use tolerances appropriate
   to the quantity being checked. See [reference tests](docs/development/index.md#verification).
-- Run `just bench` to try the benchmarks on the current commit. The
+- Run `just benchmark` to try the benchmarks in the current environment. The
   [ASV guide](benchmarks/README.md) covers comparing commits and
   updating the results in the documentation.
 

@@ -15,8 +15,10 @@ illustrates the local model protocol.
 ## Contributing
 
 A development environment needs CPython 3.13 or newer, the toolchain in
-`rust-toolchain.toml`, uv and just. Rust edits require a fresh development
-build. The source checkout includes the full contributor instructions in
+`rust-toolchain.toml`, uv and just. Run `just sync` to install all extras and
+dependency groups in `.venv`. After editing Rust, run `just build` for a debug
+build or `just build-release` for an optimized build.
+The source checkout includes the full contributor instructions in
 `CONTRIBUTING.md` and the commands in `justfile`.
 
 Export public objects through `__all__` and give each a NumPy-style docstring
@@ -42,10 +44,10 @@ memory across libraries and commits. Follow the
 to record new results.
 
 The **Tests** workflow runs the core Python and Rust suites once on
-Linux with Python 3.13. Run `uv run --locked python -m pytest -q tests/reference`
-to check the inline references. Add `--extra gbm --extra torch` before
-`python` to include the optional models. The nightly **Reference parity**
-workflow runs those tests with the optional models.
+Linux with Python 3.13. Run `just test-python tests/reference` to check the
+inline references. Run `uv sync --locked --extra gbm --extra torch` first to include
+the optional models. The nightly **Reference parity** workflow runs those tests
+with the optional models.
 
 Keep the input and expected values together in the test. Each history
 and its forecast horizon must fit within 99 points. For a new numerical
