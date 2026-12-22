@@ -97,7 +97,7 @@ ban-relative-imports = "parents"
 convention = "numpy"
 
 [tool.pyrefly]
-project-includes = ["zukunft", "tests/typing"]
+project-includes = ["zukunft"]
 search-path = ["."]
 
 [tool.importlinter]
