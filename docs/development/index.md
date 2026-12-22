@@ -2,7 +2,7 @@
 
 ## Architecture
 
-The Python package in `src/zukunft` defines the panel contract, forecast
+The Python package in `zukunft` defines the panel contract, forecast
 procedure, evaluation and optional adapters. Statistical algorithms live in
 the `zukunft-core` Rust crate. The `zukunft-plugin` crate exposes the bridge to
 Polars. Python model specifications can be imported without loading the
@@ -65,7 +65,7 @@ SHA-256 digest.
 
 The workspace version in `Cargo.toml` supplies the Python package version.
 Update `Cargo.lock`, the source-only version fallback in
-`src/zukunft/__init__.py` and `CHANGELOG.md` together with that version.
+`zukunft/__init__.py` and `CHANGELOG.md` together with that version.
 The release workflow builds a source distribution and one CPython 3.13
 stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
