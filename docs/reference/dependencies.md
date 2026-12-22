@@ -11,7 +11,7 @@ requirement `zukunft[gbm,plots]` combines the tabular learners and charts.
 Statistical models, panel operations and evaluation use the core installation.
 
 For a reproducible installation with model extras, use CPython 3.13.
-CI runs the core suite and Linux wheel smoke tests on 3.13. The repository lock
+CI runs the core suite on 3.13. The repository lock
 selects PyTorch 2.11.0, which has no CPython 3.15 wheel. This affects
 the `torch` extra and all local checkpoint models. A package installer
 outside the locked environment can select other versions subject to

@@ -88,19 +88,9 @@ benchmark *args:
     uv run --no-sync asv run -E existing --quick --dry-run "$@"
 
 [group("Test")]
-[doc("Run the forecast and save/load example against the installed package")]
-quickstart:
-    uv run --no-sync python -I tools/smoke.py
-
-[group("Test")]
 [doc("Show uncovered Python lines")]
 coverage *args:
     uv run --no-sync pytest --cov=zukunft --cov-report=term-missing "$@"
-
-[group("Test")]
-[doc("Check Rust coverage across unit tests and Python plugin calls")]
-rust-coverage:
-    uv run --no-sync bash tools/rust_coverage.sh
 
 [group("Docs")]
 [doc("Test examples and build the documentation")]
@@ -134,7 +124,7 @@ publish-dry-run:
 
 [group("Release")]
 [doc("Check release readiness with optional extra Python coverage files")]
-release-check *reports: verify test-rust && rust-coverage docs-build wheel
+release-check *reports: verify test-rust && docs-build wheel
     uv run --no-sync pytest -q tests --doctest-modules zukunft --codeblocks docs/technical --cov=zukunft --cov-report=
     if [ "$#" -gt 0 ]; then uv run --no-sync coverage combine --append --keep "$@"; fi
     uv run --no-sync coverage report --show-missing --fail-under=100

@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from .base import Statistical
 
 type KernelName = Literal["fit_model", "predict_model", "fit_batch", "predict_batch", "propagate"]
-type Settings = dict[str, float | str | None | Sequence[float | str]]
+type Settings = dict[str, float | str | Sequence[float | str] | None]
 
 
 def kernel_expr(name: KernelName, args: list[pl.Expr], settings: Settings) -> pl.Expr:
@@ -53,7 +53,7 @@ def forecast_plan(
             .join(states, on=keys, how="left", nulls_equal=True)
             .select(*keys, time, expr.alias("__result"))
         )
-        native = []
+        native: list[str] = []
         quantiles = [
             (pl.col("pred") + NormalDist().inv_cdf(q) * pl.col("__sd")).alias(qname(q))
             for q in levels

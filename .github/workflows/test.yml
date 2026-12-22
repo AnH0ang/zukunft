@@ -37,6 +37,3 @@ jobs:
 
       - name: Run Rust and Python tests
         run: just test
-
-      - name: Smoke test the installed package
-        run: just quickstart

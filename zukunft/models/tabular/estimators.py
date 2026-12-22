@@ -60,7 +60,7 @@ class Encoder:
         backend = adapter(model.estimator)
         native = (
             backend.native_categories
-            or "categorical_features" in getattr(model.estimator, "get_params", lambda: {})()
+            or "categorical_features" in getattr(model.estimator, "get_params", dict)()
         )
         dtype = type(model.dtype) if isinstance(model.dtype, pl.DataType) else model.dtype
         return cls(

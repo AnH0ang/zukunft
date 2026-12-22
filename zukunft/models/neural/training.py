@@ -154,7 +154,8 @@ def fit_network(m: Neural, panel: Panel, h: int, qs: tuple[float, ...]) -> Fitte
                 valid = windows.starts > -holdout
                 if not valid.any() or not train_rows.any():
                     raise ValueError(
-                        "early_stopping needs windows on each side of the holdout, check context and h"
+                        "early_stopping needs windows on each side of the holdout, "
+                        "check context and h"
                     )
                 validation = windows.loader(m, valid, shuffle=False)
                 callbacks = [best, L.callbacks.EarlyStopping("validation", patience=5)]

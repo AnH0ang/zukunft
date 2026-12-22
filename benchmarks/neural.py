@@ -4,8 +4,8 @@ import zukunft as zk
 
 
 class Neural:
-    params = ["zukunft", "NeuralForecast"]
-    param_names = ["library"]
+    params = ("zukunft", "NeuralForecast")
+    param_names = ("library",)
     number = 1  # Start each fit with a fresh model from setup.
     timeout = 180
 

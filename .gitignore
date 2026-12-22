@@ -17,6 +17,4 @@ site/
 *.egg-info/
 .ipynb_checkpoints/
 catboost_info/
-*.profraw
-*.profdata
 coverage.xml

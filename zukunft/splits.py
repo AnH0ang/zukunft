@@ -63,8 +63,7 @@ class Split:
         if (
             self.folds < 1
             or any(isinstance(v, int) and v <= 0 for v in (self.h, self.stride, self.history))
-            or isinstance(self.gap, int)
-            and self.gap < 0
+            or (isinstance(self.gap, int) and self.gap < 0)
         ):
             raise ValueError("split requires positive folds and lengths and a nonnegative gap")
 

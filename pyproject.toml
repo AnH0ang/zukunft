@@ -45,6 +45,7 @@ dev = [
     "import-linter",
     "validate-pyproject",
     "pytest-sugar>=1.1.1",
+    "scipy-stubs>=1.18.1.1",
 ]
 docs = [
     "zensical==0.1.7",
@@ -73,7 +74,6 @@ include = [
     { path = "CONTRIBUTING.md", format = "sdist" },
     { path = "rust-toolchain.toml", format = "sdist" },
     { path = "tests/**/*.py", format = "sdist" },
-    { path = "tools/smoke.py", format = "sdist" },
 ]
 
 [tool.pytest.ini_options]
@@ -86,19 +86,63 @@ line-length = 100
 target-version = "py313"
 
 [tool.ruff.lint]
-select = ["ANN401", "D", "E4", "E7", "E9", "F", "I", "T20", "TID251", "TID252"]
+select = [
+    "ANN",
+    "B",
+    "D",
+    "E",
+    "F",
+    "I",
+    "ISC",
+    "NPY",
+    "PGH",
+    "PIE",
+    "PLE",
+    "RET",
+    "RUF",
+    "T",
+    "TID",
+    "UP",
+    "W",
+]
+# Apostrophes in prose, en dashes in test names and minus signs in chart labels.
+allowed-confusables = ["’", "–", "−"]
+
 [tool.ruff.lint.per-file-ignores]
-"!zukunft/**" = ["D"]
+# The API reference follows __all__ order.
+"zukunft/**" = ["RUF022"]
+# Require docstrings and typed signatures in the package. Keep ANN401 everywhere.
+"!zukunft/**" = ["D", "ANN0", "ANN2"]
+
+[tool.ruff.lint.flake8-annotations]
+mypy-init-return = true
+
 [tool.ruff.lint.flake8-tidy-imports]
 ban-relative-imports = "parents"
-[tool.ruff.lint.flake8-tidy-imports.banned-api]
-"pandas" = { msg = "Use Polars for frame operations." }
+
 [tool.ruff.lint.pydocstyle]
 convention = "numpy"
 
 [tool.pyrefly]
 project-includes = ["zukunft"]
 search-path = ["."]
+strict-partial-subtyping = true
+type-ignore-unknown-tag-behavior = "no-effect"
+
+[tool.pyrefly.errors]
+implicit-any = "error"
+implicit-reexport = "error"
+no-any-return-implicit = "error"
+redundant-cast = "error"
+unannotated-return = "error"
+unknown-argument-type = "error"
+unknown-attribute-type = "error"
+unknown-return-type = "error"
+unknown-variable-type = "error"
+unreachable = "error"
+untyped-import = "error"
+unused-ignore = "error"
+unused-type-ignore = "error"
 
 [tool.importlinter]
 root_package = "zukunft"

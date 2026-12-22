@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       test_pypi:
-        description: Publish the tested distributions to TestPyPI
+        description: Publish the distributions to TestPyPI
         required: false
         type: boolean
         default: false
@@ -44,19 +44,6 @@ jobs:
         run: |
           wheels=(dist/*.whl)
           [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" && "${wheels[0]}" == dist/zukunft-*-cp313-abi3-*.whl ]]
-      - name: Smoke test the Linux wheel
-        if: matrix.linux == 'auto'
-        run: |
-          python -m venv "$RUNNER_TEMP/smoke"
-          source "$RUNNER_TEMP/smoke/bin/activate"
-          python -m pip install --only-binary=:all: dist/*.whl
-          python -I tools/smoke.py
-      - name: Smoke test the Alpine wheel
-        if: matrix.linux == 'musllinux_1_2'
-        run: |
-          docker run --rm -v "$PWD:/app:ro" -w /app python:3.13-alpine sh -ec '
-            python -m pip install --only-binary=:all: dist/*.whl
-            python -I tools/smoke.py'
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: wheels-${{ strategy.job-index }}

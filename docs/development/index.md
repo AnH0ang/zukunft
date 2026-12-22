@@ -35,7 +35,7 @@ then builds the site and executes the notebooks with Zensical.
 | Source or API | Formatting, linting, type checks, import boundaries and generated API entries |
 | Data or model behavior | Unit, property, integration and inline reference tests |
 | Optional dependency | Isolated tests for its extra and combined Python line coverage |
-| Numerical kernel | Rust tests and coverage from both direct calls and the instrumented Polars plugin |
+| Numerical kernel | Rust unit tests and Python tests of the Polars plugin |
 | Forecast performance | ASV comparisons with the release extension on the same machine |
 
 The [benchmark report](../benchmarks/results.md) shows runtime and peak
@@ -46,8 +46,8 @@ to record new results.
 The **Tests** workflow runs the core Python and Rust suites once on
 Linux with Python 3.13. Run `just test-python tests/reference` to check the
 inline references. Run `uv sync --locked --extra gbm --extra torch` first to include
-the optional models. The nightly **Reference parity**
-workflow runs those tests and smoke-tests the benchmark comparisons.
+the optional models. The nightly **Reference parity** workflow runs those tests
+with the optional models.
 
 Keep the input and expected values together in the test. Each history
 and its forecast horizon must fit within 99 points. For a new numerical
@@ -64,10 +64,9 @@ Update `Cargo.lock`, the source-only version fallback in
 The release workflow builds a source distribution and one CPython 3.13
 stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
-The workflow checks every wheel's ABI tag and smoke tests the four Linux
-wheels on Python 3.13.
+The workflow checks every wheel's ABI tag.
 
-Running **Wheels and release** manually builds and tests artifacts. The optional
+Run **Wheels and release** manually to build the distributions. The optional
 TestPyPI input enables a separate trusted publisher. Wait for this dry run
 and the applicable CI checks to pass on the same commit before
 tagging. A pushed version tag must match the

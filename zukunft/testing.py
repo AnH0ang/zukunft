@@ -93,6 +93,7 @@ def check_leakage(fc: Forecaster, panel: Panel, cutoff: Cutoff = None, h: int = 
 
         cutoff = holdout(h).cutoffs(panel)["cutoff"].item()
     masked = panel.as_of(cutoff)
+    ids = [*panel.keys, panel.time]
     for name, m in fc.models.items():
         features = getattr(m, "features", ())
         if not features:
@@ -103,20 +104,17 @@ def check_leakage(fc: Forecaster, panel: Panel, cutoff: Cutoff = None, h: int = 
             if scope is None or not scope.full_history
         ]
         for step in range(1, h + 1):
-            ids = [*panel.keys, panel.time]
             keys = masked.future(h).filter(pl.col("step") == step).select(ids)
-
-            def design(p: Panel) -> pl.DataFrame:
-                return (
+            try:
+                original, filtered = (
                     p.featurize(features, step)
                     .join(keys, on=ids, how="semi", nulls_equal=True)
                     .select(*ids, *columns)
                     .sort(ids)
                     .collect()
+                    for p in (panel, masked)
                 )
-
-            try:
-                assert_frame_equal(design(panel), design(masked))
+                assert_frame_equal(original, filtered)
             except AssertionError as e:
                 raise AssertionError(
                     f"Feature leakage in {name} at step {step}. Check lag shifts and scopes. {e}"

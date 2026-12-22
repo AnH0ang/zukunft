@@ -115,7 +115,7 @@ def target_values(group: pl.DataFrame, panel: Panel, h: int) -> np.ndarray:
     return group[panel.target].head(len(group) - h).cast(pl.Float32).to_numpy()
 
 
-def context_frame(p: Panel, m: Pretrained, context: int, h: int) -> pl.DataFrame:
+def context_frame[Backend](p: Panel, m: Pretrained[Backend], context: int, h: int) -> pl.DataFrame:
     """Select the requested history window and future inputs for each series."""
     return (
         p.indexed()

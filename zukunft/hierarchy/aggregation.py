@@ -29,7 +29,8 @@ class Hierarchy:
     Parameters
     ----------
     levels
-        Column groups from the highest level down to the panel keys. An empty group is the grand total.
+        Column groups from the highest level down to the panel keys.
+        An empty group is the grand total.
 
     Returns
     -------

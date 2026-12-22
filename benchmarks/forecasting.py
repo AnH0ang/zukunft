@@ -4,8 +4,8 @@ import zukunft as zk
 
 
 class Forecast:
-    params = [["SeasonalNaive", "AutoTheta"], [10, 100], ["zukunft", "StatsForecast"]]
-    param_names = ["model", "series", "library"]
+    params = (("SeasonalNaive", "AutoTheta"), (10, 100), ("zukunft", "StatsForecast"))
+    param_names = ("model", "series", "library")
 
     def setup(self, model, series, library):
         data = zk.datasets.synthetic(n_series=series, length=365, h=14, seed=82)
@@ -40,8 +40,8 @@ class Forecast:
 
 
 class LightGBM:
-    params = [[10, 100], ["zukunft", "MLForecast"]]
-    param_names = ["series", "library"]
+    params = ((10, 100), ("zukunft", "MLForecast"))
+    param_names = ("series", "library")
 
     def setup(self, series, library):
         from lightgbm import LGBMRegressor

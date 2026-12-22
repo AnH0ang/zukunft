@@ -53,7 +53,7 @@ class Statistical:
         return evolve(self, **changes)
 
     @season.validator
-    def _validate_season(self, _: Attribute, season: Lengths) -> None:
+    def _validate_season(self, _: Attribute[Lengths], season: Lengths) -> None:
         if isinstance(season, tuple) and not self._multiple_seasons:
             raise ValueError(f"{type(self).__name__} requires an integer season")
         periods = season if isinstance(season, tuple) else (season,)

@@ -115,8 +115,8 @@ def timexer(trial: BaseTrial) -> TimeXer:
     >>> from importlib.util import find_spec
     >>> if find_spec("optuna"):
     ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001})
-    ...     model = timexer(trial)
+    ...     params = {'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001}
+    ...     model = timexer(FixedTrial(params))
     ...     assert type(model).__name__ == "TimeXer"
     """
     return TimeXer(

@@ -44,7 +44,7 @@ class Constant(Statistical):
     _supports_batch = True
 
     @value.validator
-    def _validate_value(self, _: Attribute, value: float | None) -> None:
+    def _validate_value(self, _: Attribute[float | None], value: float | None) -> None:
         if value is not None and not isfinite(value):
             raise ValueError("Constant requires a finite value or None")
 
