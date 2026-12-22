@@ -122,8 +122,11 @@ exclude a PR. Direct commits are included.
 The initial draft is called `vNext` and covers changes since the source
 snapshot tagged `v0.1.0`. After the first stable GitHub release, breaking
 changes suggest a minor bump and other changes suggest a patch. Review
-the draft, update the package version and record the highlights in
-`CHANGELOG.md`. The tag sets the final version.
+the draft and start a release branch from `main`. With a clean working tree,
+run `just bump minor` (or `patch` or `major`). This updates the version in
+`pyproject.toml`, the Cargo workspace, the Python fallback and `Cargo.lock`.
+Record the highlights in `CHANGELOG.md` and include all changes in the
+release PR. The recipe leaves committing and tagging to you.
 
 Use `just release-check` with the development, documentation and model
 dependencies installed. The Python release threshold is 100% across the

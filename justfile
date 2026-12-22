@@ -114,6 +114,13 @@ docs-serve *args:
     uv run --no-sync zensical serve "$@"
 
 [group("Release")]
+[doc("Bump the package version and refresh Cargo.lock")]
+[arg("part", pattern="major|minor|patch")]
+bump part:
+    uvx bump-my-version@1.8.8 bump "$1"
+    cargo update --workspace
+
+[group("Release")]
 [doc("Build a release wheel and source distribution in dist/")]
 wheel:
     uv run --no-sync maturin build --release --locked --sdist --out dist
