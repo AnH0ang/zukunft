@@ -1,0 +1,33 @@
+name: Benchmarks
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python-only: true
+
+      - name: Install ASV
+        run: uv sync --locked --only-dev
+      - name: Benchmark the selected commit in an isolated environment
+        run: |
+          uv run --no-sync asv machine --yes --machine github-actions
+          uv run --no-sync asv run --machine github-actions --show-stderr HEAD
+      - uses: actions/upload-artifact@v7
+        with:
+          name: asv-${{ github.sha }}
+          path: benchmarks/results/github-actions/
+          if-no-files-found: error

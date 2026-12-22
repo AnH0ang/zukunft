@@ -1,33 +1,44 @@
-name: Tests
+name: Tests and quickstart
 
 on:
+  workflow_dispatch:
+    inputs:
+      quickstart_only:
+        description: Run just the quickstart and feature examples on all Python versions
+        type: boolean
+        default: false
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "*.md"
-      - zensical.toml
+    paths:
+      - "zukunft/**"
+      - "crates/**"
+      - "tests/**"
+      - "Cargo.*"
+      - rust-toolchain.toml
+      - pyproject.toml
+      - uv.lock
+      - justfile
+      - README.md
+      - docs/technical/features.md
+      - ".github/actions/**"
+      - .github/workflows/test.yml
   pull_request:
     branches: [main]
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  test:
+  build-wheel:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    env:
-      HF_HUB_OFFLINE: "1"
-      OMP_NUM_THREADS: "1"
-      OPENBLAS_NUM_THREADS: "1"
-      MKL_NUM_THREADS: "1"
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -35,14 +46,64 @@ jobs:
       - name: Install core and development dependencies
         run: uv sync --locked --no-install-project
 
-      - name: Build the extension
-        run: just build
+      - name: Build the CPython 3.13 stable ABI wheel
+        run: uv run --no-sync maturin build --profile dev --locked -i python --out dist
 
-      - name: Run Rust and Python tests
+      - name: Run Rust tests
+        if: ${{ !inputs.quickstart_only }}
         # Match Maturin's PyO3 settings so Cargo can reuse the extension's dependencies.
         run: |
           configs=("$PWD"/.maturin/pyo3-config-*.txt)
           if [[ ${#configs[@]} == 1 && -f "${configs[0]}" ]]; then
             export PYO3_CONFIG_FILE="${configs[0]}"
           fi
-          just test
+          just test-rust
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zukunft-wheel
+          path: dist/zukunft-*-cp313-abi3-*.whl
+          if-no-files-found: error
+          retention-days: 1
+
+  test:
+    needs: build-wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.13", "3.14", "3.15"]
+    env:
+      HF_HUB_OFFLINE: "1"
+      OMP_NUM_THREADS: "1"
+      OPENBLAS_NUM_THREADS: "1"
+      MKL_NUM_THREADS: "1"
+      # Override pytest's source-tree path so imports exercise the installed wheel.
+      PYTEST_ADDOPTS: "-o pythonpath="
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          python-version: ${{ matrix.python-version }}
+          python-only: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: zukunft-wheel
+          path: dist
+
+      - name: Install core dependencies and the wheel
+        run: |
+          uv sync --locked --no-install-project --no-dev --group test
+          uv pip install --python .venv --no-deps dist/zukunft-*.whl
+
+      - name: Quickstart and feature engineering
+        run: uv run --no-sync pytest -q --codeblocks README.md docs/technical/features.md
+
+      - name: Run Python tests
+        if: ${{ !inputs.quickstart_only }}
+        run: uv run --no-sync pytest -vv --show-capture=no --tb=line tests

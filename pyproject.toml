@@ -35,10 +35,11 @@ chronos = ["chronos-forecasting"]
 timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
 
 [dependency-groups]
+test = ["pytest>=8", "pytest-codeblocks"]
 dev = [
+    { include-group = "test" },
     "asv>=0.6.6",
     "maturin==1.16.0",
-    "pytest>=8",
     "pytest-cov",
     "ruff",
     "pyrefly",
@@ -47,11 +48,11 @@ dev = [
     "scipy-stubs>=1.18.1.1",
 ]
 docs = [
+    { include-group = "test" },
     "zensical==0.1.7",
     "mkdocs-jupyter",
     "mkdocstrings[python]",
     "ipykernel",
-    "pytest-codeblocks",
 ]
 reference = [
     "statsforecast",
