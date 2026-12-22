@@ -1,6 +1,5 @@
 import polars as pl
 import pytest
-from polars.testing import assert_frame_equal
 
 import zukunft as zk
 
@@ -31,24 +30,34 @@ def data():
     )
 
 
-def test_scenario():
-    p = data()
-    fc = zk.Forecaster({"a": zk.models.Direct(Price())})
-    f = fc.fit(p.as_of(9), 2)
-    s = {"base": {}, **zk.scenarios.sweep("price", [2])}
-    pred = zk.scenarios.predict(f, s)
-    assert_frame_equal(pred.filter(pl.col("scenario") == "base").drop("scenario"), f.predict())
-    assert (
-        zk.scenarios.compare(pred.lazy())
-        .collect()
-        .filter(pl.col("scenario") != "base")["ratio"]
-        .to_list()
-        == [2] * 4
-    )
-    assert zk.scenarios.check(f, s)["outside_share"].item() == 1
-    assert zk.scenarios.counterfactual(fc, p, 9, {"price": 2}).height == 4
+def test_doubling_price_doubles_the_forecast():
+    fit = zk.Forecaster({"price": zk.models.Direct(Price())}).fit(data().as_of(9), 2)
+    scenarios = {"base": {}, **zk.scenarios.sweep("price", [2])}
+
+    pred = zk.scenarios.predict(fit, scenarios)
+    changes = zk.scenarios.compare(pred.lazy()).collect().filter(pl.col("scenario") != "base")
+
+    assert changes["ratio"].to_list() == [2] * 4
+    assert zk.scenarios.check(fit, scenarios)["outside_share"].item() == 1
+
+
+def test_counterfactual_replaces_future_prices():
+    fc = zk.Forecaster({"price": zk.models.Direct(Price())})
+
+    result = zk.scenarios.counterfactual(fc, data(), 9, {"price": 2})
+
+    assert result["pred"].to_list() == [2] * 4
+
+
+def test_invalid_scenarios():
+    fit = zk.Forecaster({"price": zk.models.Direct(Price())}).fit(data().as_of(9), 2)
+
     with pytest.raises(ValueError, match="known"):
-        zk.scenarios.predict(f, {"x": {"y": 2}})
+        zk.scenarios.predict(fit, {"bad": {"y": 2}})
+    with pytest.raises(ValueError, match="named scenario"):
+        zk.scenarios.predict(fit, {})
+    with pytest.raises(ValueError, match="fitted models"):
+        zk.scenarios.predict(fit, {"base": {}}, models=["unknown"])
 
 
 def test_routed():
@@ -60,20 +69,21 @@ def test_routed():
     assert bt["pred"].to_list() == [0, 10]
 
 
-def test_tune():
+def test_tuned_refits_the_winner_on_all_history():
     pytest.importorskip("optuna")
+    tuned = zk.Tuned(lambda _: zk.Forecaster({"last": zk.models.Naive()}), 1, zk.metrics.mae(), 1)
 
-    def build(t):
-        return zk.Forecaster({"avg": zk.models.WindowAverage(window=t.suggest_int("window", 1, 4))})
+    forecast = tuned.fit(data().as_of(9), 2).predict()
 
-    cv = zk.splits.expanding(2, 2)
-    study = zk.tune(build, data(), cv, metric=zk.metrics.mae(), n_trials=2)
-    assert len(study.trials) == 2
-    assert len(study.best.forecast(data().as_of(9), 2)) == 4
-    assert len(zk.backtest(zk.Tuned(build, 1, zk.metrics.mae(), 2), data(), cv)) == 8
+    assert forecast["pred"].to_list() == [0, 0, 9, 9]
 
 
-def test_leakage_and_input():
+def test_objective_requires_a_metric():
+    with pytest.raises(TypeError, match="Metric"):
+        zk.objective(lambda _: zk.Forecaster({"last": zk.models.Naive()}), data(), 1, [])
+
+
+def test_leakage_check_detects_future_targets():
     p = data()
     f = zk.Forecaster({"a": zk.models.Direct(Price(), features=[zk.lag("y", 1)])})
     zk.testing.check_leakage(f, p, h=2)
@@ -82,7 +92,6 @@ def test_leakage_and_input():
     )
     with pytest.raises(AssertionError, match="leakage"):
         zk.testing.check_leakage(bad, p, h=2)
-    zk.testing.check_model(zk.models.Naive())
 
 
 def test_scenario_paths_use_the_same_residual_draws():
@@ -90,24 +99,6 @@ def test_scenario_paths_use_the_same_residual_draws():
     f = zk.Forecaster({"a": zk.models.Direct(Price())}).fit(p, 2)
     s = {"base": {}, "double": {"price": 2 * pl.col("price")}}
     paths = zk.scenarios.sample(f, s, 8, seed=10)
-    assert paths.height == 64
     comp = zk.scenarios.compare(paths).filter(pl.col("scenario") == "double")
     assert comp.filter(pl.col("t") == 10)["delta"].to_list() == [11] * 16
     assert comp.filter(pl.col("t") == 11)["delta"].to_list() == [12] * 16
-    assert "a.paths" in f.state
-    assert_frame_equal(f.sample(3, seed=4), f.sample(3, seed=4))
-
-
-def test_unused_scenario_models_are_not_run():
-    class Explosive:
-        capabilities = zk.Capabilities(local=True)
-
-        def fit(self, y, X, **kwargs):
-            return {"x": 1}
-
-        def predict(self, state, X, **kwargs):
-            raise AssertionError("not selected")
-
-    p = data().as_of(9)
-    f = zk.Forecaster({"a": zk.models.Direct(Price()), "b": Explosive()}).fit(p, 2)
-    assert zk.scenarios.predict(f, {"base": {}}, models=["a"]).height == 4

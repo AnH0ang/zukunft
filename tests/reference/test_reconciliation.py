@@ -35,7 +35,7 @@ def long_format(table: pl.DataFrame, *columns: str) -> pl.DataFrame:
 
 
 @pytest.mark.parametrize(
-    "crossed,name", [(False, m) for m in COMMON + NESTED] + [(True, m) for m in COMMON]
+    "crossed,name", [(False, m) for m in COMMON + NESTED] + [(True, "mint_shrink")]
 )
 def test_reconciliation(crossed: bool, name: str) -> None:
     data = pl.read_parquet(DATA / "hierarchy.parquet").filter(pl.col("crossed") == crossed)

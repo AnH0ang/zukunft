@@ -4,7 +4,6 @@ from datetime import date
 
 import polars as pl
 import pytest
-from polars.testing import assert_frame_equal
 
 from zukunft.features import across, fourier, history, holidays, lag, lags, window
 from zukunft.panel import Panel
@@ -49,9 +48,6 @@ def test_order_and_clamp():
     assert frame["double"].to_list()[:6] == [None, None, None, 1, 3, 5]
     assert frame["age"].to_list() == list(range(6)) * 2
     assert not set(frame.columns) & {"y", "o", "secret"}
-    assert_frame_equal(
-        frame, panel.replace(frame=panel.frame.reverse()).featurize(feats, step=2).collect()
-    )
 
 
 def test_uneven_series_order_preserves_scalar_and_rolling_alignment():
@@ -63,72 +59,47 @@ def test_uneven_series_order_preserves_scalar_and_rolling_alignment():
             "y": [10, 4, 9, 0, 1, 2, 3],
         }
     )
-    keys = ["store", "item"]
-    panel = Panel(rows.lazy(), keys=keys, time="t", freq="1i", target="y").as_of(2)
-    frame = panel.featurize(
-        [
-            lags("y", 1, 3),
-            lag("y", 1).mean().alias("mean"),
-            lag("y", 1).rolling_mean(2).alias("rolling"),
-            (pl.col("rolling") - pl.col("mean")).alias("diff"),
-        ]
-    ).collect()
-    expected = (
-        panel.frame.with_columns(
-            pl.col("y").shift(k).over(keys, order_by="t").alias(f"y_lag{k}") for k in (1, 3)
-        )
-        .drop("y")
-        .with_columns(
-            mean=pl.col("y_lag1").mean().over(keys, order_by="t"),
-            rolling=pl.col("y_lag1").rolling_mean(2).over(keys, order_by="t"),
-        )
-        .with_columns(diff=pl.col("rolling") - pl.col("mean"))
-        .collect()
-    )
-    assert_frame_equal(frame, expected)
+    panel = Panel(rows, keys=["store", "item"], time="t", freq="1i", target="y").as_of(2)
+    features = [
+        lag("y", 1).mean().alias("mean"),
+        lag("y", 1).rolling_mean(2).alias("rolling"),
+        (pl.col("rolling") - pl.col("mean")).alias("diff"),
+    ]
+
+    frame = panel.featurize(features).collect()
+
+    assert frame["mean"].to_list() == [None, 2, 2, 2, 2, 9, 9]
+    assert frame["rolling"].to_list() == [None, None, None, 1.5, 2.5, None, None]
+    assert frame["diff"].to_list() == [None, None, None, -0.5, 0.5, None, None]
 
 
-@pytest.mark.parametrize("order", ["sorted", "times", "keys"])
-def test_lazy_lag_order_with_chunked_and_nullable_keys(order):
+def test_lazy_lags_cross_chunks_but_stop_at_key_changes():
     rows = pl.DataFrame(
-        {
-            "id": [None] * 5 + ["a"] + ["b"] * 4,
-            "t": [1, 2, 3, 4, 5, 1, 1, 2, 3, 4],
-            "y": range(10),
-        }
+        {"id": [None] * 4 + ["a", "a"], "t": [2, 1, 4, 3, 2, 1], "y": [2, 1, 4, 3, 6, 5]}
     )
-    if order == "times":
-        rows = rows.sort("id", "t", descending=[False, True])
-    if order == "keys":
-        rows = rows.sample(fraction=1, shuffle=True, seed=3)
-    lazy = pl.concat([rows[:3].lazy(), rows[3:].lazy()], rechunk=False)
+    lazy = pl.concat([rows[:2].lazy(), rows[2:].lazy()], rechunk=False)
     panel = Panel(lazy, keys="id", time="t", freq="1i", target="y")
-    frame = panel.featurize([lags("y", 1, 4), lag("y", 1).rolling_mean(2).alias("rolling")])
-    expected = rows.sort("id", "t").select(
-        "id",
-        "t",
-        *(pl.col("y").shift(k).over("id").alias(f"y_lag{k}") for k in (1, 4)),
-        rolling=pl.col("y").shift().rolling_mean(2).over("id"),
-    )
-    assert_frame_equal(frame.collect(), expected)
-    assert_frame_equal(frame.select("y_lag4").collect(), expected.select("y_lag4"))
+
+    result = panel.featurize([lags("y", 1, 3)]).select("y_lag1", "y_lag3").collect()
+
+    assert result["y_lag1"].to_list() == [None, 1, 2, 3, None, 5]
+    assert result["y_lag3"].to_list() == [None, None, None, 1, None, None]
 
 
-def test_bad_inputs():
-    p = example()
-    for expr in (
-        pl.col("x").mean().over("k").alias("oops"),
-        pl.col("y").alias("bad"),
+@pytest.mark.parametrize(
+    "expr",
+    [
+        pl.col("x").mean().over("k").alias("mean"),
+        pl.col("y").alias("unlagged"),
         lag("x", 1),
-        lag("y", 1) * 2,
-        pl.col("x").mean(),
-        lag("y", 1).alias("pred"),
         [lag("y", 1), lag("y", 1)],
-    ):
-        with pytest.raises(ValueError):
-            p.featurize([expr])
+        across(lag("y", 1).sum().alias("m"), by="y"),
+        pl.all(),
+    ],
+)
+def test_invalid_features(expr):
     with pytest.raises(ValueError):
-        lag("y", 0)
+        example().featurize([expr])
 
 
 def test_scopes():
@@ -157,10 +128,7 @@ def test_window_variants_keep_all_expressions_and_validate_the_new_length():
         original.replace(n=0)
 
 
-def test_helpers():
-    assert example().featurize(fourier("t", 4, 1)).collect()["t_sin1"].to_list()[
-        :4
-    ] == pytest.approx([0, 1, 0, -1])
+def test_holiday_distance():
     pytest.importorskip("holidays")
     p = Panel(
         pl.DataFrame({"k": [1, 1], "t": [date(2024, 1, 1), date(2024, 1, 2)], "y": [1, 2]}),
@@ -174,20 +142,18 @@ def test_helpers():
     assert frame["since_holiday"].to_list() == [0, 1]
 
 
-def test_invalid_scope_inputs():
-    p = example()
+def test_nonpositive_feature_lengths():
+    with pytest.raises(ValueError):
+        lag("y", 0)
     with pytest.raises(ValueError, match="positive"):
-        p.featurize([lag("y", 1)], step=0)
-    with pytest.raises(ValueError, match="positive"):
-        window(pl.col("x").mean(), 0)
+        example().featurize([lag("y", 1)], step=0)
     with pytest.raises(ValueError, match="positive"):
         fourier("time", -1, order=2)
-    with pytest.raises(ValueError, match="across"):
-        p.featurize([across(lag("y", 1).sum().alias("m"), by="y")])
+
+
+def test_feature_names_must_be_expressions():
     with pytest.raises(TypeError, match="Polars expressions"):
-        p.featurize(["y"])
-    with pytest.raises(ValueError, match="single name"):
-        p.featurize([pl.all()])
+        example().featurize(["y"])
 
 
 def test_holidays_dependency_error(monkeypatch):

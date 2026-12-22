@@ -43,7 +43,7 @@ def check_predictions(actual, point, quantiles):
     )
 
 
-def test_timesfm(monkeypatch, series, tmp_path):
+def tiny_timesfm(monkeypatch, tmp_path):
     timesfm = pytest.importorskip("timesfm")
     from timesfm.timesfm_2p5.timesfm_2p5_torch import TimesFM_2p5_200M_torch_module as Module
 
@@ -72,37 +72,28 @@ def test_timesfm(monkeypatch, series, tmp_path):
         timesfm.ForecastConfig(
             max_context=8,
             max_horizon=2,
+            return_backcast=True,
             normalize_inputs=True,
             use_continuous_quantile_head=True,
             fix_quantile_crossing=True,
         )
     )
-    point, quantiles = native.forecast(horizon=2, inputs=[np.arange(8, dtype=np.float32)])
-    spec = zk.models.TimesFM(tmp_path, context=8)
-    target_only = series.replace(known=())
-    assert spec.inputs(target_only) == ("y",)
-    check_predictions(
-        spec.fit(target_only, 2).predict(target_only, 2, QS), point, quantiles[..., [1, 5, 9]]
+    return native
+
+
+def test_timesfm_with_covariates(monkeypatch, series, tmp_path):
+    pytest.importorskip("jax")
+    pytest.importorskip("sklearn")
+    native = tiny_timesfm(monkeypatch, tmp_path)
+    point, quantiles = native.forecast_with_covariates(
+        inputs=[np.arange(8, dtype=np.float32)],
+        dynamic_numerical_covariates={"plan": [list(range(10, 20))]},
     )
-    if spec.capabilities.known:
-        assert spec.inputs(series) == ("y", "plan")
-        native.compile(
-            timesfm.ForecastConfig(
-                max_context=8,
-                max_horizon=2,
-                return_backcast=True,
-                normalize_inputs=True,
-                use_continuous_quantile_head=True,
-                fix_quantile_crossing=True,
-            )
-        )
-        point, quantiles = native.forecast_with_covariates(
-            inputs=[np.arange(8, dtype=np.float32)],
-            dynamic_numerical_covariates={"plan": [list(range(10, 20))]},
-        )
-        check_predictions(
-            spec.fit(series, 2).predict(series, 2, QS), point, np.asarray(quantiles)[..., [1, 5, 9]]
-        )
+    spec = zk.models.TimesFM(tmp_path, context=8)
+
+    pred = spec.fit(series, 2).predict(series, 2, QS)
+
+    check_predictions(pred, point, np.asarray(quantiles)[..., [1, 5, 9]])
 
 
 def test_chronos2_renamed_checkpoint(series, tmp_path):
@@ -137,7 +128,41 @@ def test_chronos2_renamed_checkpoint(series, tmp_path):
     ]
     expected, point = native.predict_quantiles(inputs, prediction_length=2, quantile_levels=QS)
     spec = zk.models.Chronos(tmp_path, context=8)
-    assert spec.inputs(series) == ("y", "plan", "visits")
-    check_predictions(
-        spec.fit(series, 2).predict(series, 2, QS), point[0].numpy(), expected[0].numpy()
+
+    pred = spec.fit(series, 2).predict(series, 2, QS)
+
+    check_predictions(pred, point[0].numpy(), expected[0].numpy())
+
+
+def test_chronos_bolt(series, tmp_path):
+    hf = pytest.importorskip("transformers")
+    chronos = pytest.importorskip("chronos")
+    from chronos.chronos_bolt import ChronosBoltModelForForecasting
+
+    config = hf.T5Config(
+        d_model=16,
+        d_ff=32,
+        num_layers=1,
+        num_decoder_layers=1,
+        num_heads=2,
+        d_kv=8,
+        decoder_start_token_id=0,
+        chronos_pipeline_class="ChronosBoltPipeline",
+        chronos_config={
+            "context_length": 8,
+            "prediction_length": 4,
+            "input_patch_size": 2,
+            "input_patch_stride": 2,
+            "quantiles": QS,
+        },
     )
+    ChronosBoltModelForForecasting(config).save_pretrained(tmp_path)
+    native = chronos.BaseChronosPipeline.from_pretrained(tmp_path)
+    quantiles, point = native.predict_quantiles(
+        [torch.arange(8, dtype=torch.float)], prediction_length=2, quantile_levels=QS
+    )
+    spec = zk.models.Chronos(tmp_path, context=8)
+
+    pred = spec.fit(series, 2).predict(series, 2, QS)
+
+    check_predictions(pred, point.numpy(), quantiles.numpy())

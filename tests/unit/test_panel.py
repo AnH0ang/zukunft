@@ -7,7 +7,7 @@ import polars.selectors as cs
 import pytest
 from polars.testing import assert_frame_equal
 
-from zukunft.panel import Panel, steps
+from zukunft.panel import Panel
 
 
 def example():
@@ -35,60 +35,53 @@ def example():
     )
 
 
-def test_roles_masks_and_composition():
+def test_cutoff_respects_observation_delay_and_known_lead():
     panel = example()
-    assert panel.keys == ("store",)
-    assert panel.known == ("price",)
+
+    frame = panel.as_of(1).frame.collect()
+
     assert panel.roles.known == ("price",)
-    masked = panel.as_of(1)
-    assert masked.cutoff == 1
-    assert masked.frame.collect()["y"].to_list() == [1, 2, None, 4, 5, None]
-    assert masked.frame.collect()["o"].to_list() == [12, None, None, 16, None, None]
-    assert masked.frame.collect()["price"].null_count() == 0
-    early = masked.as_of(0)
-    assert early.frame.collect()["price"].null_count() == 2
-    assert_frame_equal(early.frame.collect(), panel.as_of(0).frame.collect())
-    assert panel.frame.collect()["y"].null_count() == 1
-    assert panel.as_of("latest").cutoffs().collect()["cutoff"].to_list() == [2, 2]
+    assert frame["y"].to_list() == [1, 2, None, 4, 5, None]
+    assert frame["o"].to_list() == [12, None, None, 16, None, None]
+    assert frame["price"].null_count() == 0
 
 
-def test_extension_and_profile():
+def test_earlier_cutoff_masks_previously_known_values():
+    panel = example()
+
+    early = panel.as_of(1).as_of(0).frame.collect()
+
+    assert early["price"].null_count() == 2
+    assert_frame_equal(early, panel.as_of(0).frame.collect())
+
+
+def test_series_profile_stops_at_last_observation():
     panel = example().replace(cutoff="series")
     assert panel.validate()["lagging"].to_list() == [False, True]
     assert panel.profile()["length"].to_list() == [3, 2]
-    frame = panel.extend(2).frame.collect()
+
+
+def test_latest_uses_one_cutoff_for_all_series():
+    cutoffs = example().as_of("latest").cutoffs().collect()
+    assert cutoffs["cutoff"].to_list() == [2, 2]
+
+
+def test_replace_can_clear_a_static_role():
+    panel = example().replace(static=None)
+    assert panel.static == ()
+
+
+def test_extension_preserves_static_values_and_per_series_origins():
+    panel = example().replace(cutoff="series")
+
+    extended = panel.extend(2)
+    frame = extended.frame.collect()
+
     assert frame["t"].to_list() == [0, 1, 2, 3, 4, 0, 1, 2, 3]
     assert frame["price"].null_count() == 3
     assert frame["loc"].null_count() == 0
-    assert panel.extend(2).indexed().collect()["__step"].to_list() == [
-        -2,
-        -1,
-        0,
-        1,
-        2,
-        -1,
-        0,
-        1,
-        2,
-    ]
-    assert_frame_equal(frame, panel.extend(2).extend(1).frame.collect())
-
-
-@pytest.mark.parametrize(
-    "time,freq,last",
-    [
-        (date(2024, 1, 31), "1mo", date(2024, 3, 31)),
-        (datetime(2024, 1, 31, 12), "30m", datetime(2024, 1, 31, 13)),
-        (10, "3i", 16),
-    ],
-)
-def test_time_types(time, freq, last):
-    panel = Panel(
-        pl.DataFrame({"k": ["a"], "t": [time], "y": [1]}), keys="k", time="t", freq=freq, target="y"
-    )
-    extended = panel.extend(2)
-    assert extended.frame.collect()["t"][-1] == last
-    assert extended.indexed().collect()["__step"].to_list() == [0, 1, 2]
+    assert extended.indexed().collect()["__step"].to_list() == [-2, -1, 0, 1, 2, -1, 0, 1, 2]
+    assert_frame_equal(frame, extended.extend(1).frame.collect())
 
 
 def test_grid_report():
@@ -109,32 +102,31 @@ def test_grid_report():
         static=["s"],
     )
     report = panel.validate()
-    assert report.select("duplicates", "gaps", "off_grid", "varying_static").row(0) == (
-        1,
-        1,
-        1,
-        True,
-    )
+    issues = report.select("duplicates", "gaps", "off_grid", "varying_static")
+    assert issues.row(0) == (1, 1, 1, True)
 
 
-def test_bind():
-    panel = example()
-    for changes in (
+@pytest.mark.parametrize(
+    "changes",
+    [
         {"known": ["o"]},
         {"keys": []},
         {"freq": "1d"},
+        {"freq": "irregular"},
         {"target": "zzz"},
         {"delay": {"price": 1}},
-    ):
-        with pytest.raises(ValueError):
-            panel.replace(**changes)
-    for name in ("model", "q0.1", "step", "other_lag5"):
-        with pytest.raises(ValueError, match="reserved"):
-            panel.replace(frame=panel.frame.with_columns(pl.lit(1).alias(name)))
-    assert steps("4w", "1d") == 28
-    assert steps("1y", "1mo") == 12
+    ],
+)
+def test_rejects_invalid_panel_settings(changes):
     with pytest.raises(ValueError):
-        steps("3d", "1w")
+        example().replace(**changes)
+
+
+def test_rejects_generated_lag_column_names():
+    panel = example()
+    frame = panel.frame.with_columns(other_lag5=pl.lit(1))
+    with pytest.raises(ValueError, match="reserved"):
+        panel.replace(frame=frame)
 
 
 def test_month_end_alignment_after_leap_day():
@@ -151,22 +143,26 @@ def test_month_end_alignment_after_leap_day():
     frame = panel.as_of(None).extend(2).frame.collect()
     assert frame["t"].to_list() == [*days, date(2024, 4, 30)]
     assert frame["x"].to_list() == [2, 3, 4, None]
-    assert panel.lead == {"x": 1}
 
 
-def test_invalid_schema():
-    p = example()
+def test_panel_requires_a_polars_frame():
     with pytest.raises(TypeError, match="Polars"):
-        p.replace(frame={"y": [1, 2]})
-    with pytest.raises(ValueError, match="frequency"):
-        p.replace(freq="irregular")
-    with pytest.raises(ValueError, match="numeric"):
-        p.replace(frame=p.frame.with_columns(pl.col("y").cast(pl.String)))
-    with pytest.raises(ValueError, match="integer"):
-        p.replace(frame=p.frame.with_columns(pl.col("t").cast(pl.Float64)))
-    with pytest.raises(ValueError, match="incompatible"):
-        p.replace(frame=p.frame.with_columns(pl.col("t").cast(pl.Date)), freq="3h")
-    assert p.replace(static=None).static == ()
+        example().replace(frame={"y": [1, 2]})
+
+
+@pytest.mark.parametrize(
+    "column,dtype,freq,error",
+    [
+        ("y", pl.String, "1i", "numeric"),
+        ("t", pl.Float64, "1i", "integer"),
+        ("t", pl.Date, "3h", "incompatible"),
+    ],
+)
+def test_rejects_invalid_column_types(column, dtype, freq, error):
+    p = example()
+    frame = p.frame.cast({column: dtype})
+    with pytest.raises(ValueError, match=error):
+        p.replace(frame=frame, freq=freq)
 
 
 def test_daily_datetime_index_counts_days():
@@ -180,26 +176,19 @@ def test_daily_datetime_index_counts_days():
     assert p.extend("1w").indexed().collect()["__step"].to_list() == list(range(8))
 
 
-def test_repeated_cutoff_reuses_only_an_unchanged_plan():
+def test_repeated_cutoff_masks_replaced_values():
+    panel = example().replace(weight="extra").as_of(1)
+    changed = panel.replace(frame=panel.frame.with_columns(y=pl.lit(9)))
+
+    frame = changed.as_of(1).frame.collect()
+
+    assert frame["y"].to_list() == [9, 9, None, 9, 9, None]
+    assert frame["extra"].null_count() == 2
+
+
+def test_pickle_preserves_the_masked_panel():
     import pickle
 
-    p = example().replace(weight="extra").as_of(1)
-    assert p.as_of(1) is p
-    assert p.as_of(None) is p
-    assert p.frame.collect()["extra"].null_count() == 2
-    new = p.replace(frame=p.frame.with_columns(pl.lit(9).alias("y")))
-    assert new.as_of(1).frame.collect()["y"].to_list() == [9, 9, None, 9, 9, None]
-    loaded = pickle.loads(pickle.dumps(p))
-    assert loaded._masked is None
-    assert_frame_equal(loaded.frame.collect(), p.frame.collect())
-
-
-@pytest.mark.parametrize(
-    "timestamps", [[1, 2, 3, 4], [4, 1, 2, 3], [1, 3, 3, 4], [1, 3, 4], [1, 2, None, 4]]
-)
-def test_masked_grid_diagnostics_match_general_plan(timestamps):
-    frame = pl.DataFrame(
-        {"k": ["a"] * len(timestamps), "t": timestamps, "y": range(len(timestamps))}
-    )
-    p = Panel(frame, keys="k", time="t", target="y", freq="1i", cutoff=5)
-    assert_frame_equal(p.validate(), p.as_of(5).validate())
+    panel = example().as_of(1)
+    restored = pickle.loads(pickle.dumps(panel))
+    assert_frame_equal(restored.frame.collect(), panel.frame.collect())

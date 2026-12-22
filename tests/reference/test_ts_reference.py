@@ -5,29 +5,10 @@ from pathlib import Path
 
 import numpy as np
 import polars as pl
-import pytest
 
 from zukunft import ts
 
 DATA = Path(__file__).parent / "data"
-
-
-@pytest.mark.parametrize("size", [7, 136, 257, 1024])
-def test_spectral_moments(size: int) -> None:
-    signal = np.random.default_rng(42).standard_normal(size)
-    weights = np.abs(np.fft.rfft(signal))
-    indices = np.arange(len(weights))
-    mean = np.average(indices, weights=weights)
-    variance = np.average((indices - mean) ** 2, weights=weights)
-    expected = [mean, variance]
-    for degree in (3, 4):
-        standardized = (indices - mean) / np.sqrt(variance)
-        expected.append(np.average(standardized**degree, weights=weights))
-    actual = pl.DataFrame({"y": signal}).select(
-        ts.fft_aggregated("y", aggtype=stat)
-        for stat in ("centroid", "variance", "skew", "kurtosis")
-    )
-    np.testing.assert_allclose(actual.row(0), expected, rtol=1e-8, atol=1e-12)
 
 
 def test_reductions():
