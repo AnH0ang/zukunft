@@ -1,0 +1,94 @@
+name: Tag release
+
+on:
+  pull_request:
+    branches: [main]
+    types: [closed]
+
+permissions: {}
+
+env:
+  GH_REPO: ${{ github.repository }}
+  MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+
+jobs:
+  verify:
+    if: >-
+      github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      contains(github.event.pull_request.labels.*.name, 'release')
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Require a version bump in the merged PR
+        id: version
+        shell: python
+        run: |
+          import os
+          import re
+          import subprocess
+          import tomllib
+
+          def manifest(path, sha):
+              url = f"repos/{os.environ['GH_REPO']}/contents/{path}?ref={sha}"
+              data = subprocess.check_output(
+                  ["gh", "api", url, "-H", "Accept: application/vnd.github.raw+json"]
+              )
+              return tomllib.loads(data.decode())
+
+          def version(value):
+              if not re.fullmatch(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}", value):
+                  raise SystemExit(f"Expected a stable version, got {value!r}")
+              return tuple(map(int, value.split(".")))
+
+          sha = os.environ["MERGE_SHA"]
+          number = manifest("Cargo.toml", sha)["workspace"]["package"]["version"]
+          previous = manifest("Cargo.toml", os.environ["BASE_SHA"])["workspace"]["package"]["version"]
+          if version(number) <= version(previous):
+              raise SystemExit("Release PR must increase the workspace version")
+          if manifest("pyproject.toml", sha)["tool"]["bumpversion"]["current_version"] != number:
+              raise SystemExit("Cargo and bump-my-version disagree")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"tag=v{number}", file=output)
+
+      - name: Wait for main CI on the merge commit
+        run: |
+          while true; do
+            runs=$(gh run list --branch main --event push --commit "$MERGE_SHA" \
+              --json workflowName,status,conclusion,url)
+            if jq -e 'any(.status == "completed" and .conclusion != "success")' <<< "$runs"; then
+              jq -r '.[] | select(.status == "completed" and .conclusion != "success") | .url' <<< "$runs"
+              exit 1
+            fi
+            if jq -e '(["Lint", "Tests and quickstart", "Documentation", "CodSpeed"] -
+                       [.[] | select(.conclusion == "success") | .workflowName]) == []' <<< "$runs"; then
+              break
+            fi
+            sleep 30
+          done
+
+  tag:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: Tag the merge commit and start publication
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          gh api --method POST "repos/$GH_REPO/git/refs" \
+            -f ref="refs/tags/$TAG" -f sha="$MERGE_SHA"
+          # A tag created with GITHUB_TOKEN does not trigger a push workflow.
+          gh workflow run release.yml --ref "$TAG" -f publish=true

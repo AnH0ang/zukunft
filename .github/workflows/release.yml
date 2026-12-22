@@ -5,6 +5,11 @@ on:
     tags: ['v*']
   workflow_dispatch:
     inputs:
+      publish:
+        description: Publish a v-prefixed tag to PyPI and GitHub
+        required: false
+        type: boolean
+        default: false
       test_pypi:
         description: Publish the distributions to TestPyPI
         required: false
@@ -90,7 +95,7 @@ jobs:
 
   publish:
     needs: [wheels, sdist]
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || (inputs.publish && !inputs.test_pypi))
     runs-on: ubuntu-latest
     environment: pypi
     permissions:
@@ -123,3 +128,5 @@ jobs:
       contents: write
       pull-requests: read
     uses: ./.github/workflows/release-drafter.yml
+    with:
+      publish: true

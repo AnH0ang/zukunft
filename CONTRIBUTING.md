@@ -116,8 +116,9 @@ and loading a fitted forecaster.
 on `main` to pick up later edits to PR titles or labels. Use titles such as
 `fix(plots): align forecast intervals` or `feat(models)!: remove an adapter`.
 The [release rules](.github/release-drafter.yml) also recognize labels such as
-`bug`, `enhancement` and `breaking`. Use `skip changelog` or `release` to
-exclude a PR. Direct commits are included.
+`bug`, `enhancement` and `breaking`. Use `skip changelog` to exclude a PR.
+Reserve `release` for PRs that should publish on merge. It also excludes
+the PR from the notes. Direct commits are included.
 
 The initial draft is called `vNext` and covers changes since the source
 snapshot tagged `v0.1.0`. After the first stable GitHub release, breaking
@@ -125,8 +126,8 @@ changes suggest a minor bump and other changes suggest a patch. Review
 the draft and start a release branch from `main`. With a clean working tree,
 run `just bump minor` (or `patch` or `major`). This updates the version in
 `pyproject.toml`, the Cargo workspace, the Python fallback and `Cargo.lock`.
-Record the highlights in `CHANGELOG.md` and include all changes in the
-release PR. The recipe leaves committing and tagging to you.
+Record the highlights in `CHANGELOG.md` and open a PR from a branch in this
+repository to `main`. Forks cannot trigger automatic tagging.
 
 Use `just release-check` with the development, documentation and model
 dependencies installed. The Python release threshold is 100% across the
@@ -134,15 +135,23 @@ core and extras. When optional runtimes require separate environments,
 pass their coverage data files to `just release-check`. The recipe combines
 their measurements with the main test run before checking the threshold.
 
-Run the Wheels and release workflow manually on the candidate revision
-with TestPyPI disabled. It builds the source distribution and all seven
+Run **Wheels and release** manually on the release branch with both
+publication options disabled. It builds the source distribution and all seven
 wheels and checks their ABI tags. Confirm that GitHub Pages uses the
 Actions deployment source and that PyPI trusts the
 `AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
 For the first publication, register a pending publisher in the PyPI account.
-Wait for the applicable CI checks and the dry run of Wheels and release
-to pass on that exact commit before pushing the version tag.
-Push the corresponding `v` tag to start publication and documentation
-deployment. After PyPI publication, the workflow regenerates the notes
-at the tagged commit, attaches the distributions and publishes the draft.
-Edits made directly to the draft will be overwritten.
+Once the PR checks and dry run pass, apply the `release` label and merge.
+**Tag release** checks that the stable version increased and matches
+`pyproject.toml`, then waits for CI on the merge commit. It creates the
+corresponding tag (for example, `v0.2.0`) on that commit and starts
+**Wheels and release** on the tag. Documentation deploys on the push to
+`main`. After PyPI publication, the workflow regenerates the notes at the
+tagged commit, attaches the distributions and publishes the draft. Edits
+made directly to the draft will be overwritten.
+
+If CI fails, fix or rerun the failing checks before rerunning **Tag release**.
+The workflow never moves an existing tag. If tag creation succeeded but
+dispatch failed, verify the tag's commit and check for an existing run before
+starting `gh workflow run release.yml --ref <tag> -f publish=true`.
+Manually pushing a new `v` tag still starts publication.

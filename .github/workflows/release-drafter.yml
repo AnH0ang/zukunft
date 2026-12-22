@@ -6,6 +6,10 @@ on:
   workflow_dispatch:
   # Wheels and release calls this after publishing a version tag to PyPI.
   workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        required: true
 
 permissions: {}
 
@@ -14,7 +18,7 @@ concurrency: draft-${{ github.ref }}
 
 jobs:
   draft:
-    if: github.ref == 'refs/heads/main' || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v'))
+    if: github.ref == 'refs/heads/main' || (inputs.publish && startsWith(github.ref, 'refs/tags/v'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # Serialize updates with the final release and asset upload.
