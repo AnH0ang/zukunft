@@ -1,0 +1,48 @@
+name: CodSpeed
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  benchmarks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      HF_HUB_OFFLINE: "1"
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      # Use the GitHub Python build for CodSpeed's Python stack traces.
+      - uses: actions/setup-python@v7
+        id: python
+        with:
+          python-version: "3.13"
+
+      - name: Install benchmark dependencies
+        run: >-
+          uv sync --locked --no-install-project --python "${{ steps.python.outputs.python-path }}"
+          --group benchmark --extra gbm --extra torch
+
+      - name: Build the release extension
+        run: just build-release
+
+      - name: Measure CPU and memory and upload results
+        uses: CodSpeedHQ/action@v5
+        with:
+          mode: simulation,memory
+          run: just benchmark --codspeed

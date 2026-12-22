@@ -82,9 +82,12 @@ test-python *args:
     uv run --no-sync pytest -vv --show-capture=no --tb=line "$@"
 
 [group("Test")]
-[doc("Run ASV benchmarks once without saving results")]
+[doc("Measure performance with pytest-benchmark or pass --codspeed")]
 benchmark *args:
-    uv run --no-sync asv run -E existing --quick --dry-run "$@"
+    # Set limits before pytest plugins import NumPy and initialize BLAS.
+    POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMBA_NUM_THREADS=1 \
+    uv run --no-sync pytest tests/benchmarks --benchmark-group-by=func "$@"
 
 [group("Test")]
 [doc("Show uncovered Python lines")]
@@ -101,10 +104,9 @@ docs-test *args:
     uv run --no-sync pytest -q --codeblocks docs/technical "$@"
 
 [group("Docs")]
-[doc("Build the documentation and benchmark report")]
+[doc("Build the documentation")]
 docs-build:
     uv run --no-sync zensical build --clean --strict
-    uv run --no-sync asv publish
 
 [group("Docs")]
 [doc("Serve the documentation locally")]
