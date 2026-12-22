@@ -7,7 +7,8 @@ from collections.abc import Sequence
 import polars as pl
 from attrs import field, frozen
 
-from ..base.frames import qname, quantiles
+from zukunft.frames import qname, quantiles
+
 from .base import BaseDerivedMetric, Metric, custom, metric_fields
 from .inputs import MetricInputs
 

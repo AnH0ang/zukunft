@@ -1,7 +1,7 @@
 """Forecasting strategies and model families."""
 
-from ..base import kernel
 from .combined import Bag, Ensemble, Hurdle, Residual, Stack
+from .expressions import kernel
 from .neural import (
     GRU,
     HINT,

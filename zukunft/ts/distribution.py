@@ -6,8 +6,7 @@ from collections.abc import Mapping
 
 import polars as pl
 
-from ..base.expressions import numerical
-from .expressions import Column, Params, feature_alias, input_expr
+from .expressions import Column, Params, calculate, feature_alias, input_expr
 
 
 def benford_correlation(x: Column) -> pl.Expr:
@@ -34,10 +33,7 @@ def benford_correlation(x: Column) -> pl.Expr:
     >>> round(df.select(ts.benford_correlation("value")).item(), 4)
     0.9005
     """
-    y = input_expr(x)
-    return (numerical(y, "calculate", kind="benford_correlation", params="{}")).alias(
-        feature_alias(x, "benford_correlation")
-    )
+    return calculate(x, "benford_correlation")
 
 
 def kurtosis(x: Column) -> pl.Expr:
@@ -65,7 +61,7 @@ def kurtosis(x: Column) -> pl.Expr:
     -0.6122
     """
     y = input_expr(x)
-    return (y.kurtosis(fisher=True, bias=False)).alias(feature_alias(x, "kurtosis"))
+    return y.kurtosis(fisher=True, bias=False).alias(feature_alias(x, "kurtosis"))
 
 
 def large_standard_deviation(x: Column, r: float) -> pl.Expr:
@@ -126,8 +122,10 @@ def ratio_beyond_r_sigma(x: Column, r: float) -> pl.Expr:
     0.6
     """
     y = input_expr(x)
-    return (((y - y.mean()).abs() > r * y.std(ddof=0)).mean()).alias(
-        feature_alias(x, "ratio_beyond_r_sigma", r=r)
+    return (
+        ((y - y.mean()).abs() > r * y.std(ddof=0))
+        .mean()
+        .alias(feature_alias(x, "ratio_beyond_r_sigma", r=r))
     )
 
 
@@ -156,7 +154,7 @@ def skewness(x: Column) -> pl.Expr:
     2.0
     """
     y = input_expr(x)
-    return (y.skew(bias=False)).alias(feature_alias(x, "skewness"))
+    return y.skew(bias=False).alias(feature_alias(x, "skewness"))
 
 
 def symmetry_looking(

@@ -7,8 +7,9 @@ from collections.abc import Sequence
 import polars as pl
 from attrs import frozen
 
-from ..features import rolling_scale
-from ..panel import Length, Names, Panel, steps
+from zukunft.features import rolling_scale
+from zukunft.panel import Length, Names, Panel, steps
+
 from .base import BasePointTransform, state_prefix
 
 

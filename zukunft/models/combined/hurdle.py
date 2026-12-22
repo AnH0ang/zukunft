@@ -8,17 +8,18 @@ import numpy as np
 import polars as pl
 from attrs import define, field, frozen
 
-from ...panel import Panel
-from ..tabular import Direct
+from zukunft.models.tabular import Direct
+from zukunft.panel import Panel
+
 from .base import BaseNestedModel
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike
 
-    from ...features import Feature
-    from ...forecaster import Fitted
-    from ...transforms import TransformStage
-    from ..tabular.adapter import Estimator
+    from zukunft.features import Feature
+    from zukunft.forecaster import Fitted
+    from zukunft.models.tabular.adapter import Estimator
+    from zukunft.transforms import TransformStage
 
 
 class Classifier(Protocol):
@@ -72,7 +73,7 @@ class Hurdle(BaseNestedModel):
 
     def fit_members(self, panel: Panel, h: int, q: tuple[float, ...]) -> tuple[Fitted, ...]:
         """Train separate estimators for occurrence and positive magnitude."""
-        from ...forecaster import Forecaster
+        from zukunft.forecaster import Forecaster
 
         features = self.features or [pl.col(panel.time).cast(pl.Float64).alias("_time")]
         probability = Direct(ProbabilityRegressor(self.classifier), features=features)

@@ -7,7 +7,17 @@ import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
-from zukunft.forecaster.persistence import load_native
+from zukunft.base import batches, contracts, expressions
+from zukunft.models.serialization import load_native
+
+
+def test_original_extension_paths_resolve_to_the_same_types_for_saved_models():
+    assert contracts.Capabilities is zk.base.Capabilities is zk.Capabilities
+    assert contracts.LocalModel is zk.LocalModel
+    assert contracts.GlobalModel is zk.GlobalModel
+    assert batches.Batch is zk.Batch
+    assert expressions.kernel is zk.models.kernel
+    assert expressions.recency is zk.recency
 
 
 def test_nested_snapshot(tmp_path):

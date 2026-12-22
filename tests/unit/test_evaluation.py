@@ -42,7 +42,7 @@ def test_override_adds_one_manual_forecast(forecasts):
 def test_draw_rejects_empty_innovation_pool():
     import numpy as np
 
-    from zukunft.forecaster.paths import draw_errors
+    from zukunft.uncertainty.sampling import draw_errors
 
     with pytest.raises(ValueError, match="residuals"):
         draw_errors(np.array([]), "normal", np.array([0.5]))

@@ -7,14 +7,14 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 
 import polars as pl
 
-from .. import metrics
-from ..base.frames import Frame, Names, name_tuple
-from ..evaluation import evaluate
-from ..panel import Panel
+from zukunft import metrics
+from zukunft.evaluation import evaluate
+from zukunft.frames import Frame, Names, name_tuple
+from zukunft.panel import Panel
 
 if TYPE_CHECKING:
-    from ..forecaster import Fitted
-    from ..tuning import Routes
+    from zukunft.forecaster import Fitted
+    from zukunft.tuning import Routes
 
 type ForecastData = Frame | Fitted | Routes
 

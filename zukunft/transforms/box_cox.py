@@ -7,8 +7,9 @@ from collections.abc import Sequence
 import polars as pl
 from attrs import frozen
 
-from ..base.expressions import numerical
-from ..panel import Names, Panel
+from zukunft.frames.plugins import numerical
+from zukunft.panel import Names, Panel
+
 from .base import BasePointTransform, state_prefix
 
 

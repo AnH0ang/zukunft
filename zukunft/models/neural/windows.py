@@ -11,7 +11,8 @@ from attrs import define
 from torch import Tensor
 from torch.utils.data import DataLoader, TensorDataset
 
-from ...panel import Panel, Roles
+from zukunft.panel import Panel, Roles
+
 from . import Neural
 
 # Non-numeric Polars columns supply opaque values for replace_strict.

@@ -5,11 +5,12 @@ from __future__ import annotations
 import polars as pl
 from attrs import field, frozen
 
-from ...base.frames import Names, identity, name_tuple, qcols
-from ...evaluation import combine, weights
-from ...metrics import Metric, mae
-from ...panel import Panel
-from ...splits import Split
+from zukunft.evaluation import combine, weights
+from zukunft.frames import Names, identity, name_tuple, qcols
+from zukunft.metrics import Metric, mae
+from zukunft.panel import Panel
+from zukunft.splits import Split
+
 from .base import BaseNamedModel
 
 

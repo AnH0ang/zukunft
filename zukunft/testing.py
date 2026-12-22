@@ -13,7 +13,7 @@ from .panel import Cutoff, Panel
 from .transforms import check_transform
 
 if TYPE_CHECKING:
-    from .forecaster.engine import Trainable
+    from .models.dispatch import Trainable
 
 __all__ = ["check_transform", "check_model", "check_leakage"]
 

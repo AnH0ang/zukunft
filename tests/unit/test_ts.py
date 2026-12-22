@@ -51,6 +51,13 @@ def test_fresh_excludes_constant_features(label):
     assert select_relevant(candidates, df, label) == {"flat"}
 
 
+def test_single_parameter_set_overrides_defaults_in_value_and_column_name():
+    expr = zk.ts.fft_coefficient("x", {"attr": "imag"}, coeff=0, attr="real")
+    result = pl.DataFrame({"x": [1, 2, 3]}).select(expr)
+    assert result.columns == ["x__fft_coefficient__attr_imag__coeff_0"]
+    assert result.item() == pytest.approx(0.0)
+
+
 def test_invalid_calculator_settings():
     with pytest.raises(ValueError, match="segment"):
         zk.ts.energy_ratio_by_chunks("y", num_segments=2, segment_focus=3)

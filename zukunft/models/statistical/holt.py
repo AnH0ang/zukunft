@@ -6,7 +6,7 @@ from math import isfinite
 
 from attrs import field, frozen
 
-from .base import smoothing_weight
+from .parameters import smoothing_weight
 from .simple_exponential_smoothing import SimpleExponentialSmoothing
 
 

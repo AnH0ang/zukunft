@@ -30,8 +30,7 @@ def abs_energy(x: Column) -> pl.Expr:
     >>> df.select(ts.abs_energy("value")).item()
     14.0
     """
-    y = input_expr(x)
-    return (y.pow(2).sum()).alias(feature_alias(x, "abs_energy"))
+    return input_expr(x).pow(2).sum().alias(feature_alias(x, "abs_energy"))
 
 
 def absolute_maximum(x: Column) -> pl.Expr:
@@ -57,8 +56,7 @@ def absolute_maximum(x: Column) -> pl.Expr:
     >>> df.select(ts.absolute_maximum("value")).item()
     6.0
     """
-    y = input_expr(x)
-    return (y.abs().max()).alias(feature_alias(x, "absolute_maximum"))
+    return input_expr(x).abs().max().alias(feature_alias(x, "absolute_maximum"))
 
 
 def length(x: Column) -> pl.Expr:
@@ -84,8 +82,7 @@ def length(x: Column) -> pl.Expr:
     >>> df.select(ts.length("value")).item()
     2
     """
-    y = input_expr(x)
-    return (y.len()).alias(feature_alias(x, "length"))
+    return input_expr(x).len().alias(feature_alias(x, "length"))
 
 
 def maximum(x: Column) -> pl.Expr:
@@ -111,8 +108,7 @@ def maximum(x: Column) -> pl.Expr:
     >>> df.select(ts.maximum("value")).item()
     3.0
     """
-    y = input_expr(x)
-    return (y.max()).alias(feature_alias(x, "maximum"))
+    return input_expr(x).max().alias(feature_alias(x, "maximum"))
 
 
 def mean(x: Column) -> pl.Expr:
@@ -138,8 +134,7 @@ def mean(x: Column) -> pl.Expr:
     >>> df.select(ts.mean("value")).item()
     1.8
     """
-    y = input_expr(x)
-    return (y.mean()).alias(feature_alias(x, "mean"))
+    return input_expr(x).mean().alias(feature_alias(x, "mean"))
 
 
 def mean_n_absolute_max(x: Column, number_of_maxima: int) -> pl.Expr:
@@ -197,8 +192,7 @@ def median(x: Column) -> pl.Expr:
     >>> df.select(ts.median("value")).item()
     2.0
     """
-    y = input_expr(x)
-    return (y.median()).alias(feature_alias(x, "median"))
+    return input_expr(x).median().alias(feature_alias(x, "median"))
 
 
 def minimum(x: Column) -> pl.Expr:
@@ -224,8 +218,7 @@ def minimum(x: Column) -> pl.Expr:
     >>> df.select(ts.minimum("value")).item()
     1.0
     """
-    y = input_expr(x)
-    return (y.min()).alias(feature_alias(x, "minimum"))
+    return input_expr(x).min().alias(feature_alias(x, "minimum"))
 
 
 def quantile(x: Column, q: float) -> pl.Expr:
@@ -253,8 +246,9 @@ def quantile(x: Column, q: float) -> pl.Expr:
     >>> df.select(ts.quantile("value", 0.5)).item()
     2.0
     """
-    y = input_expr(x)
-    return (y.quantile(q, interpolation="linear")).alias(feature_alias(x, "quantile", q=q))
+    return (
+        input_expr(x).quantile(q, interpolation="linear").alias(feature_alias(x, "quantile", q=q))
+    )
 
 
 def root_mean_square(x: Column) -> pl.Expr:
@@ -281,8 +275,7 @@ def root_mean_square(x: Column) -> pl.Expr:
     >>> round(df.select(ts.root_mean_square("value")).item(), 4)
     1.9494
     """
-    y = input_expr(x)
-    return (y.pow(2).mean().sqrt()).alias(feature_alias(x, "root_mean_square"))
+    return input_expr(x).pow(2).mean().sqrt().alias(feature_alias(x, "root_mean_square"))
 
 
 def standard_deviation(x: Column) -> pl.Expr:
@@ -309,8 +302,7 @@ def standard_deviation(x: Column) -> pl.Expr:
     >>> round(df.select(ts.standard_deviation("value")).item(), 4)
     0.7483
     """
-    y = input_expr(x)
-    return (y.std(ddof=0)).alias(feature_alias(x, "standard_deviation"))
+    return input_expr(x).std(ddof=0).alias(feature_alias(x, "standard_deviation"))
 
 
 def sum_values(x: Column) -> pl.Expr:
@@ -336,8 +328,7 @@ def sum_values(x: Column) -> pl.Expr:
     >>> df.select(ts.sum_values("value")).item()
     9.0
     """
-    y = input_expr(x)
-    return (y.sum()).alias(feature_alias(x, "sum_values"))
+    return input_expr(x).sum().alias(feature_alias(x, "sum_values"))
 
 
 def variance(x: Column) -> pl.Expr:
@@ -364,8 +355,7 @@ def variance(x: Column) -> pl.Expr:
     >>> df.select(ts.variance("value")).item()
     0.56
     """
-    y = input_expr(x)
-    return (y.var(ddof=0)).alias(feature_alias(x, "variance"))
+    return input_expr(x).var(ddof=0).alias(feature_alias(x, "variance"))
 
 
 def variation_coefficient(x: Column) -> pl.Expr:
@@ -392,6 +382,8 @@ def variation_coefficient(x: Column) -> pl.Expr:
     0.4157
     """
     y = input_expr(x)
-    return (pl.when(y.mean() != 0).then(y.std(ddof=0) / y.mean())).alias(
-        feature_alias(x, "variation_coefficient")
+    return (
+        pl.when(y.mean() != 0)
+        .then(y.std(ddof=0) / y.mean())
+        .alias(feature_alias(x, "variation_coefficient"))
     )

@@ -2,16 +2,14 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Self, TypedDict, Unpack
+from typing import Self, TypedDict, Unpack
 
 import polars as pl
 from attrs import evolve, frozen
 
-if TYPE_CHECKING:
-    from .panel import Panel
+from .panel import Length, Panel, offset, steps
 
 __all__ = ["Split", "expanding", "sliding", "holdout"]
-Length = int | str
 
 
 class SplitOptions(TypedDict, total=False):
@@ -90,9 +88,7 @@ class Split:
         >>> expanding(3, folds=2).cutoffs(data.panel)["cutoff"].to_list()
         [13, 16]
         """
-        from .panel import offset, steps
-
-        n = steps(self.h, panel.freq) + (steps(self.gap, panel.freq) if self.gap else 0)
+        n = steps(self.h, panel.freq) + steps(self.gap or 0, panel.freq)
         stride = steps(self.stride or self.h, panel.freq)
         if panel.cutoff in (None, "series", "latest"):
             # Only the latest timestamp is needed. A max over the per-series

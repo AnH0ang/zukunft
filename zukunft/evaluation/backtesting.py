@@ -8,51 +8,43 @@ from typing import TYPE_CHECKING, overload
 
 import polars as pl
 
-from ..base.frames import F, Frame, collect, finish, sink_batches, subset
-from ..splits import Split, expanding
+from zukunft.frames import Frame
+from zukunft.frames.batches import subset
+from zukunft.frames.output import finish, sink_batches
+from zukunft.panel import Length, Panel, offset, steps
+from zukunft.preprocessing import flags
+from zukunft.splits import Split, expanding
+
+from .joins import with_actual
 
 if TYPE_CHECKING:
-    from ..panel import Panel
-    from ..tuning import Procedure
+    from zukunft.tuning import Procedure
 
 
-def with_actual(pred: F, panel: Panel) -> F:
-    """Attach the original target using a null-safe key and time join.
+def _training_panel(
+    panel: Panel, fold: pl.DataFrame, starts: pl.DataFrame | None, history: Length | None
+) -> Panel:
+    if set(panel.keys) <= set(fold.columns):
+        # Mask each series at its own cutoff before resolving the last observed label.
+        rows = panel.frame.join(fold.lazy().drop("fold"), on=panel.keys, nulls_equal=True)
+        visible = pl.col(panel.time) <= pl.col("cutoff")
+        rows = rows.with_columns(pl.when(visible).then(pl.col(panel.target))).drop("cutoff")
+        return panel.replace(frame=rows, cutoff="series").as_of("series")
 
-    Parameters
-    ----------
-    pred
-        Forecast frame.
-    panel
-        Original panel containing actual observations.
+    cutoff = fold["cutoff"].item()
+    train = panel.fold(cutoff, starts)
+    if not history:
+        return train
+    end = pl.lit(cutoff, dtype=fold.schema["cutoff"])
+    start = offset(end, -steps(history, panel.freq), panel.freq)
+    return train.replace(frame=train.frame.filter(pl.col(panel.time) > start))
 
-    Returns
-    -------
-    DataFrame or LazyFrame
-        The evaluation strategy follows the input frame.
 
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> zk.with_actual(f.predict(), d.panel)['actual'].to_list()
-    [417.0, 391.0]
-    """
-    keys = [*panel.keys, panel.time]
-    source = panel.frame
-    if isinstance(pred, pl.DataFrame) and len(pred) and not pred[panel.time].null_count():
-        # Push the holdout range into the scan before building a join table.
-        # Keep bounds in Polars so nanosecond timestamps retain their precision.
-        t = pred[panel.time]
-        low, high = t.to_frame().select(pl.all().min(), pl.all().max().name.suffix("_max"))
-        source = source.filter(
-            pl.col(panel.time).is_between(pl.lit(low).first(), pl.lit(high).first())
-        )
-    actual = source.select(*keys, pl.col(panel.target).cast(pl.Float64).alias("actual"))
-    return collect(
-        pred, pred.lazy().join(actual, on=keys, how="left", nulls_equal=True, maintain_order="left")
+def _exclude_flagged(forecasts: pl.DataFrame, flagged: pl.DataFrame, panel: Panel) -> pl.DataFrame:
+    return (
+        forecasts.join(flagged, on=[*panel.keys, panel.time], how="left", nulls_equal=True)
+        .with_columns(pl.when(~pl.col("_zk_flag").fill_null(False)).then(pl.col("actual")))
+        .drop("_zk_flag")
     )
 
 
@@ -69,9 +61,6 @@ def iter_folds(
     log: Callable[[pl.DataFrame], object] | None = None,
 ) -> Iterator[pl.DataFrame]:
     """Yield forecasts and actuals for each fold in order of fold number."""
-    from ..panel import offset, steps
-    from ..preprocessing import flags
-
     if isinstance(cv, int):
         if h is None:
             raise ValueError("integer cv requires h=")
@@ -94,8 +83,7 @@ def iter_folds(
     stages = getattr(fc, "preprocessing", ())
     if any(s.excludes_labels for s in stages):
         flagged = flags(stages, panel).collect()
-    keyed = set(panel.keys) <= set(cutoffs.columns)
-    if keyed and not getattr(fc, "is_local", False):
+    if set(panel.keys) <= set(cutoffs.columns) and not getattr(fc, "is_local", False):
         raise ValueError("per-series cutoffs require local models")
     starts = None
     if isinstance(cv, Split) and cv.folds > 1 and not history and not stages:
@@ -103,33 +91,13 @@ def iter_folds(
         starts = panel.expanding_starts(cutoffs["cutoff"][-1])
     fitted = None
     for i, fold in enumerate(cutoffs.sort("fold").partition_by("fold")):
-        if keyed:
-            keyed_frame = panel.frame.join(
-                fold.lazy().drop("fold"), on=panel.keys, nulls_equal=True
-            )
-            train = panel.replace(
-                frame=keyed_frame.with_columns(
-                    pl.when(pl.col(panel.time) <= pl.col("cutoff"))
-                    .then(pl.col(panel.target))
-                    .alias(panel.target)
-                ).drop("cutoff"),
-                cutoff="series",
-            ).as_of("series")
-        else:
-            c = fold["cutoff"].item()
-            train = panel.fold(c, starts)
-            if history:
-                start = offset(
-                    pl.lit(c, dtype=fold.schema["cutoff"]), -steps(history, panel.freq), panel.freq
-                )
-                train = train.replace(frame=train.frame.filter(pl.col(panel.time) > start))
-        fit_now = i == 0 or bool(refit and i % int(refit) == 0)
-        if fit_now:
+        train = _training_panel(panel, fold, starts, history)
+        if fitted is None or (refit and i % refit == 0):
             fitted = fc.fit(train, h=horizon, quantiles=quantiles)
-        assert fitted is not None
-        pred = fitted.predict(data=None if fit_now else train, where=where).filter(
-            pl.col("step") > gap
-        )
+            pred = fitted.predict(where=where)
+        else:
+            pred = fitted.predict(data=train, where=where)
+        pred = pred.filter(pl.col("step") > gap)
         if insample:
             history_pred = fitted.insample().drop("actual", strict=False)
             if where is not None:
@@ -140,15 +108,7 @@ def iter_folds(
             pred = pl.concat([pred, history_pred], how="diagonal_relaxed")
         out = with_actual(pred, panel)
         if flagged is not None:
-            out = (
-                out.join(flagged, on=[*panel.keys, panel.time], how="left", nulls_equal=True)
-                .with_columns(
-                    pl.when(~pl.col("_zk_flag").fill_null(False))
-                    .then(pl.col("actual"))
-                    .alias("actual")
-                )
-                .drop("_zk_flag")
-            )
+            out = _exclude_flagged(out, flagged, panel)
         result = out.with_columns(fold=pl.lit(fold["fold"][0], dtype=pl.UInt32))
         if log is not None:
             log(result)

@@ -6,15 +6,16 @@ from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
-from ..base.frames import Frame
-from ..panel import Panel
+from zukunft.frames import Frame
+from zukunft.panel import Panel
+
 from .charts import altair, axis, chart, line, series_color
 from .data import ForecastData, PlotOptions, plot_data
 
 if TYPE_CHECKING:
     from altair import Chart
 
-    from ..forecaster import Fitted
+    from zukunft.forecaster import Fitted
 
 
 def series(data: Panel | ForecastData, **options: Unpack[PlotOptions]) -> Chart:

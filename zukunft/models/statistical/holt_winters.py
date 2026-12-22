@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from attrs import field, frozen
 
-from .base import smoothing_weight
 from .holt import Holt
+from .parameters import smoothing_weight
 
 
 @frozen

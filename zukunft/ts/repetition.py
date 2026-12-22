@@ -114,8 +114,10 @@ def percentage_of_reoccurring_datapoints_to_all_datapoints(x: Column) -> pl.Expr
     0.6
     """
     y = input_expr(x)
-    return (y.is_duplicated().mean()).alias(
-        feature_alias(x, "percentage_of_reoccurring_datapoints_to_all_datapoints")
+    return (
+        y.is_duplicated()
+        .mean()
+        .alias(feature_alias(x, "percentage_of_reoccurring_datapoints_to_all_datapoints"))
     )
 
 
@@ -203,8 +205,8 @@ def sum_of_reoccurring_data_points(x: Column) -> pl.Expr:
     3.0
     """
     y = input_expr(x)
-    return (y.filter(y.is_duplicated()).sum()).alias(
-        feature_alias(x, "sum_of_reoccurring_data_points")
+    return (
+        y.filter(y.is_duplicated()).sum().alias(feature_alias(x, "sum_of_reoccurring_data_points"))
     )
 
 
@@ -232,6 +234,9 @@ def sum_of_reoccurring_values(x: Column) -> pl.Expr:
     1.0
     """
     y = input_expr(x)
-    return (y.filter(y.is_duplicated()).unique().sum()).alias(
-        feature_alias(x, "sum_of_reoccurring_values")
+    return (
+        y.filter(y.is_duplicated())
+        .unique()
+        .sum()
+        .alias(feature_alias(x, "sum_of_reoccurring_values"))
     )

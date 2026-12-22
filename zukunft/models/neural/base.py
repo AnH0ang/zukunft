@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from attrs import Attribute, evolve, field, frozen
 
-from ...base import Capabilities
-from ...panel import Panel, steps
+from zukunft.models.capabilities import Capabilities, role_inputs
+from zukunft.panel import Panel, steps
 
 if TYPE_CHECKING:
-    from ...splits import Split
-    from ...transforms import TransformStage
+    from zukunft.splits import Split
+    from zukunft.transforms import TransformStage
+
     from .network import Network
     from .training import FittedNetwork
 
@@ -137,11 +138,7 @@ class Neural(ABC):
         # Integer sizes are validated at construction. Check duration alignment
         # as soon as the panel frequency is known.
         steps(self.context, panel.freq)
-        return (
-            (panel.target, *panel.static, *panel.known, *panel.observed)
-            if self.covariates
-            else (panel.target,)
-        )
+        return role_inputs(self.capabilities, panel)
 
     def fit(self, panel: Panel, h: int, quantiles: Sequence[float] | None = None) -> FittedNetwork:
         """Train on chronological windows with optional validation and refitting."""
