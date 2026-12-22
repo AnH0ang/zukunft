@@ -1,25 +1,48 @@
 name: Wheels and release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
-      publish:
-        description: Publish a v-prefixed tag to PyPI and GitHub
-        required: false
-        type: boolean
-        default: false
-      test_pypi:
-        description: Publish the distributions to TestPyPI
-        required: false
-        type: boolean
-        default: false
+      target:
+        description: Release destination
+        type: choice
+        options: [dry-run, testpypi, pypi]
+        default: dry-run
 
 permissions: {}
 
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the workspace version
+        id: version
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          version=$(yq -er '.workspace.package.version' Cargo.toml)
+          if [[ "$TARGET" == pypi ]]; then
+            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+              echo "::error::Publish to PyPI from main"
+              exit 1
+            fi
+            if git show-ref --verify --quiet "refs/tags/v$version"; then
+              echo "::error::Tag v$version already exists"
+              exit 1
+            fi
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
   wheels:
+    needs: version
     permissions:
       contents: read
     strategy:
@@ -49,9 +72,11 @@ jobs:
           args: --release --locked --out dist
       - name: Verify the stable ABI wheel
         shell: bash
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
         run: |
           wheels=(dist/*.whl)
-          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" && "${wheels[0]}" == dist/zukunft-*-cp313-abi3-*.whl ]]
+          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" && "${wheels[0]}" == "dist/zukunft-$VERSION-cp313-abi3-"*.whl ]]
       - uses: actions/upload-artifact@v7
         with:
           name: wheels-${{ strategy.job-index }}
@@ -59,6 +84,7 @@ jobs:
           if-no-files-found: error
 
   sdist:
+    needs: version
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -74,30 +100,14 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: sdist
-          path: dist/*.tar.gz
+          path: dist/zukunft-${{ needs.version.outputs.version }}.tar.gz
           if-no-files-found: error
-
-  test-pypi:
-    needs: [wheels, sdist]
-    if: github.event_name == 'workflow_dispatch' && inputs.test_pypi
-    runs-on: ubuntu-latest
-    environment: testpypi
-    permissions:
-      id-token: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          path: dist
-          merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@v1.14.3
-        with:
-          repository-url: https://test.pypi.org/legacy/
 
   publish:
     needs: [wheels, sdist]
-    if: startsWith(github.ref, 'refs/tags/v') && (github.event_name == 'push' || (inputs.publish && !inputs.test_pypi))
+    if: inputs.target == 'testpypi' || inputs.target == 'pypi'
     runs-on: ubuntu-latest
-    environment: pypi
+    environment: ${{ inputs.target }}
     permissions:
       id-token: write
     steps:
@@ -105,28 +115,24 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Verify the tag and all seven platform wheels before publishing
-        shell: bash
+      - name: Check that all seven wheels and the source distribution are present
         run: |
-          version="${GITHUB_REF_NAME#v}"
           wheels=(dist/*.whl)
-          if [[ ! -f "dist/zukunft-$version.tar.gz" || ${#wheels[@]} != 7 ]]; then
-            echo "::error::Expected a source distribution and seven wheels for $GITHUB_REF_NAME"
-            exit 1
-          fi
-          for wheel in "${wheels[@]}"; do
-            if [[ "$wheel" != "dist/zukunft-$version-cp313-abi3-"*.whl ]]; then
-              echo "::error::Unexpected wheel for $GITHUB_REF_NAME: $wheel"
-              exit 1
-            fi
-          done
+          sources=(dist/*.tar.gz)
+          [[ ${#wheels[@]} == 7 && ${#sources[@]} == 1 && -f "${sources[0]}" ]]
       - uses: pypa/gh-action-pypi-publish@v1.14.3
+        if: inputs.target == 'testpypi'
+        with:
+          repository-url: https://test.pypi.org/legacy/
+      - uses: pypa/gh-action-pypi-publish@v1.14.3
+        if: inputs.target == 'pypi'
 
   release:
-    needs: publish
+    needs: [version, publish]
+    if: inputs.target == 'pypi'
     permissions:
       contents: write
       pull-requests: read
     uses: ./.github/workflows/release-drafter.yml
     with:
-      publish: true
+      tag: v${{ needs.version.outputs.version }}
