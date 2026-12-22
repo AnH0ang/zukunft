@@ -1,6 +1,11 @@
 name: Set up zukunft
 description: Install the CI toolchain and cache Python and Rust dependencies.
 
+inputs:
+  cpu-torch:
+    description: Use the CPU build of PyTorch for jobs that install the torch extra.
+    default: "false"
+
 runs:
   using: composite
   steps:
@@ -35,3 +40,10 @@ runs:
     - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
       with:
         just-version: "1.58.0"
+    - name: Select the CPU wheel for PyTorch
+      if: inputs.cpu-torch == 'true'
+      shell: bash
+      # Limit the CPU index to torch. Maturin installs the rest from PyPI.
+      run: |
+        just venv
+        .venv/bin/python -m pip install --no-deps --index-url https://download.pytorch.org/whl/cpu torch

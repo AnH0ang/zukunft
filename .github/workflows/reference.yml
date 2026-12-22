@@ -22,6 +22,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cpu-torch: "true"
 
       - name: Install current stable releases for reference comparisons
         run: just build --group reference --extras gbm,torch

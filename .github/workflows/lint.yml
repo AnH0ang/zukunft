@@ -22,6 +22,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cpu-torch: "true"
 
       - name: Install dependencies for type checking
         run: just build --extras gbm,torch,tune,plots,holidays
