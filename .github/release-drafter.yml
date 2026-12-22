@@ -1,0 +1,59 @@
+name-template: 'v$RESOLVED_VERSION'
+tag-template: 'v$RESOLVED_VERSION'
+tag-prefix: v
+include-commits: true
+change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE)'
+change-title-escapes: '\<*_&@#'
+replacers:
+  - target: change-title
+    search: '/^(?:build|chore|ci|depr|docs|feat|fix|perf|refactor|release|style|test)(?:\([^)]*\))?!?: (.*)$/'
+    replace: '\u$1'
+
+categories:
+  - type: pre-exclude
+    when:
+      - labels: [skip changelog, skip-changelog, release]
+      - conventional: {type: release}
+  - title: 💥 Breaking changes
+    exclusive: true
+    semver-increment: minor
+    when:
+      - conventional: {breaking: true}
+      - label: breaking
+  - title: 🚀 Performance improvements
+    exclusive: true
+    when:
+      - conventional: {type: perf}
+      - label: perf
+  - title: ✨ Enhancements
+    exclusive: true
+    when:
+      - conventional: {type: feat}
+      - label: enhancement
+  - title: 🐞 Bug fixes
+    exclusive: true
+    when:
+      - conventional: {type: fix}
+      - label: bug
+  - title: ♻️ Refactors
+    exclusive: true
+    when:
+      - conventional: {type: refactor}
+      - label: refactor
+  - title: 📝 Documentation
+    exclusive: true
+    when:
+      - conventional: {type: docs}
+      - labels: [docs, documentation]
+  - title: 🛠️ Internal
+    collapse-after: 5
+    when:
+      - conventional: {types: [build, chore, ci, style, test]}
+      - label: internal
+  - title: Other changes
+
+template: |
+  $CHANGES
+
+  Thank you to everyone who contributed to this release!
+  $CONTRIBUTORS

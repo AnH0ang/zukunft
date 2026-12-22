@@ -1,31 +1,41 @@
 name: Set up zukunft
 description: Install the CI toolchain and cache Python and Rust dependencies.
 
+inputs:
+  python-version:
+    description: Python version for uv
+    default: "3.13"
+  python-only:
+    description: Skip the Rust cache and just when testing a built wheel
+    default: "false"
+
 runs:
   using: composite
   steps:
     - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       with:
         version: "0.13.12"
-        python-version: "3.13"
+        python-version: ${{ inputs.python-version }}
         enable-cache: true
         cache-dependency-glob: uv.lock
         # The core test job populates the cache for all jobs without Torch or CUDA.
         save-cache: ${{ github.ref == 'refs/heads/main' && github.job == 'test' }}
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      if: inputs.python-only != 'true'
       with:
-        # Docs and reference checks reuse the test job's dev builds.
+        # Docs, quickstart and reference checks reuse the test job's dev builds.
         # Clippy produces different artifacts.
         shared-key: ${{ github.job == 'lint' && 'lint' || 'dev' }}
         save-if: ${{ github.ref == 'refs/heads/main' && (github.job == 'test' || github.job == 'lint') }}
         cache-directories: .maturin
     - name: Preserve Maturin's PyO3 config across builds
-      if: github.job != 'lint'
+      if: inputs.python-only != 'true' && github.job != 'lint'
       shell: bash
       # rust-cache cleans target/maturin. Recreating the config invalidates Polars.
       run: |
         mkdir -p .maturin target
         ln -sfn ../.maturin target/maturin
     - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+      if: inputs.python-only != 'true'
       with:
         just-version: "1.58.0"

@@ -43,11 +43,13 @@ memory across libraries and commits. Follow the
 [ASV guide](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md)
 to record new results.
 
-The **Tests** workflow runs the core Python and Rust suites once on
-Linux with Python 3.13. Run `just test-python tests/reference` to check the
-inline references. Run `uv sync --locked --extra gbm --extra torch` first to include
-the optional models. The nightly **Reference parity** workflow runs those tests
-with the optional models.
+The **Tests** workflow runs the core Python and Rust suites on Linux with
+Python 3.13. **Quickstart** builds one wheel and runs the README example on
+Python 3.13, 3.14 and 3.15 with only core dependencies.
+
+Run `just test-python tests/reference` to check the inline references.
+Run `uv sync --locked --extra gbm --extra torch` first to include the optional
+models. The nightly **Reference parity** workflow includes these models.
 
 Keep the input and expected values together in the test. Each history
 and its forecast horizon must fit within 99 points. For a new numerical
@@ -68,11 +70,12 @@ The workflow checks every wheel's ABI tag.
 
 Run **Wheels and release** manually to build the distributions. The optional
 TestPyPI input enables a separate trusted publisher. Wait for this dry run
-and the applicable CI checks to pass on the same commit before
-tagging. A pushed version tag must match the
-built distributions before the PyPI publisher can run. The GitHub release
-uses the changelog and attaches the distributions. The documentation
-workflow deploys the tagged site to GitHub Pages. You can also publish the
-site independently by running **Documentation** manually on `main`.
-These publication jobs
+and the applicable CI checks to pass on the same commit before tagging.
+The pushed tag must match the built distributions before publication to PyPI.
+
+**Release Drafter** updates the draft on `main` from merged pull requests
+and direct commits. After PyPI publication, the workflow refreshes the
+notes for the tagged commit, attaches the distributions and publishes
+the GitHub release. **Documentation** deploys the tagged site to GitHub
+Pages. You can also run it manually on `main`. These publication jobs
 require the corresponding repository environments and hosting settings.

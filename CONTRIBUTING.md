@@ -21,7 +21,10 @@ notebooks and build the site. Run `just coverage` to see uncovered Python lines.
 
 For pull requests to `main`, **Tests** runs `just test` on Linux with
 Python 3.13 and the locked core and development dependencies. Tests for
-missing extras skip automatically.
+missing extras skip automatically. **Quickstart** builds one stable ABI
+wheel and runs the README forecast with only the locked runtime dependencies
+on Python 3.13, 3.14 and 3.15. **Lint** runs `just verify` and audits GitHub
+Actions with zizmor.
 
 ## Source layout
 
@@ -103,7 +106,23 @@ and loading a fitted forecaster.
   to the quantity being checked. See [reference tests](docs/development/index.md#verification).
 - Run `just benchmark` to try the benchmarks in the current environment. The
   [ASV guide](benchmarks/README.md) covers comparing commits and
-  updating the results in the documentation.
+  updating the results in the documentation. Run **Benchmarks** manually
+  for a Linux run and download the `asv-results` artifact.
+
+## Release notes
+
+**Release Drafter** refreshes a draft on pushes to `main`. It groups merged
+pull requests and direct commits by their titles. Use prefixes such as
+`feat(models):`, `fix:`, `perf:`, `refactor:` and `docs:`. A title such as
+`feat(models)!: remove an estimator` or the `breaking` label marks a breaking
+change. Labels such as `bug`, `enhancement` and `documentation` also work.
+Use `skip-changelog` or `release` to omit a pull request.
+
+The first draft uses `vnext`. After the first stable GitHub release, the
+draft suggests a patch bump by default and a minor bump for breaking changes.
+Run **Release Drafter** manually on `main` to refresh it after editing titles
+or labels. Leave the draft unpublished. The release workflow regenerates
+the notes for the exact tag, replacing any manual edits.
 
 ## Release verification
 
@@ -121,5 +140,6 @@ Actions deployment source and that PyPI trusts the
 For the first publication, register a pending publisher in the PyPI account.
 Wait for the applicable CI checks and the dry run of Wheels and release
 to pass on that exact commit before pushing the version tag.
-Pushing the corresponding `v` tag triggers another wheel build,
-publication, the GitHub release and documentation deployment.
+Pushing the corresponding `v` tag triggers another wheel build and
+documentation deployment. After PyPI publication, the workflow attaches
+the distributions to the draft and publishes it under the pushed tag.
