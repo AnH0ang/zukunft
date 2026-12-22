@@ -12,7 +12,7 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+    - uses: astral-sh/setup-uv@v10.4.2
       with:
         version: "0.13.12"
         python-version: ${{ inputs.python-version }}
@@ -20,7 +20,7 @@ runs:
         cache-dependency-glob: uv.lock
         # Cache core dependencies without Torch or CUDA.
         save-cache: ${{ github.ref == 'refs/heads/main' && (github.job == 'build-wheel' || github.job == 'test') }}
-    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+    - uses: Swatinem/rust-cache@v2
       if: inputs.python-only != 'true'
       with:
         # Docs and reference checks reuse the wheel's dev build.
@@ -35,7 +35,7 @@ runs:
       run: |
         mkdir -p .maturin target
         ln -sfn ../.maturin target/maturin
-    - uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
+    - uses: extractions/setup-just@v4
       if: inputs.python-only != 'true'
       with:
         just-version: "1.58.0"

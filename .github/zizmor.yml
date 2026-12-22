@@ -1,0 +1,6 @@
+rules:
+  unpinned-uses:
+    config:
+      # Use major version tags, or full release tags when a major tag is unavailable.
+      policies:
+        "*": ref-pin
