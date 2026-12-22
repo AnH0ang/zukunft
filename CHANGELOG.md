@@ -4,8 +4,9 @@
 
 - Requires Python 3.13 or newer. The native extension uses the CPython 3.13
   stable ABI. Core dependencies start at Polars 2.2, NumPy 2.1 and SciPy 1.14.1.
-- Added an interactive [ASV benchmark report](https://anh0ang.github.io/zukunft/benchmarks/results/)
+- Added [pytest benchmarks](https://anh0ang.github.io/zukunft/benchmarks/results/)
   comparing zukunft with StatsForecast, MLForecast, NeuralForecast and tsfresh.
+  GitHub Actions reports CPU and memory measurements to CodSpeed.
 - Matched tsfresh 0.22.0 spectral kurtosis and absolute maxima. The efficient
   preset now has 784 expressions. Spectral summaries and Welch power
   estimates use fast Fourier transforms.

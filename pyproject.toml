@@ -36,7 +36,6 @@ timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
 
 [dependency-groups]
 dev = [
-    "asv>=0.6.6",
     "maturin==1.16.0",
     "pytest>=8",
     "pytest-cov",
@@ -45,6 +44,11 @@ dev = [
     "import-linter",
     "validate-pyproject",
     "scipy-stubs>=1.18.1.1",
+]
+benchmark = [
+    "pytest-benchmark>=5.3.1",
+    "pytest-codspeed>=5.1.0",
+    { include-group = "reference" },
 ]
 docs = [
     "zensical==0.1.7",

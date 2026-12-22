@@ -36,12 +36,10 @@ then builds the site and executes the notebooks with Zensical.
 | Data or model behavior | Unit, property, integration and inline reference tests |
 | Optional dependency | Isolated tests for its extra and combined Python line coverage |
 | Numerical kernel | Rust unit tests and Python tests of the Polars plugin |
-| Forecast performance | ASV comparisons with the release extension on the same machine |
+| Forecast performance | Pytest benchmarks with the release extension and CodSpeed reports |
 
-The [benchmark report](../benchmarks/results.md) shows runtime and peak
-memory across libraries and commits. Follow the
-[ASV guide](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md)
-to record new results.
+The [benchmark guide](../benchmarks/results.md) explains how to measure
+changes locally and compare CPU performance and peak memory on CodSpeed.
 
 The **Tests** workflow runs the core Python and Rust suites once on
 Linux with Python 3.13. Run `just test-python tests/reference` to check the

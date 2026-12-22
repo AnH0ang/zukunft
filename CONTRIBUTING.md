@@ -101,9 +101,22 @@ and loading a fitted forecaster.
   Put expected values directly in the test and name the independent
   implementation and version that produced them. Use tolerances appropriate
   to the quantity being checked. See [reference tests](docs/development/index.md#verification).
-- Run `just benchmark` to try the benchmarks in the current environment. The
-  [ASV guide](benchmarks/README.md) covers comparing commits and
-  updating the results in the documentation.
+- Run `just build-release` and `just benchmark` to measure a change after
+  `just sync`. See [benchmarks](docs/benchmarks/results.md) for a smaller
+  install, individual cases and CodSpeed reports.
+
+## Writing benchmarks
+
+Put performance tests in `tests/benchmarks/`. Use the `benchmark` fixture
+to measure the operation and check its result afterwards. Prepare inputs
+outside the measured call. For stateful models, use `benchmark.pedantic`
+with a setup function that creates a fresh model for each round.
+Keep test names and parameter IDs stable so CodSpeed can match runs.
+
+To enable uploads for a repository, import it in
+[CodSpeed settings](https://app.codspeed.io/settings) and grant the CodSpeed
+GitHub App access. The workflow authenticates with GitHub OIDC. Each push
+to `main` records a baseline for pull requests.
 
 ## Release verification
 

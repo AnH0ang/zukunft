@@ -6,25 +6,53 @@ hide:
 
 # Benchmarks
 
-Compare zukunft with four libraries on the same data. The chart opens with
-AutoTheta forecasts for 100 series. Choose **commit** on the x-axis to
-see changes over time, or [view all measurements](../asv/#/summarylist).
+[View results on CodSpeed](https://app.codspeed.io/AnH0ang/zukunft).
+For a comparison, choose the same operation, model and number of series
+for both libraries. For example, compare `test_forecast[zukunft-AutoTheta-100]`
+with `test_forecast[StatsForecast-AutoTheta-100]`.
 
 | Library | Compare with zukunft |
 | --- | --- |
-| StatsForecast | [SeasonalNaive forecasts](../asv/#forecasting.Forecast.time_forecast?x-axis=library&p-model=%27SeasonalNaive%27), [AutoTheta forecasts](../asv/#forecasting.Forecast.time_forecast?x-axis=library&p-model=%27AutoTheta%27), [peak memory](../asv/#forecasting.Forecast.peakmem_forecast?x-axis=library) and [backtests](../asv/#forecasting.Forecast.time_backtest?x-axis=library) |
-| MLForecast | [Lag and rolling features](../asv/#features.Features.time_lags?x-axis=library) and [recursive LightGBM forecasts](../asv/#forecasting.LightGBM.time_forecast?x-axis=library) |
-| NeuralForecast | [NHITS training and prediction](../asv/#neural.Neural.time_forecast?x-axis=library) |
-| tsfresh | [Ten summary statistics per series](../asv/#features.Summaries.time_minimal?x-axis=library) |
+| StatsForecast | SeasonalNaive and AutoTheta forecasts and expanding-window backtests |
+| MLForecast | Lag and rolling features, recursive LightGBM forecasts |
+| NeuralForecast | NHITS training and prediction |
+| tsfresh | Ten summary statistics per series |
 
-<iframe src="../asv/#forecasting.Forecast.time_forecast?x-axis=library&amp;p-model=%27AutoTheta%27&amp;p-series=100" title="ASV comparison of zukunft and StatsForecast" width="100%" height="670" style="border: 0"></iframe>
+## Run locally
+
+From the repository root, install the comparison libraries and build the
+optimized Rust extension. Skip the first command if you already ran `just sync`.
+
+```sh
+uv sync --locked --no-install-project --group benchmark --extra gbm --extra torch
+just build-release
+just benchmark
+```
+
+`just benchmark` runs pytest-benchmark in
+[`tests/benchmarks/`](https://github.com/AnH0ang/zukunft/tree/main/tests/benchmarks).
+Use `just benchmark -k AutoTheta` to select cases, or
+`just benchmark --benchmark-disable` to run each case once without timing it.
+The regular test suite skips this directory.
+
+## Track changes on CodSpeed
+
+The **CodSpeed Benchmarks** workflow runs the same tests with
+`pytest-codspeed`. It uploads CPU simulation and memory measurements to
+CodSpeed. Pushes to `main` establish the baseline for pull requests.
+You can also run the workflow manually from GitHub Actions.
+
+`just benchmark --codspeed` checks the integration locally and measures
+elapsed time. Only the CI workflow uploads results. Compare local timings
+on the same machine and use the CodSpeed history for simulated CPU time
+and peak memory.
 
 ## What the benchmarks measure
 
 Each pair uses the same seeded series of 365 daily observations with a
 weekly cycle. The runs use one thread and the library versions in each
-commit's `uv.lock`. ASV times the operations after input preparation.
-Peak memory covers the whole process, including imports and setup.
+commit's `uv.lock`. Data generation and result checks happen outside the
+measured operation.
 
 - **Forecasts** fit on the first 351 days and predict the final 14 days.
   Statistical models and LightGBM use 10 and 100 series. Backtests refit
@@ -34,6 +62,3 @@ Peak memory covers the whole process, including imports and setup.
   Feature generation and summary statistics use 10 and 1,000 series.
 - **NHITS** trains on 10 series for 20 CPU updates with a 28-day context
   and 32 windows per batch.
-
-[Run the benchmarks](https://github.com/AnH0ang/zukunft/blob/main/benchmarks/README.md)
-to measure another revision or compare commits.
