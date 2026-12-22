@@ -104,6 +104,11 @@ and loading a fitted forecaster.
 - Run `just benchmark` to try the benchmarks in the current environment. The
   [ASV guide](benchmarks/README.md) covers comparing commits and
   updating the results in the documentation.
+- The CodSpeed workflow runs the pytest benchmarks in `tests/benchmarks` on
+  every pull request and reports changes against `main`. After
+  `just build-release`, run them with `just bench-codspeed`. Under
+  `codspeed run -m simulation -- just bench-codspeed` they also upload results.
+  Without `--codspeed`, `just test` runs each benchmark once as a test.
 
 ## Release verification
 

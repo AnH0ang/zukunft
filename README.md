@@ -1,5 +1,7 @@
 # zukunft
 
+[![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/AnH0ang/zukunft?utm_source=badge)
+
 Forecast panels of regular time series with Polars. The package pairs a lazy
 frame and explicit column roles with named models and a common forecast schema.
 

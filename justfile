@@ -87,6 +87,11 @@ benchmark *args:
     uv run --no-sync asv run -E existing --quick --dry-run "$@"
 
 [group("Test")]
+[doc("Run the CodSpeed benchmarks in tests/benchmarks against the installed build")]
+bench-codspeed *args:
+    POLARS_MAX_THREADS=1 uv run --no-sync pytest tests/benchmarks --codspeed "$@"
+
+[group("Test")]
 [doc("Show uncovered Python lines")]
 coverage *args:
     uv run --no-sync pytest --cov=zukunft --cov-report=term-missing "$@"

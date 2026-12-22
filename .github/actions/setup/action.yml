@@ -15,9 +15,9 @@ runs:
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       with:
         # Docs and reference checks reuse the test job's dev builds.
-        # Clippy produces different artifacts.
-        shared-key: ${{ github.job == 'lint' && 'lint' || 'dev' }}
-        save-if: ${{ github.ref == 'refs/heads/main' && (github.job == 'test' || github.job == 'lint') }}
+        # Clippy and the release build for benchmarks produce different artifacts.
+        shared-key: ${{ (github.job == 'lint' || github.job == 'benchmarks') && github.job || 'dev' }}
+        save-if: ${{ github.ref == 'refs/heads/main' && (github.job == 'test' || github.job == 'lint' || github.job == 'benchmarks') }}
         cache-directories: .maturin
     - name: Preserve Maturin's PyO3 config across builds
       if: github.job != 'lint'
