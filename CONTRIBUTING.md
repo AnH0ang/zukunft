@@ -4,8 +4,10 @@ Use Rust from `rust-toolchain.toml`, uv and just. Run `just setup` from the
 repository root. uv reads the Python version from `.python-version`, creates
 `.venv` and installs all extras and dependency groups from the lockfile.
 For just the core and development dependencies, run `just install`.
-Run `just build` after editing Rust. The extension and the installed Polars
-runtime must use compatible plugin interfaces.
+`just test`, `just test-python`, `just coverage` and `just docs-test` rebuild
+a missing Rust extension and refresh the editable install while keeping
+installed extras. Run `just build` after editing Rust. The extension and the
+installed Polars runtime must use compatible plugin interfaces.
 
 Run `just format` before `just check`. Add type annotations, a short NumPy
 docstring and a runnable example to public objects, export them through

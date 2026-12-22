@@ -67,6 +67,13 @@ check: lint test
 
 # --- test ---------------------------------------------------------------
 
+# A checkout can move the Python package without moving its compiled plugin.
+[private]
+ensure-kernels:
+    @compgen -G 'zukunft/_kernels*.so' >/dev/null || \
+        compgen -G 'zukunft/_kernels*.pyd' >/dev/null || \
+        uv sync --locked --inexact --reinstall-package zukunft
+
 # Run the Rust and Python test suites
 [group('test')]
 test: test-rust test-python
@@ -78,12 +85,12 @@ test-rust *args:
 
 # Run Python tests with optional pytest arguments
 [group('test')]
-test-python *args:
+test-python *args: ensure-kernels
     python -m pytest -q "$@"
 
 # Show uncovered Python lines
 [group('test')]
-coverage *args:
+coverage *args: ensure-kernels
     python -m pytest --cov=zukunft --cov-report=term-missing "$@"
 
 # Check Rust coverage across unit tests and Python plugin calls
@@ -99,7 +106,7 @@ docs: docs-test docs-build
 
 # Test examples in docstrings and Markdown
 [group('docs')]
-docs-test *args:
+docs-test *args: ensure-kernels
     python -m pytest -q {{ examples }} "$@"
 
 # Build the docs in strict mode and generate the benchmark report
