@@ -11,7 +11,6 @@ import pytest
 from zukunft import models
 
 
-# fmt: off
 @pytest.mark.parametrize(
     "season, history, expected",
     [
@@ -177,8 +176,7 @@ from zukunft import models
             id="m4_hourly_T1",
         ),
     ],
-)
-# fmt: on
+)  # fmt: skip
 def test_automfles_competition_forecasts(season, history, expected):
     n, h = len(history), len(expected)
     assert n + h < 100

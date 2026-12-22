@@ -8,7 +8,6 @@ from zukunft import models
 
 
 # Forecast rows contain the mean, trend and seasonal component on the original scale.
-# fmt: off
 @pytest.mark.parametrize(
     "values, components, selection, score, auto_forecast",
     [
@@ -70,8 +69,7 @@ from zukunft import models
             id="sales",
         ),
     ],
-)
-# fmt: on
+)  # fmt: skip
 def test_mfles_reference(values, components, selection, score, auto_forecast):
     n = len(values)
     history = pl.DataFrame({"id": 1, "t": range(n), "y": values})

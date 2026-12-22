@@ -22,6 +22,7 @@ from .engine import FittedModel
 from .origin import future_grid, horizon, missing, prepare
 
 if TYPE_CHECKING:
+    from zukunft.models.dispatch import NamedModel
     from zukunft.models.tabular.adapter import Predictor
     from zukunft.uncertainty.sampling import Dependence, ErrorDistribution
 
@@ -107,7 +108,8 @@ class Fitted:
         future = future_grid(p, n, self._reports if p is self._history else ())
         if p.known and len(bad := missing(p, n, future)):
             raise ValueError(
-                f"predict needs future known values. Fill the rows in fitted.missing().\n{bad.head()}"
+                "predict needs future known values. "
+                f"Fill the rows in fitted.missing().\n{bad.head()}"
             )
         values = ["trend", "seasonal", "covariates"] if components else ["pred", *map(qname, q)]
         if future.is_empty():
@@ -133,7 +135,7 @@ class Fitted:
         return pl.concat(list(predictions.values()))
 
     def combine_members(
-        self, name: str, model: BaseNamedModel, frame: pl.DataFrame, panel: Panel
+        self, name: str, model: NamedModel, frame: pl.DataFrame, panel: Panel
     ) -> pl.DataFrame:
         """Apply the fitted combination rule to the aligned member forecasts."""
         grouped = with_static(frame, panel, getattr(model, "by", ()))

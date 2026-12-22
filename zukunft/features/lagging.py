@@ -107,7 +107,8 @@ def lag_frame(
             clamp = observed_step + panel.delay.get(column, 0)
         else:
             raise ValueError(
-                f"lag({column!r}) requires a target or observed column. Use pl.col for known inputs."
+                f"lag({column!r}) requires a target or observed column. "
+                "Use pl.col for known inputs."
             )
         distances[name] = (column, max(lag, clamp))
 

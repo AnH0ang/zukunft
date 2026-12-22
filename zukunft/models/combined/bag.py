@@ -14,9 +14,7 @@ from .base import BaseNestedModel
 
 if TYPE_CHECKING:
     from zukunft.forecaster import Fitted
-    from zukunft.models.neural import Neural
-    from zukunft.models.pretrained import Pretrained
-    from zukunft.models.tabular import Tabular
+    from zukunft.models.dispatch import PanelModel
     from zukunft.transforms import TransformStage
 
 
@@ -45,7 +43,7 @@ class Bag(BaseNestedModel):
     4
     """
 
-    model: Neural | Pretrained | Tabular
+    model: PanelModel
     seeds: int | tuple[int, ...] = 5
     transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
 

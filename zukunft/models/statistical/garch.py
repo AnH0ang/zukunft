@@ -41,6 +41,6 @@ class GARCH(ARCH):
     q: int = field(default=1)
 
     @q.validator
-    def _validate_q(self, _: Attribute, value: int) -> None:
+    def _validate_q(self, _: Attribute[int], value: int) -> None:
         if type(value) is not int or value < 0:
             raise ValueError("q requires a non-negative integer")

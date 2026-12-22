@@ -135,7 +135,8 @@ def tune(
     >>> import zukunft as zk
     >>> d = zk.datasets.air_passengers()
     >>> def build(trial):
-    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=trial.suggest_int("w", 2, 4))})
+    ...     window = trial.suggest_int("w", 2, 4)
+    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=window)})
     >>> result = zk.tune(build, d.panel, zk.splits.holdout(2), zk.metrics.mae(), n_trials=2)
     >>> result.trials.height
     2

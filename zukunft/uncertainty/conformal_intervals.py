@@ -80,7 +80,8 @@ class Conformal(Uncertainty):
         counts = scores.group_by(groups).len()
         if not len(counts) or counts.select(pl.col("len").min()).item() < required:
             raise ValueError(
-                f"conformal needs at least {required} residuals per pool and step. Increase cv or pool more series"
+                f"conformal needs at least {required} residuals per pool and step. "
+                "Increase cv or pool more series"
             )
         if self.method == "distribution":
             scores = pl.concat([scores, scores.with_columns(-pl.col("score"))])

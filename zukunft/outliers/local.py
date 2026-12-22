@@ -39,7 +39,7 @@ class BaseLocalDetector(Detector):
             (pl.col("pred") - width).alias("lower"), (pl.col("pred") + width).alias("upper")
         )
 
-    def validate(self, _: Attribute, length: Length) -> None:
+    def validate(self, _: Attribute[Length], length: Length) -> None:
         if self.sigmas <= 0 or (isinstance(length, int) and length < 1):
             raise ValueError(f"{self.kind} requires a positive length and sigmas.")
 

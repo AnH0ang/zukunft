@@ -46,7 +46,9 @@ class ARIMA(BaseRegression):
 
     @order.validator
     @seasonal_order.validator
-    def _validate_order(self, attribute: Attribute, values: tuple[int, ...]) -> None:
+    def _validate_order(
+        self, attribute: Attribute[tuple[int, int, int]], values: tuple[int, ...]
+    ) -> None:
         if len(values) != 3 or any(type(x) is not int or x < 0 for x in values):
             raise ValueError(f"{attribute.name} requires three non-negative integers")
 

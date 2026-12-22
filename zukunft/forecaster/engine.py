@@ -43,6 +43,7 @@ class FittedModel:
         raw = restrict(panel, keys)
         stages = transforms(model)
         scaled, state = fit_transforms(stages, raw)
+        data: object
         if is_local(model):
             data = fit_local(model, scaled, h, quantiles)
         elif isinstance(model, BaseNestedModel):

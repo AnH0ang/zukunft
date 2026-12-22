@@ -31,7 +31,8 @@ def verify_checksum(path: Path, digest: str) -> None:
     with path.open("rb") as f:
         if hashlib.file_digest(f, "sha256").hexdigest() != digest:
             raise ValueError(
-                f"Dataset checksum mismatch for {path.name}. Check the source and remove the corrupt archive."
+                f"Dataset checksum mismatch for {path.name}. "
+                "Check the source and remove the corrupt archive."
             )
 
 

@@ -39,7 +39,7 @@ class WindowAverage(Statistical):
     _supports_batch = True
 
     @window.validator
-    def _validate_window(self, attribute: Attribute, window: Length) -> None:
+    def _validate_window(self, attribute: Attribute[Length], window: Length) -> None:
         if isinstance(window, str):
             period_size(window)
         else:
