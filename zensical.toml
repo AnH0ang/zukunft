@@ -63,9 +63,6 @@ allow_errors = false
 paths = ["."]
 
 [project.plugins.mkdocstrings.handlers.python.options]
-# Inspect the constructors that attrs generates at import time.
-force_inspection = true
-extensions = ["tools/attrs_api.py"]
 docstring_style = "numpy"
 show_source = false
 merge_init_into_class = true
