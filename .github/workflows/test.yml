@@ -33,7 +33,16 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Install core and development dependencies
-        run: uv sync --locked
+        run: uv sync --locked --no-install-project
+
+      - name: Build the extension
+        run: just build
 
       - name: Run Rust and Python tests
-        run: just test
+        # Match Maturin's PyO3 settings so Cargo can reuse the extension's dependencies.
+        run: |
+          configs=("$PWD"/.maturin/pyo3-config-*.txt)
+          if [[ ${#configs[@]} == 1 && -f "${configs[0]}" ]]; then
+            export PYO3_CONFIG_FILE="${configs[0]}"
+          fi
+          just test
