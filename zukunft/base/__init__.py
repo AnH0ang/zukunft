@@ -1,4 +1,4 @@
-"""Model interfaces, batches and Polars expressions shared across the package."""
+"""Compatibility exports for the original model extension API."""
 
 from .batches import Batch
 from .contracts import Capabilities, GlobalModel, LocalModel

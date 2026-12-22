@@ -9,31 +9,32 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 from urllib.parse import quote
 
 import numpy as np
 import polars as pl
-import scipy
+
+from ..models.serialization import (
+    BoosterReference,
+    NetworkReference,
+    load_native,
+    save_booster,
+    save_network,
+)
 
 if TYPE_CHECKING:
-    from catboost import CatBoost
-    from lightgbm import Booster as LightGBMBooster
-    from xgboost import Booster as XGBooster
-
-    from ..models.neural import Neural
-    from ..models.neural.module import ForecastModule
     from .fitted import Fitted
 
-type NetworkConfig = tuple[Neural, int, int, int, tuple[int, int, int], tuple[int, ...]]
-type Reference = tuple[str, str] | tuple[str, str, str] | tuple[str, str, *NetworkConfig]
-type NativeModel = LightGBMBooster | XGBooster | CatBoost | ForecastModule
+type Reference = BoosterReference | NetworkReference
 
 _FORMAT = "2"
 
 
 def version_stamp() -> dict[str, str]:
     """Record the runtime and package versions used to write the snapshot."""
+    import scipy
+
     from .. import __version__
 
     versions = {
@@ -88,24 +89,8 @@ def write_snapshot(fitted: Fitted, path: Path) -> None:
                 relative = Path("data", f"{len(refs)}.parquet")
                 obj.sink_parquet(path / relative)
                 refs[id(obj)] = ("scan", relative.as_posix())
-            elif type(obj).__name__ == "Booster" and type(obj).__module__.startswith(
-                ("lightgbm.", "xgboost.")
-            ):
-                lib = type(obj).__module__.split(".")[0]
-                ext = "txt" if lib == "lightgbm" else "ubj"
-                relative = self.directory / f"{len(refs)}.{ext}"
-                (path / relative).parent.mkdir(exist_ok=True, parents=True)
-                cast("LightGBMBooster | XGBooster", obj).save_model(str(path / relative))
-                refs[id(obj)] = (lib, relative.as_posix())
-            elif (
-                type(obj).__module__ == "catboost.core"
-                and type(obj).__name__ in ("CatBoostRegressor", "CatBoostClassifier")
-                and cast("CatBoost", obj).is_fitted()
-            ):
-                relative = self.directory / f"{len(refs)}.cbm"
-                (path / relative).parent.mkdir(exist_ok=True, parents=True)
-                cast("CatBoost", obj).save_model(str(path / relative))
-                refs[id(obj)] = ("catboost", relative.as_posix(), type(obj).__name__)
+            elif ref := save_booster(obj, path, self.directory, len(refs)):
+                refs[id(obj)] = ref
             return refs.get(id(obj))
 
     for name, fits in fitted._fits.items():
@@ -119,26 +104,9 @@ def write_snapshot(fitted: Fitted, path: Path) -> None:
                 f"{i}.bin",
             )
             (path / relative).parent.mkdir(exist_ok=True, parents=True)
-            if (
-                type(payload).__module__ == "zukunft.models.neural.training"
-                and type(payload).__name__ == "FittedNetwork"
-            ):
-                import torch
-
-                network = payload.network
-                weights = relative.with_suffix(".pt")
-                torch.save(network.state_dict(), path / weights)
-                channels = len(payload.ids) if network.spec.multivariate else 1
-                refs[id(network)] = (
-                    "torch",
-                    weights.as_posix(),
-                    network.spec,
-                    payload.c,
-                    payload.h,
-                    channels,
-                    network.role_sizes,
-                    network.limits,
-                )
+            if saved := save_network(payload, path, relative):
+                network_id, ref = saved
+                refs[network_id] = ref
             with (path / relative).open("wb") as file:
                 writer = Writer(file, protocol=5)
                 writer.directory = relative.parent
@@ -148,32 +116,6 @@ def write_snapshot(fitted: Fitted, path: Path) -> None:
     with (path / "spec.bin").open("wb") as file:
         Writer(file, protocol=5).dump(fitted)
     (path / "versions.json").write_text(json.dumps(version_stamp(), indent=2) + "\n")
-
-
-def load_native(
-    kind: str, file: Path, config: tuple[()] | tuple[str] | NetworkConfig
-) -> NativeModel:
-    """Restore a model from its library’s native file format."""
-    if kind == "lightgbm":
-        import lightgbm
-
-        return lightgbm.Booster(model_file=str(file))
-    if kind == "xgboost":
-        import xgboost
-
-        return xgboost.Booster(model_file=str(file))
-    if kind == "catboost" and len(config) == 1:
-        import catboost
-
-        return getattr(catboost, config[0])().load_model(str(file))
-    if kind == "torch" and len(config) == 6:
-        import torch
-
-        from ..models.neural.module import ForecastModule
-
-        weights = torch.load(file, map_location="cpu", weights_only=True)
-        return ForecastModule.from_weights(*config, weights=weights)
-    raise ValueError(f"Unknown saved model format {kind!r}")
 
 
 def restore(path: Path) -> Fitted:

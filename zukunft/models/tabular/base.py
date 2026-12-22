@@ -4,31 +4,31 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Iterator, Mapping, Sequence
-from concurrent.futures import ThreadPoolExecutor
 from typing import TYPE_CHECKING, ClassVar, Self
 
 import numpy as np
 import polars as pl
 from attrs import evolve, field, frozen, validators
 
-from ...base import Capabilities
-from ...base.frames import expr_eq, name_tuple
-from ...features import feature_names, featurize, rebase, select_relevant
-from ...panel import Panel, steps
+from ...features import feature_names, featurize, rebase
+from ...frames import expr_eq, name_tuple
+from ...panel import Panel
+from ..capabilities import Capabilities
 from .adapter import Configurable
-from .estimators import Encoder, adapter, fit_estimator
-from .fitted import EstimatorSet, FittedTabular
-from .frames import GroupKey, partition_groups, positive_steps, validate_finite
+from .estimators import adapter
+from .fitted import FittedTabular
+from .frames import pooled_groups, positive_steps
+from .training import fit_groups
 
 if TYPE_CHECKING:
     from numpy.typing import DTypeLike
 
     from ...features import Feature
     from ...forecaster.engine import FittedModel
-    from ...forecaster.paths import PathSampler
     from ...panel import Roles
     from ...splits import Split
     from ...transforms import TransformStage
+    from ...uncertainty.sampling import PathSampler
     from .adapter import Estimator
 
 
@@ -92,17 +92,16 @@ class Tabular:
 
     def validate_roles(self, panel: Panel) -> None:
         """Require estimator groups to use only keys or static columns."""
-        if set(self.by) - set((*panel.keys, *panel.static)):
+        if set(self.by) - {*panel.keys, *panel.static}:
             raise ValueError("by must use only key or static columns")
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve input columns and validate the feature plan without reading data."""
         self.validate_roles(panel)
         columns = (*panel.static, *panel.known, *feature_names(self.features))
-        if set(self.exclude) - set(columns):
-            raise ValueError(
-                f"Unknown excluded columns: {sorted(set(self.exclude) - set(columns))}"
-            )
+        unknown = set(self.exclude).difference(columns)
+        if unknown:
+            raise ValueError(f"Unknown excluded columns: {sorted(unknown)}")
         names = tuple(col for col in columns if col not in self.exclude)
         if set(self.monotone or {}) - set(names):
             raise ValueError("monotone must reference columns received by the estimator")
@@ -171,16 +170,13 @@ class Tabular:
             # prediction loop appends known future rows through horizon h.
             stop = 0 if self._history_only else h
             p = p.replace(frame=p.indexed().filter(pl.col("__step") <= stop).drop("cutoff"))
-        metadata = [p.target, "__step"]
+        target = pl.col(p.target)
+        if "_zk_flag" in p.frame.collect_schema():
+            target = pl.when(~pl.col("_zk_flag").fill_null(False)).then(target).alias(p.target)
+        metadata = ["__step"]
         if p.weight:
             metadata.append(p.weight)
-        if "_zk_flag" in p.frame.collect_schema():
-            metadata.append("_zk_flag")
-        labels = p.frame.select(*metadata)
-        if "_zk_flag" in metadata:
-            labels = labels.with_columns(
-                pl.when(~pl.col("_zk_flag").fill_null(False)).then(pl.col(p.target)).alias(p.target)
-            ).drop("_zk_flag")
+        labels = p.frame.select(target, *metadata)
         if features is None:
             features = self.feature_inputs(p, names, clamp)
         # Both plans emit one row per panel row sorted by keys and time.
@@ -192,15 +188,16 @@ class Tabular:
         targets = self.targets(p, h)
         if len(targets) > 1:
             frame = frame.with_columns(
-                pl.col(p.target).shift(-i).over(p.keys, order_by=p.time).alias(targets[i])
-                for i in range(1, h)
+                pl.col(p.target).shift(-i).over(p.keys, order_by=p.time).alias(name)
+                for i, name in enumerate(targets[1:], 1)
             )
         if self.weight is not None or p.weight:
             weight = pl.col(p.weight) if p.weight else pl.lit(1.0)
             if self.weight is not None:
                 weight = weight * self.weight
             frame = frame.with_columns(weight.alias("_zk_weight"))
-        return frame.drop_nulls(targets + (list(names) if self.dropna else []))
+        required = [*targets, *names] if self.dropna else targets
+        return frame.drop_nulls(required)
 
     def training_frames(self, fitted: FittedTabular) -> Iterator[tuple[int, pl.DataFrame]]:
         """Yield a training matrix for each distinct lag clamp."""
@@ -216,61 +213,10 @@ class Tabular:
         if quantiles:
             self.check_quantile(quantiles[0])
         plan = self.plan(panel, h)
-        merged: set[GroupKey] = set()
-        by = self.by
-        if self.min_series > 1 and by:
-            counts = panel.frame.group_by(by).agg(pl.struct(panel.keys).n_unique().alias("_n"))
-            merged = set(
-                counts.filter(pl.col("_n") < self.min_series).select(by).collect().iter_rows()
-            )
-        payload = FittedTabular(self, h, names, plan, merged, panel)
-        target_names = self.targets(panel, h)
-        for clamp, frame in self.training_frames(payload):
-            if frame.is_empty():
-                raise ValueError(
-                    f"No training rows for step {clamp}, check lags, history and missing values"
-                )
-            validate_finite(
-                frame,
-                [*names, *target_names, "_zk_weight"]
-                if "_zk_weight" in frame
-                else [*names, *target_names],
-            )
-            parts = partition_groups(frame, by, merged)
-
-            def train(df: pl.DataFrame) -> EstimatorSet:
-                excluded = select_relevant(self.features, df, panel.target)
-                encoder = Encoder.fit(
-                    df,
-                    tuple(n for n in names if n not in excluded),
-                    self,
-                    column_major=self._column_major,
-                )
-                X, _ = encoder.encode(df)
-                y = self.labels(df, target_names)
-                weights = df["_zk_weight"].to_numpy() if "_zk_weight" in df else None
-                validation = None
-                if self.early_stopping is not None:
-                    start = df["__step"].to_numpy()
-                    end = start + len(target_names) - 1
-                    holdout = positive_steps(self.early_stopping.h, panel.freq)
-                    gap = steps(self.early_stopping.gap, panel.freq)
-                    validation = (end <= -(holdout + gap), start > -holdout)
-                args = (self, encoder, X, y, weights, validation)
-                return EstimatorSet(
-                    encoder,
-                    fit_estimator(*args),
-                    {q: fit_estimator(*args, q=q) for q in quantiles or ()},
-                )
-
-            if len(parts) > 1:
-                with ThreadPoolExecutor() as pool:
-                    trained = list(pool.map(train, parts.values()))
-            else:
-                trained = [train(frame)]
-            for key, model in zip(parts, trained, strict=True):
-                payload.models[clamp, key] = model
-        return payload
+        merged = pooled_groups(panel, self.by, self.min_series)
+        fitted = FittedTabular(self, h, names, plan, merged, panel)
+        fit_groups(fitted, quantiles or ())
+        return fitted
 
     def predict_steps(
         self,

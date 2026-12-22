@@ -134,7 +134,7 @@ def lag_frame(
 
     # For single keys, a lazy scalar predicate selects exactly one branch.
     # An already sorted source avoids grouping, sorting and list copies.
-    base = panel._masked if panel._masked is not None else panel.frame
+    base = panel._unsorted
     fast = None
     if len(panel.keys) == 1:
         key = pl.col(panel.keys[0])

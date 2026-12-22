@@ -4,35 +4,33 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from pathlib import Path
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Self, TypedDict, Unpack, overload
 
 import polars as pl
 from attrs import evolve, field, frozen
 
 from .. import uncertainty as unc
-from ..base.batches import inputs as model_inputs
-from ..base.frames import Frame, subset
-from ..base.frames import quantiles as levels
-from ..evaluation import backtest
 from ..features import has_across
+from ..frames import Frame
+from ..frames import quantiles as levels
+from ..frames.batches import subset
+from ..models.capabilities import inputs as model_inputs
 from ..models.combined import BaseNamedModel
+from ..models.dispatch import is_local, transforms
 from ..models.tabular import Tabular
-from ..panel import Length, Panel, steps
+from ..panel import Length, Panel
 from ..preprocessing import Stage, preprocess
 from ..splits import Split, cv_split
 from ..transforms import plan_transforms
-from .engine import FittedModel, transforms
 from .fitted import Fitted
-from .local import local
 from .origin import horizon, prepare
-from .planning import Calibrated, FitPlan, inner_fits
-from .reports import fit_report
+from .planning import Calibrated, FitPlan, inner_fits, order_models
+from .training import fit_models
 
 if TYPE_CHECKING:
     from ..adjustments import Adjustment
     from ..hierarchy import Reconciliation
-    from .engine import Model, Trainable
+    from ..models.dispatch import Model, Trainable
 
 
 class Settings(TypedDict, total=False):
@@ -44,31 +42,6 @@ class Settings(TypedDict, total=False):
     adjustments: Iterable[Adjustment | Reconciliation]
     fallback: Trainable | None
     min_history: Length | None
-
-
-def order_models(models: Mapping[str, Model]) -> Mapping[str, Model]:
-    """Keep declaration order except where a member must precede its ensemble."""
-    if not models or not all(isinstance(n, str) and n for n in models):
-        raise ValueError("Forecaster needs at least one named model")
-    ordered = {}
-    visiting = set()
-
-    def visit(name: str) -> None:
-        if name in ordered:
-            return
-        if name not in models:
-            raise ValueError(f"unknown ensemble member {name!r}, include it in models")
-        if name in visiting:
-            raise ValueError(f"circular ensemble dependency for {name!r}")
-        visiting.add(name)
-        for member in getattr(models[name], "members", ()):
-            visit(member)
-        visiting.remove(name)
-        ordered[name] = models[name]
-
-    for name in models:
-        visit(name)
-    return MappingProxyType(ordered)
 
 
 @frozen(kw_only=True, slots=False)
@@ -122,11 +95,11 @@ class Forecaster:
                 raise ValueError(
                     f"{name} needs distinct transform names. Set name= on repeated stages"
                 )
-            if any(getattr(s, "differenced", False) for s in stages):
-                if self.uncertainty._model_intervals or getattr(m, "steps", None):
-                    raise ValueError(
-                        f"{name} diff requires conformal or bootstrap and contiguous forecast steps"
-                    )
+            differenced = any(getattr(s, "differenced", False) for s in stages)
+            if differenced and (self.uncertainty._model_intervals or getattr(m, "steps", None)):
+                raise ValueError(
+                    f"{name} diff requires conformal or bootstrap and contiguous forecast steps"
+                )
             if not isinstance(m, BaseNamedModel):
                 self.uncertainty.check_model(name, m)
         if any(s.reconciles for s in self.adjustments[:-1]):
@@ -143,7 +116,7 @@ class Forecaster:
     @property
     def is_local(self) -> bool:
         """Whether every trained model is local."""
-        return all(local(m) for m in self.models.values() if not isinstance(m, BaseNamedModel))
+        return all(is_local(m) for m in self.models.values() if not isinstance(m, BaseNamedModel))
 
     @property
     def reconciles(self) -> bool:
@@ -225,14 +198,16 @@ class Forecaster:
                 yield stage, stage.calibration(self), cv_split(stage.cv, horizon)
 
     def _bind(self, panel: Panel, q: tuple[float, ...]) -> None:
-        self.inputs(panel)
         allowed = {*panel.keys, *panel.static, "step"}
         for stage in (self.uncertainty, *self.adjustments):
             if set(getattr(stage, "by", ())) - allowed:
                 raise ValueError(f"{stage.kind} by= must use keys, static columns or step")
         for name, m in self.models.items():
-            if isinstance(m, BaseNamedModel) and set(getattr(m, "by", ())) - allowed:
-                raise ValueError(f"{name} by= must use keys, static columns or step")
+            if isinstance(m, BaseNamedModel):
+                if set(getattr(m, "by", ())) - allowed:
+                    raise ValueError(f"{name} by= must use keys, static columns or step")
+                continue
+            model_inputs(m, panel)
             cap = getattr(m, "capabilities", None)
             if self.uncertainty._native and q and cap is not None and not cap.quantiles:
                 raise ValueError(
@@ -255,54 +230,7 @@ class Forecaster:
         n = horizon(h, panel)
         history, profile = prepare(panel, self.preprocessing)
         result = Fitted(self, panel, history, n, q)
-        threshold = steps(self.min_history or 0, history.freq)
-        short = profile.filter(pl.col("length") < threshold).select(history.keys)
-        regular = profile.filter(pl.col("length") >= threshold).select(history.keys)
-
-        for name, model in self.models.items():
-            if isinstance(model, BaseNamedModel):
-                eligible = profile.select(history.keys) if self.fallback is not None else regular
-                if self.fallback is None and len(short):
-                    result._reports.append(fit_report(short, name, model, "skipped", "min_history"))
-                if eligible.is_empty():
-                    continue
-                result._reports.append(fit_report(eligible, name, model))
-                if model.learned:
-                    inner, schedule = model.calibration(self, n)
-                    bt = backtest(inner, panel, schedule)
-                    state = model.fit_members(
-                        bt.filter(pl.col("model").is_in(model.members)), panel
-                    )
-                    if isinstance(state, pl.DataFrame):
-                        result.state[name] = state
-                    else:
-                        result._meta[name] = state
-                continue
-
-            result._fits[name] = []
-            if len(short):
-                result._substitute(name, short, "min_history")
-            if regular.is_empty():
-                continue
-            try:
-                fit = FittedModel.train(model, history, n, model_q, regular if len(short) else None)
-            except Exception:
-                if self.fallback is None:
-                    raise
-                # Isolate failures so a bad series cannot replace its neighbors.
-                for keys in regular.iter_slices(1):
-                    try:
-                        fit = FittedModel.train(model, history, n, model_q, keys)
-                    except Exception as error:
-                        result._substitute(name, keys, str(error))
-                    else:
-                        result._record(name, fit, keys)
-            else:
-                result._record(name, fit, regular)
-
-        for stage, inner, schedule in self.calibrations(n):
-            bt = backtest(inner, panel, schedule).drop_nulls(["actual", "pred"])
-            result.state[stage.kind] = stage.fit(bt, history)
+        fit_models(result, profile, model_q)
         return result
 
     @overload
@@ -333,7 +261,8 @@ class Forecaster:
     ) -> Frame:
         """Fit and predict, restricting independent series before training."""
         local_fit = (
-            self.is_local
+            where is not None
+            and self.is_local
             and not self.uses_multiple_series
             and not self.preprocessing
             and not self.adjustments

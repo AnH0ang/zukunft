@@ -9,7 +9,7 @@ import polars as pl
 from attrs import asdict, evolve, frozen
 
 from ... import uncertainty
-from ...base.frames import qcols
+from ...frames import qcols
 from ...panel import Panel
 from ...splits import Split, cv_split
 

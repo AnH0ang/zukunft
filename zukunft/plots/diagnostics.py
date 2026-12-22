@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Unpack
 import polars as pl
 
 from .. import metrics
-from ..base.frames import Frame, Names, qcols
 from ..evaluation import evaluate
+from ..frames import Frame, Names, qcols
 from .charts import altair, axis, bars, chart, line, series_color, trajectory
 from .data import ForecastData, PlotOptions, Selection, plot_data, require
 

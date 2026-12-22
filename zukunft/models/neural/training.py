@@ -13,7 +13,7 @@ from torch import Tensor
 from torch.nn import functional as F
 from torch.utils.data import DataLoader
 
-from ...base.frames import qname
+from ...frames import qname
 from ...panel import Panel, Roles, steps
 from .base import _DIST, Neural
 from .module import ForecastModule

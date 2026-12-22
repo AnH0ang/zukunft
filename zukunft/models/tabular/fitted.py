@@ -9,6 +9,7 @@ import numpy as np
 import polars as pl
 from attrs import define, field
 
+from ...frames import qname
 from ...panel import Panel
 from .estimators import Encoder, adapter
 from .frames import GroupKey, partition_groups, validate_finite
@@ -34,12 +35,12 @@ class EstimatorSet:
             result = adapter(model).predict(X)
             return result if result.ndim == 1 else result[:, index]
 
-        result = pl.DataFrame({"pred": values(self.point), "unseen": unseen})
+        columns = {"pred": values(self.point), "unseen": unseen}
         for q in qs:
             if q not in self.quantiles:
                 raise ValueError(f"Quantile {q} was not fitted, include it during fit")
-            result = result.with_columns(pl.Series(f"q{round(q, 4)}", values(self.quantiles[q])))
-        return result
+            columns[qname(q)] = values(self.quantiles[q])
+        return pl.DataFrame(columns)
 
 
 @define(eq=False)
@@ -74,15 +75,16 @@ class FittedTabular:
     def importance(self) -> pl.DataFrame:
         """Sum absolute importances by forecast step and source feature."""
         rows = []
-        for (clamp, _), m in self.models.items():
-            value = getattr(m.point, "feature_importances_", getattr(m.point, "coef_", None))
+        for (clamp, _), model in self.models.items():
+            value = getattr(
+                model.point, "feature_importances_", getattr(model.point, "coef_", None)
+            )
             if value is None:
                 continue
             coeff = np.abs(np.atleast_2d(value))
             for i, step in enumerate(self.spec.importance_steps(self, clamp)):
-                for name, score in zip(
-                    m.encoder.columns, coeff[min(i, len(coeff) - 1)], strict=True
-                ):
+                scores = coeff[min(i, len(coeff) - 1)]
+                for name, score in zip(model.encoder.columns, scores, strict=True):
                     rows.append((step, name, float(score)))
         raw = pl.DataFrame(
             rows,

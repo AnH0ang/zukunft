@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Protocol
 import polars as pl
 from attrs import frozen
 
-from ...base import Capabilities
 from ...panel import Panel
+from ..capabilities import Capabilities
 from .base import _COVARIATES, _TARGET_ONLY, Pretrained, checkpoint_config, target_values
 from .outputs import ForecastArray, prediction_frame
 

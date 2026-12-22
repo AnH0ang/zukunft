@@ -9,9 +9,9 @@ import numpy as np
 import polars as pl
 from attrs import field, frozen, validators
 
-from ...base import Capabilities
 from ...features import RecursiveFeatures, featurize, lag_names
 from ...panel import Panel
+from ..capabilities import Capabilities
 from .base import Tabular
 from .estimators import adapter
 from .fitted import EstimatorSet, FittedTabular
@@ -19,7 +19,18 @@ from .frames import positive_steps, training_grid, validate_finite
 
 if TYPE_CHECKING:
     from ...forecaster.engine import FittedModel
-    from ...forecaster.paths import PathSampler
+    from ...uncertainty.sampling import PathSampler
+
+
+def _same_values(full: pl.Series, tail: pl.Series) -> bool:
+    if full.equals(tail):
+        return True
+    if not full.dtype.is_float() or not full.is_null().equals(tail.is_null()):
+        return False
+    # Floating rolling sums can differ by a few rounding units when
+    # an earlier value enters and leaves the full-history window.
+    eps = np.finfo(np.float32 if full.dtype == pl.Float32 else np.float64).eps
+    return full.is_close(tail, rel_tol=float(16 * eps), nans_equal=True).all()
 
 
 @frozen(kw_only=True, slots=False)
@@ -117,16 +128,6 @@ class Recursive(Tabular):
         training = p.replace(frame=history)
         matrix = self.feature_inputs(training, names, 1).collect(engine="in-memory")
 
-        def agrees(full: pl.Series, tail: pl.Series) -> bool:
-            if full.equals(tail):
-                return True
-            if not full.dtype.is_float() or not full.is_null().equals(tail.is_null()):
-                return False
-            # Floating rolling sums can differ by a few rounding units when
-            # an earlier value enters and leaves the full-history window.
-            eps = np.finfo(np.float32 if full.dtype == pl.Float32 else np.float64).eps
-            return full.is_close(tail, rel_tol=float(16 * eps), nans_equal=True).all()
-
         if complete:
             # Validated expanding histories have one observation at each
             # timestamp through step zero, including shorter series.
@@ -135,8 +136,7 @@ class Recursive(Tabular):
             retained = bounded.filter(pl.col("__step") <= 0)
             last = (retained["__step"] == 0).arg_true()
         else:
-            # For series ending before the cutoff, index the last actual
-            # row in each run, rather than assuming it is at step zero.
+            # A series may end before the cutoff. Find its last actual row.
             key = pl.col(p.keys[0]) if len(p.keys) == 1 else pl.struct(p.keys)
             ends = history.select(
                 key.rle().struct.field("len").cast(pl.Int64).cum_sum() - 1
@@ -154,7 +154,7 @@ class Recursive(Tabular):
             .gather(last)
             .collect(engine="in-memory")
         )
-        if not all(agrees(full[c], tail[c]) for c in full.columns):
+        if not all(_same_values(full[c], tail[c]) for c in full.columns):
             raise ValueError(
                 "Recursive lookback changes the last feature row, increase lookback or use None"
             )
@@ -179,7 +179,8 @@ class Recursive(Tabular):
         ids = [*panel.keys, panel.time]
         names = list(model.encoder.names)
         backend = adapter(model.point)
-        forecast = np.empty((len(lagged.first), h))
+        series = len(lagged.first)
+        forecast = np.empty((series, h))
         for s in range(1, h + 1):
             frame = lagged.rows(names, s)
             if all(dtype.is_float() for dtype in frame.dtypes):
@@ -193,7 +194,7 @@ class Recursive(Tabular):
                 X, _ = model.encoder.encode(frame)
             values = backend.predict(X)
             predicted = values if values.ndim == 1 else values[:, 0]
-            if predicted.shape != (len(lagged.first),):
+            if predicted.shape != (series,):
                 raise ValueError("Recursive estimator must return one prediction per series")
             forecast[:, s - 1] = predicted
             lagged.update(s, h, pl.Series("pred", predicted))
@@ -204,6 +205,30 @@ class Recursive(Tabular):
         )
         positions = pl.int_ranges(lagged.first, lagged.first + h, eager=True).explode()
         return ids_frame[positions].with_columns(pl.Series("pred", forecast.ravel()))
+
+    def _step_features(
+        self,
+        panel: Panel,
+        grid: pl.DataFrame,
+        names: list[str],
+        step: int,
+        lookback: int | None,
+    ) -> pl.DataFrame:
+        """Rebuild the feature grid for plans that cannot update lags in place."""
+        if lookback is not None:
+            keep = lookback + step - 1 if self.observed == "hold" else lookback
+            history = grid.filter(pl.col("__step") < step).group_by(panel.keys).tail(keep)
+            future = grid.filter(pl.col("__step") >= step)
+            grid = pl.concat([history, future]).sort(*panel.keys, panel.time)
+        # Both plans order rows by key and time.
+        positions = (grid["__step"] == step).arg_true()
+        current = panel.replace(frame=grid.drop("__step"))
+        return (
+            featurize(current, self.features, observed_step=step, ordered=True)
+            .select(names)
+            .gather(positions)
+            .collect()
+        )
 
     def predict_steps(
         self,
@@ -235,22 +260,7 @@ class Recursive(Tabular):
             if lagged is not None:
                 frame = lagged.rows(names, s)
             else:
-                working = grid
-                if lookback is not None:
-                    keep = lookback
-                    if self.observed == "hold":
-                        keep += s - 1
-                    history = grid.filter(pl.col("__step") < s).group_by(panel.keys).tail(keep)
-                    working = pl.concat([history, grid.filter(pl.col("__step") >= s)]).sort(ids)
-                p = panel.replace(frame=working.drop("__step").lazy())
-                # featurize and indexed both guarantee key/time ordering.
-                positions = (working["__step"] == s).arg_true()
-                frame = (
-                    featurize(p, self.features, observed_step=s, ordered=True)
-                    .select(names)
-                    .gather(positions)
-                    .collect()
-                )
+                frame = self._step_features(panel, grid, names, s, lookback)
             preds = fitted.predict_groups(frame, ids, 1, quantiles)
             if errors is not None:
                 preds = (

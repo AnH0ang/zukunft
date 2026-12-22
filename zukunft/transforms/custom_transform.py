@@ -8,7 +8,7 @@ from typing import Protocol
 import polars as pl
 from attrs import field, frozen
 
-from ..base.frames import expr_eq
+from ..frames import expr_eq
 from ..panel import Panel
 from .base import Stage
 

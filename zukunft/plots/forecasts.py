@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
-from ..base.frames import Frame, Names
+from ..frames import Frame, Names
 from .charts import forecast_lines, line
 from .data import ForecastData, PathOptions, PlotOptions, Selection, plot_data, require
 

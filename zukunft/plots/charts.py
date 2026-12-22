@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..base.frames import qcols
+from ..frames import qcols
 from .data import require
 
 if TYPE_CHECKING:

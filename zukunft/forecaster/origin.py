@@ -7,6 +7,7 @@ from collections.abc import Sequence
 import polars as pl
 
 from ..panel import Length, Panel, steps
+from ..panel.grid import future_rows
 from ..preprocessing import Stage, preprocess
 
 
@@ -53,31 +54,19 @@ def missing(panel: Panel, h: int, grid: pl.DataFrame | None = None) -> pl.DataFr
         )
     # Restrict the lookup to the actual forecast grid. A timestamp between
     # grid points can have the same integer step as a requested timestamp.
-    source = panel._masked if panel._masked is not None else panel.frame
-    if panel.cutoff not in (None, "series", "latest"):
-        source = source.filter(pl.col(panel.time) > pl.lit(panel.cutoff).cast(panel.dtype))
+    source = future_rows(panel)
     expected = panel.future(h) if grid is None else grid.lazy()
     future = expected.select(*idx, pl.col("step").alias("__step")).join(
         source.select(*idx, *panel.known), on=idx, how="left", nulls_equal=True
     )
-    return (
-        pl.concat(
-            [
-                future.filter(
-                    pl.col(c).is_null()
-                    & (pl.col("__step") <= panel.lead.get(c, h))
-                    & (
-                        (pl.col("level") == "/".join(panel._hierarchy.levels[-1]))
-                        if c in panel._omitted and panel._hierarchy is not None
-                        else pl.lit(True)
-                    )
-                ).select(*idx, pl.lit(c).alias("column"))
-                for c in panel.known
-            ]
-        )
-        .sort(*idx, "column")
-        .collect()
-    )
+    missing_values = []
+    for column in panel.known:
+        required = pl.col("__step") <= panel.lead.get(column, h)
+        if column in panel._omitted and panel._hierarchy is not None:
+            required &= pl.col("level") == "/".join(panel._hierarchy.levels[-1])
+        rows = future.filter(required & pl.col(column).is_null())
+        missing_values.append(rows.select(*idx, pl.lit(column).alias("column")))
+    return pl.concat(missing_values).sort(*idx, "column").collect()
 
 
 def future_grid(panel: Panel, h: int, reports: Sequence[pl.DataFrame]) -> pl.DataFrame:

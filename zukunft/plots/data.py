@@ -8,8 +8,8 @@ from typing import TYPE_CHECKING, Literal, TypedDict
 import polars as pl
 
 from .. import metrics
-from ..base.frames import Frame, Names, name_tuple
 from ..evaluation import evaluate
+from ..frames import Frame, Names, name_tuple
 from ..panel import Panel
 
 if TYPE_CHECKING:

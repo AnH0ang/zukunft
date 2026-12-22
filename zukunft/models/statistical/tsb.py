@@ -4,7 +4,9 @@ from __future__ import annotations
 
 from attrs import field, frozen
 
-from .base import Settings, Statistical, smoothing_weight
+from .base import Statistical
+from .kernels import Settings
+from .parameters import smoothing_weight
 
 
 @frozen

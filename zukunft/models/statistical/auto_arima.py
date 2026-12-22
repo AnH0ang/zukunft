@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from attrs import field, frozen
 
-from .base import BaseRegression, positive_integer
+from .base import BaseRegression
+from .parameters import positive_integer
 
 
 @frozen

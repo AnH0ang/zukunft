@@ -1,61 +1,27 @@
-"""Shared season handling and Polars execution for local statistical models."""
+"""Local statistical models with one fitted state per series."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from statistics import NormalDist
 from typing import TYPE_CHECKING, ClassVar, Self
 
 import polars as pl
 from attrs import Attribute, asdict, evolve, field, filters, frozen
-from polars.plugins import register_plugin_function
 
-from ...base import Capabilities
-from ...base.batches import history, restrict
-from ...base.expressions import PLUGIN_PATH
-from ...base.frames import name_tuple, qname
-from ...base.frames import quantiles as normalize_quantiles
-from ...panel import Length, Panel, steps
+from ...frames import name_tuple
+from ...frames import quantiles as normalize_quantiles
+from ...panel import Panel
+from ..capabilities import Capabilities
+from . import simulation
+from .kernels import Settings, forecast_plan, kernel_expr
+from .parameters import Durations, Lengths, normalize_lengths, period_size, resolve_lengths
 
 if TYPE_CHECKING:
     from ...forecaster.engine import FittedModel
-    from ...forecaster.paths import PathSampler
     from ...transforms import TransformStage
+    from ...uncertainty.sampling import PathSampler
 
-Lengths = Length | tuple[Length, ...]
-type Durations = dict[str, int | tuple[int, ...]]
-type Settings = dict[str, float | str | None | Sequence[float | str]]
 _KERNEL_FIELDS = filters.exclude("season", "transforms", "known")
-
-
-def normalize_lengths(value: Length | Sequence[Length]) -> Lengths:
-    """Freeze explicit periods while retaining scalar orders and durations."""
-    return value if isinstance(value, (str, int)) else tuple(value)
-
-
-def positive_integer(_: object, attribute: Attribute[int], value: int) -> None:
-    """Require a positive integer order or count, excluding booleans."""
-    if type(value) is not int or value < 1:
-        raise ValueError(f"{attribute.name} requires a positive integer")
-
-
-def smoothing_weight(_: object, attribute: Attribute, value: float | None) -> None:
-    """Keep specified smoothing weights in the closed unit interval."""
-    if value is not None and not 0 <= value <= 1:
-        raise ValueError(f"{attribute.name} must be between 0 and 1")
-
-
-def kernel_expr(name: str, args: list[pl.Expr], settings: Settings) -> pl.Expr:
-    """Register a grouped or batched expression for a statistical kernel."""
-    batched = name.endswith("_batch")
-    return register_plugin_function(
-        plugin_path=PLUGIN_PATH,
-        args=args,
-        function_name=name,
-        kwargs=settings,
-        returns_scalar=not batched,
-        is_elementwise=batched,
-    )
 
 
 @frozen(kw_only=True)
@@ -90,7 +56,7 @@ class Statistical:
         if isinstance(season, tuple) and not self._multiple_seasons:
             raise ValueError(f"{type(self).__name__} requires an integer season")
         periods = season if isinstance(season, tuple) else (season,)
-        if not periods or any(steps(x, x if isinstance(x, str) else "1i") < 1 for x in periods):
+        if not periods or any(period_size(period) < 1 for period in periods):
             raise ValueError("season requires positive integer periods")
         if len(set(periods)) != len(periods):
             raise ValueError("season requires distinct periods")
@@ -108,12 +74,9 @@ class Statistical:
 
     def durations(self, freq: str) -> Durations:
         """Resolve seasonal durations to integer steps at the panel frequency."""
-        changes: Durations = {}
-        if isinstance(self.season, str):
-            changes["season"] = steps(self.season, freq)
-        elif isinstance(self.season, tuple):
-            changes["season"] = tuple(steps(value, freq) for value in self.season)
-        return changes
+        if isinstance(self.season, int):
+            return {}
+        return {"season": resolve_lengths(self.season, freq)}
 
     def settings(self) -> Settings:
         """Encode model parameters for the Rust kernel."""
@@ -122,12 +85,6 @@ class Statistical:
         args["differenced"] = any(getattr(stage, "differenced", False) for stage in self.transforms)
         args["periods"] = list(self.season) if isinstance(self.season, tuple) else [self.season]
         return args
-
-    def fit_frame(
-        self, history: pl.DataFrame, keys: Sequence[str], time: str, target: str
-    ) -> pl.DataFrame:
-        """Fit each series and collect one state row per key."""
-        return self.fit_state(history, keys, time, target, None)
 
     @property
     def batchable(self) -> bool:
@@ -166,21 +123,11 @@ class Statistical:
             raise ValueError("A local model needs at least one series")
         return pl.concat(parts).sort(*keys)
 
-    def _with_fitted(self, state: pl.DataFrame, keys: Sequence[str]) -> pl.DataFrame:
-        if "__deferred_history" not in state:
-            return state
-        fit = kernel_expr("fit_batch", [pl.col("__deferred_history")], self.settings())
-        return state.select(*keys, fit.alias("__fit")).unnest("__fit")
-
-    def predict_grid(self, state: pl.DataFrame, grid: pl.DataFrame, h: int) -> pl.DataFrame:
-        """Exploit an already ordered, full-horizon grid with one state per series."""
-        args = [pl.col("__state"), pl.repeat(h, pl.len(), dtype=pl.UInt32)]
-        result = kernel_expr("predict_batch", args, self.settings())
-        try:
-            pred = state.select(result.struct.field("pred")).explode("pred")
-        except pl.exceptions.PolarsError as e:
-            raise ValueError(f"{type(self).__name__} predict failed. {e}") from e
-        return grid.hstack(pred)
+    def fit_frame(
+        self, history: pl.DataFrame, keys: Sequence[str], time: str, target: str
+    ) -> pl.DataFrame:
+        """Fit each series and collect one state row per key."""
+        return self.fit_state(history, keys, time, target, None)
 
     def update_frame(
         self,
@@ -215,129 +162,11 @@ class Statistical:
         except pl.exceptions.PolarsError as e:
             raise ValueError(f"{type(self).__name__} fit failed. {e}") from e
 
-    def predict_frame(
-        self,
-        state: pl.DataFrame,
-        future: pl.DataFrame,
-        keys: Sequence[str],
-        time: str,
-        quantiles: Sequence[float] | None = None,
-        *,
-        components: bool = False,
-    ) -> pl.DataFrame:
-        """Forecast at the timestamps of each series in future."""
-        if components and not self._components:
-            raise ValueError(f"{type(self).__name__} does not expose components")
-        levels = list(normalize_quantiles(quantiles))
-        if levels:
-            state = self._with_fitted(state, keys)
-        states = state.lazy().select(*keys, "__state")
-        native: list[str] = [] if self.batchable else [f"__q_{i}" for i in range(len(levels))]
-        if self.batchable:
-            args = [pl.col("__state"), pl.col(time).list.len().cast(pl.UInt32)]
-            expr = kernel_expr("predict_batch", args, self.settings()).alias("__result")
-            grouped = (
-                future.lazy()
-                .group_by(*keys)
-                .agg(pl.col(time).sort())
-                .join(states, on=keys, how="left", nulls_equal=True)
-                .select(*keys, time, expr)
-            )
-        else:
-            args = [
-                pl.col("__state"),
-                *(pl.col(c).cast(pl.Float64).sort_by(time) for c in self.known),
-            ]
-            settings = {**self.settings(), "quantiles": levels}
-            expr = kernel_expr("predict_model", args, settings).alias("__result")
-            grouped = (
-                future.lazy()
-                .join(states, on=keys, how="left", nulls_equal=True)
-                .group_by(*keys)
-                .agg(pl.col(time).sort(), expr)
-            )
-        plan = grouped.unnest("__result").explode(
-            time, "pred", "__sd", "seasonal", "covariates", *native
-        )
-        if components:
-            plan = plan.select(
-                *keys,
-                time,
-                (pl.col("pred") - pl.col("seasonal") - pl.col("covariates")).alias("trend"),
-                "seasonal",
-                "covariates",
-            )
-        else:
-            plan = plan.select(
-                *keys,
-                time,
-                "pred",
-                *[
-                    (
-                        pl.col(native[i])
-                        if native
-                        else pl.col("pred") + NormalDist().inv_cdf(q) * pl.col("__sd")
-                    ).alias(qname(q))
-                    for i, q in enumerate(levels)
-                ],
-            )
-        try:
-            return plan.sort(*keys, time).collect()
-        except pl.exceptions.PolarsError as e:
-            raise ValueError(f"{type(self).__name__} predict failed. {e}") from e
-
-    def sample_paths(
-        self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
-    ) -> pl.DataFrame:
-        """Generate forecast trajectories from the fitted states and sampled errors."""
-        from ...transforms import apply_transforms, invert_transforms
-
-        innovations = sampler.innovations(fit, base)
-        p, h = sampler.panel, sampler.h
-        ids = [*p.keys, p.time]
-        panel = restrict(p, fit.keys)
-        scaled = fit.panel
-        state = fit.data
-        if sampler.update:
-            scaled = apply_transforms(self.transforms, panel, fit.states)
-            training = history(scaled, self.inputs(scaled))
-            state = self.update_frame(state, training, p.keys, p.time, p.target)
-        if self.transforms:
-            future = (
-                scaled.extend(h)
-                .indexed()
-                .filter(pl.col("__step").is_between(1, h))
-                .select(*ids, *self.known)
-                .collect()
-            )
-            point = self.predict_frame(state, future, p.keys, p.time)
-            base = base.drop("pred").join(point, on=ids, nulls_equal=True)
-        offsets = self.propagate(state, innovations, p.keys, p.time, h)
-        paths = (
-            base.join(offsets, on=ids, nulls_equal=True)
-            .with_columns((pl.col("pred") + pl.col("error")).alias("pred"))
-            .drop("error")
-        )
-        return invert_transforms(self.transforms, paths, fit.states, panel)
-
-    def propagate(
-        self, state: pl.DataFrame, innovations: pl.DataFrame, keys: Sequence[str], time: str, h: int
-    ) -> pl.DataFrame:
-        """Propagate innovations through each fitted series over the forecast horizon."""
-        settings = {**self.settings(), "horizon": h}
-        expr = register_plugin_function(
-            plugin_path=PLUGIN_PATH,
-            args=[pl.col("__state"), pl.col("error")],
-            function_name="propagate",
-            kwargs=settings,
-        )
-        return (
-            innovations.lazy()
-            .join(state.lazy().select(*keys, "__state"), on=keys, how="left", nulls_equal=True)
-            .with_columns(expr.over(keys, order_by=["sample", time]).alias("error"))
-            .drop("__state")
-            .collect()
-        )
+    def _with_fitted(self, state: pl.DataFrame, keys: Sequence[str]) -> pl.DataFrame:
+        if "__deferred_history" not in state:
+            return state
+        fit = kernel_expr("fit_batch", [pl.col("__deferred_history")], self.settings())
+        return state.select(*keys, fit.alias("__fit")).unnest("__fit")
 
     def insample_frame(
         self, state: pl.DataFrame, history: pl.DataFrame, keys: Sequence[str], time: str
@@ -355,6 +184,50 @@ class Statistical:
             .sort(*keys, time)
             .collect()
         )
+
+    def predict_grid(self, state: pl.DataFrame, grid: pl.DataFrame, h: int) -> pl.DataFrame:
+        """Exploit an already ordered, full-horizon grid with one state per series."""
+        args = [pl.col("__state"), pl.repeat(h, pl.len(), dtype=pl.UInt32)]
+        result = kernel_expr("predict_batch", args, self.settings())
+        try:
+            pred = state.select(result.struct.field("pred")).explode("pred")
+        except pl.exceptions.PolarsError as e:
+            raise ValueError(f"{type(self).__name__} predict failed. {e}") from e
+        return grid.hstack(pred)
+
+    def predict_frame(
+        self,
+        state: pl.DataFrame,
+        future: pl.DataFrame,
+        keys: Sequence[str],
+        time: str,
+        quantiles: Sequence[float] | None = None,
+        *,
+        components: bool = False,
+    ) -> pl.DataFrame:
+        """Forecast at the timestamps of each series in future."""
+        if components and not self._components:
+            raise ValueError(f"{type(self).__name__} does not expose components")
+        levels = normalize_quantiles(quantiles)
+        if levels:
+            state = self._with_fitted(state, keys)
+        plan = forecast_plan(self, state, future, keys, time, levels, components)
+        try:
+            return plan.sort(*keys, time).collect()
+        except pl.exceptions.PolarsError as e:
+            raise ValueError(f"{type(self).__name__} predict failed. {e}") from e
+
+    def sample_paths(
+        self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
+    ) -> pl.DataFrame:
+        """Generate forecast trajectories from the fitted states and sampled errors."""
+        return simulation.sample_paths(self, sampler, fit, base)
+
+    def propagate(
+        self, state: pl.DataFrame, innovations: pl.DataFrame, keys: Sequence[str], time: str, h: int
+    ) -> pl.DataFrame:
+        """Propagate innovations through each fitted series over the forecast horizon."""
+        return simulation.propagate(self.settings(), state, innovations, keys, time, h)
 
 
 @frozen(kw_only=True)

@@ -12,7 +12,7 @@ from .base import Statistical
 
 if TYPE_CHECKING:
     from ...forecaster.engine import FittedModel
-    from ...forecaster.paths import PathSampler
+    from ...uncertainty.sampling import PathSampler
 
 
 @frozen

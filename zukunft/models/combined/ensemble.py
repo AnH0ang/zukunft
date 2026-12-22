@@ -5,8 +5,8 @@ from __future__ import annotations
 import polars as pl
 from attrs import field, frozen
 
-from ...base.frames import Names, identity, name_tuple, qcols
 from ...evaluation import combine, weights
+from ...frames import Names, identity, name_tuple, qcols
 from ...metrics import Metric, mae
 from ...panel import Panel
 from ...splits import Split

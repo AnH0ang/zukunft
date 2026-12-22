@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 
 import polars as pl
 
-from ..base.expressions import numerical
-from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
+from ..frames.plugins import numerical
+from .expressions import Column, Params, calculate, feature_alias, input_expr, kernel_expr
 
 
 def approximate_entropy(x: Column, m: int, r: float) -> pl.Expr:
@@ -41,10 +40,7 @@ def approximate_entropy(x: Column, m: int, r: float) -> pl.Expr:
     >>> round(df.select(ts.approximate_entropy("value", m=2, r=0.2)).item(), 4)
     0.2877
     """
-    y = input_expr(x)
-    return (
-        numerical(y, "calculate", kind="approximate_entropy", params=json.dumps(dict(m=m, r=r)))
-    ).alias(feature_alias(x, "approximate_entropy", m=m, r=r))
+    return calculate(x, "approximate_entropy", m=m, r=r)
 
 
 def binned_entropy(x: Column, max_bins: int) -> pl.Expr:
@@ -73,10 +69,7 @@ def binned_entropy(x: Column, max_bins: int) -> pl.Expr:
     >>> round(df.select(ts.binned_entropy("value", 2)).item(), 4)
     0.673
     """
-    y = input_expr(x)
-    return (
-        numerical(y, "calculate", kind="binned_entropy", params=json.dumps(dict(max_bins=max_bins)))
-    ).alias(feature_alias(x, "binned_entropy", max_bins=max_bins))
+    return calculate(x, "binned_entropy", max_bins=max_bins)
 
 
 def cid_ce(x: Column, normalize: bool) -> pl.Expr:
@@ -139,10 +132,7 @@ def lempel_ziv_complexity(x: Column, bins: int) -> pl.Expr:
     >>> df.select(ts.lempel_ziv_complexity("value", 2)).item()
     0.6
     """
-    y = input_expr(x)
-    return (
-        numerical(y, "calculate", kind="lempel_ziv_complexity", params=json.dumps(dict(bins=bins)))
-    ).alias(feature_alias(x, "lempel_ziv_complexity", bins=bins))
+    return calculate(x, "lempel_ziv_complexity", bins=bins)
 
 
 def matrix_profile(
@@ -210,15 +200,7 @@ def permutation_entropy(x: Column, tau: int, dimension: int) -> pl.Expr:
     >>> round(df.select(ts.permutation_entropy("value", 1, 2)).item(), 4)
     0.6931
     """
-    y = input_expr(x)
-    return (
-        numerical(
-            y,
-            "calculate",
-            kind="permutation_entropy",
-            params=json.dumps(dict(tau=tau, dimension=dimension)),
-        )
-    ).alias(feature_alias(x, "permutation_entropy", tau=tau, dimension=dimension))
+    return calculate(x, "permutation_entropy", tau=tau, dimension=dimension)
 
 
 def query_similarity_count(
@@ -288,4 +270,4 @@ def sample_entropy(x: Column) -> pl.Expr:
     0.3365
     """
     y = input_expr(x)
-    return (numerical(y, "sample_entropy")).alias(feature_alias(x, "sample_entropy"))
+    return numerical(y, "sample_entropy").alias(feature_alias(x, "sample_entropy"))

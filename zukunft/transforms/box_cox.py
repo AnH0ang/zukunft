@@ -7,7 +7,7 @@ from collections.abc import Sequence
 import polars as pl
 from attrs import frozen
 
-from ..base.expressions import numerical
+from ..frames.plugins import numerical
 from ..panel import Names, Panel
 from .base import BasePointTransform, state_prefix
 

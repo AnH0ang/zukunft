@@ -33,7 +33,7 @@ def count_above(x: Column, t: float) -> pl.Expr:
     0.75
     """
     y = input_expr(x)
-    return ((y >= t).mean()).alias(feature_alias(x, "count_above", t=t))
+    return (y >= t).mean().alias(feature_alias(x, "count_above", t=t))
 
 
 def count_above_mean(x: Column) -> pl.Expr:
@@ -60,7 +60,7 @@ def count_above_mean(x: Column) -> pl.Expr:
     3
     """
     y = input_expr(x)
-    return ((y > y.mean()).sum()).alias(feature_alias(x, "count_above_mean"))
+    return (y > y.mean()).sum().alias(feature_alias(x, "count_above_mean"))
 
 
 def count_below(x: Column, t: float) -> pl.Expr:
@@ -89,7 +89,7 @@ def count_below(x: Column, t: float) -> pl.Expr:
     0.75
     """
     y = input_expr(x)
-    return ((y <= t).mean()).alias(feature_alias(x, "count_below", t=t))
+    return (y <= t).mean().alias(feature_alias(x, "count_below", t=t))
 
 
 def count_below_mean(x: Column) -> pl.Expr:
@@ -116,7 +116,7 @@ def count_below_mean(x: Column) -> pl.Expr:
     2
     """
     y = input_expr(x)
-    return ((y < y.mean()).sum()).alias(feature_alias(x, "count_below_mean"))
+    return (y < y.mean()).sum().alias(feature_alias(x, "count_below_mean"))
 
 
 def longest_strike_above_mean(x: Column) -> pl.Expr:
@@ -205,7 +205,7 @@ def number_crossing_m(x: Column, m: float) -> pl.Expr:
     2
     """
     y = input_expr(x)
-    return (((y > m) != (y.shift(1) > m)).sum()).alias(feature_alias(x, "number_crossing_m", m=m))
+    return ((y > m) != (y.shift(1) > m)).sum().alias(feature_alias(x, "number_crossing_m", m=m))
 
 
 def range_count(x: Column, min: float, max: float) -> pl.Expr:
@@ -236,8 +236,10 @@ def range_count(x: Column, min: float, max: float) -> pl.Expr:
     2
     """
     y = input_expr(x)
-    return (y.is_between(min, max, closed="left").sum()).alias(
-        feature_alias(x, "range_count", min=min, max=max)
+    return (
+        y.is_between(min, max, closed="left")
+        .sum()
+        .alias(feature_alias(x, "range_count", min=min, max=max))
     )
 
 
@@ -267,4 +269,4 @@ def value_count(x: Column, value: float) -> pl.Expr:
     2
     """
     y = input_expr(x)
-    return ((y == value).sum()).alias(feature_alias(x, "value_count", value=value))
+    return (y == value).sum().alias(feature_alias(x, "value_count", value=value))

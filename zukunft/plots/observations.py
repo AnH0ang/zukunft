@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
-from ..base.frames import Frame
+from ..frames import Frame
 from ..panel import Panel
 from .charts import altair, axis, chart, line, series_color
 from .data import ForecastData, PlotOptions, plot_data

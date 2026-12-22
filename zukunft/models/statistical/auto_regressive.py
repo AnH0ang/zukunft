@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from attrs import Attribute, field, frozen
 
-from ...panel import steps
-from .base import BaseRegression, Durations, Lengths, Settings, normalize_lengths
+from .base import BaseRegression
+from .kernels import Settings
+from .parameters import Durations, Lengths, normalize_lengths, period_size, resolve_lengths
 
 
 @frozen
@@ -39,25 +40,16 @@ class AutoRegressive(BaseRegression):
     @lags.validator
     def _validate_lags(self, _: Attribute, lags: Lengths) -> None:
         if isinstance(lags, str):
-            steps(lags, lags)
+            period_size(lags)
         elif isinstance(lags, int):
             if lags < 1:
                 raise ValueError("lags must be positive")
-        elif (
-            not lags
-            or any(steps(x, x if isinstance(x, str) else "1i") < 1 for x in lags)
-            or len(lags) != len(set(lags))
-        ):
+        elif not lags or any(period_size(x) < 1 for x in lags) or len(lags) != len(set(lags)):
             raise ValueError("lags requires distinct positive integers")
 
     def durations(self, freq: str) -> Durations:
         """Resolve target lag durations at the panel frequency."""
-        changes = super().durations(freq)
-        if isinstance(self.lags, (str, int)):
-            changes["lags"] = steps(self.lags, freq)
-        else:
-            changes["lags"] = tuple(steps(k, freq) for k in self.lags)
-        return changes
+        return {**super().durations(freq), "lags": resolve_lengths(self.lags, freq)}
 
     def settings(self) -> Settings:
         """Encode the requested autoregressive lags for the kernel."""

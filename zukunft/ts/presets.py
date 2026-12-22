@@ -141,7 +141,6 @@ _BASE = (
     sum_of_reoccurring_values,
     sum_of_reoccurring_data_points,
     ratio_value_number_to_time_series_length,
-    sample_entropy,
     benford_correlation,
 )
 
@@ -169,19 +168,16 @@ def minimal(x: Column) -> list[pl.Expr]:
     10
     """
     return [
-        fn(x)
-        for fn in (
-            sum_values,
-            median,
-            mean,
-            length,
-            standard_deviation,
-            variance,
-            root_mean_square,
-            maximum,
-            absolute_maximum,
-            minimum,
-        )
+        sum_values(x),
+        median(x),
+        mean(x),
+        length(x),
+        standard_deviation(x),
+        variance(x),
+        root_mean_square(x),
+        maximum(x),
+        absolute_maximum(x),
+        minimum(x),
     ]
 
 
@@ -208,7 +204,7 @@ def efficient(x: Column) -> list[pl.Expr]:
     >>> len(ts.efficient("y"))
     784
     """
-    out = [fn(x) for fn in _BASE if fn is not sample_entropy]
+    out = [fn(x) for fn in _BASE]
 
     def add[V: ParamValue](
         calculator: Callable[[Column, Sequence[Mapping[str, V]]], pl.Expr | list[pl.Expr]],

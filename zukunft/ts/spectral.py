@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Sequence
 
 import polars as pl
 
-from ..base.expressions import numerical
-from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
+from .expressions import Column, Params, calculate, kernel_expr
 
 
 def cwt_coefficients(
@@ -147,10 +145,7 @@ def fourier_entropy(x: Column, bins: int) -> pl.Expr:
     >>> round(df.select(ts.fourier_entropy("value", 2)).item(), 4)
     0.6365
     """
-    y = input_expr(x)
-    return (
-        numerical(y, "calculate", kind="fourier_entropy", params=json.dumps(dict(bins=bins)))
-    ).alias(feature_alias(x, "fourier_entropy", bins=bins))
+    return calculate(x, "fourier_entropy", bins=bins)
 
 
 def spkt_welch_density(

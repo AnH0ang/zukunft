@@ -13,8 +13,8 @@ import numpy as np
 import polars as pl
 from attrs import define, evolve, field, frozen
 
-from ...base import Capabilities
 from ...panel import Panel, steps
+from ..capabilities import Capabilities, role_inputs
 
 if TYPE_CHECKING:
     from ...transforms import TransformStage
@@ -98,11 +98,7 @@ class Pretrained[Backend](ABC):
 
     def inputs(self, panel: Panel) -> tuple[str, ...]:
         """Resolve the role columns read by this model."""
-        roles = self.capabilities
-        static = panel.static if roles.static else ()
-        known = panel.known if roles.known else ()
-        observed = panel.observed if roles.observed else ()
-        return (panel.target, *static, *known, *observed)
+        return role_inputs(self.capabilities, panel)
 
     def fit(
         self, panel: Panel, h: int, quantiles: Sequence[float] | None = None

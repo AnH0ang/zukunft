@@ -20,6 +20,14 @@ def positive_steps(value: int | str, freq: str) -> int:
     return n
 
 
+def pooled_groups(panel: Panel, by: Sequence[str], min_series: int) -> set[GroupKey]:
+    """Find groups with too few series to train their own estimator."""
+    if not by or min_series == 1:
+        return set()
+    counts = panel.frame.group_by(by).agg(pl.struct(panel.keys).n_unique().alias("_n"))
+    return set(counts.filter(pl.col("_n") < min_series).select(by).collect().iter_rows())
+
+
 def partition_groups(
     df: pl.DataFrame, by: Sequence[str], merged: set[GroupKey]
 ) -> dict[GroupKey, pl.DataFrame]:

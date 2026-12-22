@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 
 import polars as pl
 
-from ..base.expressions import numerical
+from ..frames.plugins import numerical
 
 Column = str | pl.Expr
 ParamValue = float | str | Sequence[float] | None
@@ -25,17 +25,18 @@ def feature_alias(x: Column, name: str, **params: ParamValue) -> str:
     return f"{base}__{name}" + "".join(f"__{k}_{v}" for k, v in sorted(params.items()))
 
 
+def calculate(x: Column, name: str, **params: ParamValue) -> pl.Expr:
+    """Pass the same parameters to the Rust calculator and its output name."""
+    expr = numerical(input_expr(x), "calculate", kind=name, params=json.dumps(params))
+    return expr.alias(feature_alias(x, name, **params))
+
+
 def kernel_expr(
     x: Column, name: str, params: Params, **kwargs: ParamValue
 ) -> pl.Expr | list[pl.Expr]:
-    """Build one named reduction per parameter mapping, applying shared defaults."""
-
-    def one(opts: Mapping[str, ParamValue]) -> pl.Expr:
-        args = {**kwargs, **opts}
-        y = input_expr(x)
-        expr = numerical(y, "calculate", kind=name, params=json.dumps(args))
-        return expr.alias(feature_alias(x, name, **args))
-
-    if params is None or isinstance(params, Mapping):
-        return one(params or {})
-    return [one(opts) for opts in params]
+    """Build one reduction per mapping, overriding shared defaults."""
+    if params is None:
+        return calculate(x, name, **kwargs)
+    if isinstance(params, Mapping):
+        return calculate(x, name, **{**kwargs, **params})
+    return [calculate(x, name, **{**kwargs, **opts}) for opts in params]

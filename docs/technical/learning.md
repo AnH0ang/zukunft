@@ -12,7 +12,8 @@ The implementation paths on this page are relative to `zukunft/models/`.
 ## Tabular strategies
 
 `tabular/base.py` constructs a training matrix from static and known columns
-plus the declared features. Targets and observed measurements can enter
+plus the declared features. `tabular/training.py` splits training rows by
+group and fits each group's estimators. Targets and observed measurements can enter
 through lags. Keys and timestamps identify rows. To inspect the inputs,
 use `forecaster.inputs(panel)` before fitting and
 `forecaster.training_frame(panel, name, step=...)` to see transformed

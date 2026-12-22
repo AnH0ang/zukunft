@@ -9,7 +9,7 @@ from typing import ClassVar, Self
 import polars as pl
 from attrs import evolve, field, frozen
 
-from ..base.frames import name_tuple, qcols
+from ..frames import name_tuple, qcols
 from ..panel import Names, Panel, resolve_names
 
 

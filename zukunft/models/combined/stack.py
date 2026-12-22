@@ -8,8 +8,8 @@ import numpy as np
 import polars as pl
 from attrs import frozen
 
-from ...base.frames import identity, qcols
 from ...evaluation import with_actual
+from ...frames import identity, qcols
 from ...panel import Panel
 from ...splits import Split
 from ..tabular.adapter import Estimator, Predictor

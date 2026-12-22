@@ -7,21 +7,22 @@ from pathlib import Path
 from typing import TYPE_CHECKING, overload
 
 import polars as pl
-from attrs import define, field
+from attrs import define, evolve, field
 
-from ..base.batches import batch_size
-from ..base.frames import Frame, finish, qcols, qname, sink_batches, subset
-from ..base.frames import quantiles as levels
-from ..evaluation import with_actual, with_static
+from ..evaluation import with_static
+from ..frames import Frame, qname
+from ..frames import quantiles as levels
+from ..frames.batches import batch_size, subset
+from ..frames.output import finish, sink_batches
 from ..models.combined import BaseNamedModel
-from ..panel import Length, Panel, offset
-from . import engine
+from ..panel import Length, Panel
+from . import persistence, prediction, reports
+from .engine import FittedModel
 from .origin import future_grid, horizon, missing, prepare
-from .reports import fit_report
 
 if TYPE_CHECKING:
     from ..models.tabular.adapter import Predictor
-    from .paths import Dependence, ErrorDistribution
+    from ..uncertainty.sampling import Dependence, ErrorDistribution
     from .procedure import Forecaster
 
 
@@ -63,53 +64,21 @@ class Fitted:
     h: int
     quantiles: tuple[float, ...]
     state: dict[str, pl.DataFrame] = field(factory=dict)
-    _fits: dict[str, list[engine.FittedModel]] = field(factory=dict, alias="_fits")
+    _fits: dict[str, list[FittedModel]] = field(factory=dict, alias="_fits")
     _reports: list[pl.DataFrame] = field(factory=list, alias="_reports")
     _meta: dict[str, Predictor] = field(factory=dict, alias="_meta")
 
-    def _record(self, name: str, fit: engine.FittedModel, keys: pl.DataFrame) -> None:
-        self._fits[name].append(fit)
-        self._reports.append(fit_report(keys, name, fit.model, states=fit.states))
-        frames = {f"{name}.{k}": v for k, v in fit.states.items()}
-        if isinstance(fit.data, pl.DataFrame):
-            frames[name] = fit.data
-        for key, val in frames.items():
-            self.state[key] = (
-                pl.concat([self.state[key], val], how="diagonal_relaxed")
-                if key in self.state
-                else val
-            )
-
-    def _substitute(self, name: str, keys: pl.DataFrame, reason: str) -> None:
-        m = self.spec.fallback
-        if m is None:
-            self._reports.append(fit_report(keys, name, self.spec.models[name], "skipped", reason))
-            return
-        self._fits[name].append(
-            engine.FittedModel.train(
-                m,
-                self._history,
-                self.h,
-                self.spec.uncertainty.model_quantiles(self.quantiles),
-                keys,
-            )
-        )
-        self._reports.append(fit_report(keys, name, m, "fallback", reason))
+    def _select_models(self, names: Sequence[str]) -> Fitted:
+        """Reuse only the requested fits and their ensemble dependencies."""
+        if not names or set(names) - self.spec.models.keys():
+            raise ValueError("models must name fitted models")
+        spec = self.spec.replace(models=self.spec.dependencies(names))
+        fits = {name: group for name, group in self._fits.items() if name in spec.models}
+        return evolve(self, spec=spec, _fits=fits)
 
     def report(self) -> pl.DataFrame:
         """Return one status and any substitution reason per series and model."""
-        report = pl.concat(self._reports)
-        extras = []
-        for name, fits in self._fits.items():
-            for fit in fits:
-                unseen = getattr(fit.data, "unseen", None)
-                if isinstance(unseen, pl.DataFrame):
-                    extras.append(unseen.with_columns(model=pl.lit(name, dtype=pl.Categorical)))
-        if extras:
-            report = report.join(
-                pl.concat(extras), on=[*self.panel.keys, "model"], how="left", nulls_equal=True
-            )
-        return report.sort(*self.panel.keys, "model")
+        return reports.training_report(self)
 
     def missing(self, h: Length | None = None) -> pl.DataFrame:
         """List missing future covariates within their declared lead times."""
@@ -127,7 +96,8 @@ class Fitted:
         """Predict each fitted model before applying adjustments and calibration."""
         if n > self.h:
             for name, model in self.spec.models.items():
-                if getattr(getattr(model, "capabilities", None), "requires_h", False):
+                capabilities = getattr(model, "capabilities", None)
+                if getattr(capabilities, "requires_h", False):
                     raise ValueError(
                         f"{name} requested horizon exceeds fitted horizon, increase h during fit"
                     )
@@ -137,53 +107,27 @@ class Fitted:
             raise ValueError(
                 f"predict needs future known values. Fill the rows in fitted.missing().\n{bad.head()}"
             )
-        predictions = {}
-        values = (
-            ["trend", "seasonal", "covariates"] if components else ["pred", *[qname(v) for v in q]]
-        )
-        for name, m in self.spec.models.items():
-            if future.is_empty():
-                break
-            if isinstance(m, BaseNamedModel):
-                if not components and all(k in predictions for k in m.members):
-                    frame = pl.concat([predictions[k] for k in m.members])
-                    predictions[name] = self.combine_members(name, m, frame, p)
+        values = ["trend", "seasonal", "covariates"] if components else ["pred", *map(qname, q)]
+        if future.is_empty():
+            return prediction.empty(future, ids, values)
+
+        predictions: dict[str, pl.DataFrame] = {}
+        for name, model in self.spec.models.items():
+            if isinstance(model, BaseNamedModel):
+                if not components and all(key in predictions for key in model.members):
+                    members = pl.concat([predictions[key] for key in model.members])
+                    predictions[name] = self.combine_members(name, model, members, p)
                 continue
-            fits = self._fits[name]
+
             frames = [
                 fit.predict(p, n, q, update, components, where=where, future=future)
-                for fit in fits
-                if fit.keys is None
-                or where is None
-                or not fit.keys.join(
-                    future.select(p.keys), on=p.keys, how="semi", nulls_equal=True
-                ).is_empty()
+                for fit in self._fits[name]
+                if where is None or fit.applies_to(future)
             ]
-            if not frames:
-                continue
-            raw = pl.concat(frames, how="vertical_relaxed")
-            if len(raw) == len(future) and future.select(ids).equals(raw.select(ids)):
-                out = raw.hstack(future.select("cutoff", "step"))
-            else:
-                out = future.join(raw, on=ids, nulls_equal=True, validate="1:1")
-            out = out.with_columns(model=pl.lit(name, dtype=pl.Categorical))
-            if any(c not in out for c in values):
-                raise ValueError(f"{name} did not return the requested columns {values}")
-            predictions[name] = out.select(
-                *ids,
-                "model",
-                "cutoff",
-                pl.col("step").cast(pl.UInt32),
-                pl.col(*values).cast(pl.Float64),
-            )
+            if frames:
+                predictions[name] = prediction.align(name, frames, future, ids, values)
         if not predictions:
-            return future.head(0).select(
-                *ids,
-                pl.lit(None, dtype=pl.Categorical).alias("model"),
-                "cutoff",
-                "step",
-                *[pl.lit(None, dtype=pl.Float64).alias(c) for c in values],
-            )
+            return prediction.empty(future, ids, values)
         return pl.concat(list(predictions.values()))
 
     def combine_members(
@@ -202,24 +146,6 @@ class Fitted:
             if not constraints_only or stage._constraint:
                 frame = stage.adjust(frame, panel, self)
         return frame
-
-    @overload
-    def _limit(
-        self, pred: pl.DataFrame, p: Panel, where: pl.Expr | None, sink: None
-    ) -> pl.DataFrame: ...
-    @overload
-    def _limit(
-        self, pred: pl.DataFrame, p: Panel, where: pl.Expr | None, sink: str | Path | None
-    ) -> Frame: ...
-    def _limit(
-        self, pred: pl.DataFrame, p: Panel, where: pl.Expr | None, sink: str | Path | None
-    ) -> Frame:
-        if where is not None:
-            selected = subset(p, where).frame.select(p.keys).unique().collect()
-            pred = pred.join(selected, on=p.keys, how="semi", nulls_equal=True)
-        if "level" in pred:
-            pred = pred.select(pl.exclude("level"), pl.col("level").cast(pl.Categorical))
-        return finish(pred, p, sink)
 
     @overload
     def predict(
@@ -261,37 +187,31 @@ class Fitted:
         independent = not self.spec.uses_multiple_series and not any(
             getattr(m, "multivariate", False) for m in self.spec.models.values()
         )
-        pushdown = where is not None and independent
-        if pushdown:
-            p = subset(p, where)
+        model_filter = where if independent else None
+        p = subset(p, model_filter)
         if sink is not None and independent and not (q and method._path_intervals):
             size = batch_size()
             keys = p.frame.select(p.keys).unique().sort(p.keys).collect()
             if keys.height > size:
-                return sink_batches(
-                    (
-                        self.predict(
-                            n, q, data, where=pl.struct(*p.keys).is_in(batch.to_struct().implode())
-                        )
-                        for batch in keys.iter_slices(size)
-                    ),
-                    p,
-                    sink,
+                batches = (
+                    self.predict(
+                        n, q, data, where=pl.struct(*p.keys).is_in(batch.to_struct().implode())
+                    )
+                    for batch in keys.iter_slices(size)
                 )
-        pred = self.predict_raw(p, n, model_q, data is not None, where=where if pushdown else None)
+                return sink_batches(batches, p, sink)
+
+        pred = self.predict_raw(p, n, model_q, data is not None, where=model_filter)
         pred = self.adjust(pred, p)
         if q and (method._path_intervals or reconcile):
-            from .paths import path_quantiles
+            from ..uncertainty.paths import path_quantiles
 
             paths = self.sample(method.n, h=n, data=data)
             pred = path_quantiles(pred, paths, q)
         elif q:
             pred = method.intervals(self, p, pred, q)
-        cols = qcols(pred)
-        if len(cols) > 1:
-            sorted_values = pl.concat_list(cols).list.sort()
-            pred = pred.with_columns(sorted_values.list.get(i).alias(c) for i, c in enumerate(cols))
-        return self._limit(pred, p, where, sink)
+        pred = prediction.order_quantiles(pred)
+        return finish(prediction.select_series(pred, p, where), p, sink)
 
     @overload
     def sample(
@@ -332,7 +252,7 @@ class Fitted:
         data: Panel | None = None,
     ) -> Frame:
         """Simulate reproducible joint or independent forecast paths."""
-        from .paths import sample
+        from ..uncertainty.paths import sample
 
         panel = self._history if data is None else prepare(data, self.spec.preprocessing)[0]
         batches = sample(
@@ -347,32 +267,15 @@ class Fitted:
         )
         if sink is not None:
             return sink_batches(
-                (self._limit(batch, panel, where, None) for batch in batches), panel, sink
+                (finish(prediction.select_series(batch, panel, where), panel) for batch in batches),
+                panel,
+                sink,
             )
-        return self._limit(pl.concat(list(batches)), panel, where, None)
+        return finish(prediction.select_series(pl.concat(list(batches)), panel, where), panel)
 
     def insample(self) -> pl.DataFrame:
         """Collect one-step predictions with raw observations."""
-        p = self._history
-        rows = []
-        for name, fits in self._fits.items():
-            for fit in fits:
-                values = fit.insample(p)
-                rows.append(
-                    values.with_columns(
-                        model=pl.lit(name, dtype=pl.Categorical),
-                        cutoff=offset(pl.col(p.time), -1, p.freq),
-                        step=pl.lit(1, dtype=pl.UInt32),
-                    )
-                )
-        result = pl.concat(rows, how="vertical_relaxed")
-
-        return with_actual(
-            result.select(*p.keys, p.time, "model", "cutoff", "step", "pred").sort(
-                *p.keys, "model", p.time
-            ),
-            self.panel,
-        )
+        return reports.insample(self)
 
     def residuals(self) -> pl.DataFrame:
         """Subtract fitted values from observations."""
@@ -380,15 +283,7 @@ class Fitted:
 
     def importance(self) -> pl.DataFrame:
         """Collect available estimator importances by step."""
-        frames = [
-            fit.data.importance().with_columns(model=pl.lit(name))
-            for name, fits in self._fits.items()
-            for fit in fits
-            if hasattr(fit.data, "importance")
-        ]
-        if not frames:
-            raise ValueError("importance requires a fitted estimator with feature importances")
-        return pl.concat(frames)
+        return reports.importance(self)
 
     def components(self) -> pl.DataFrame:
         """Decompose predictions into trend, seasonality and regressor contributions."""
@@ -396,9 +291,7 @@ class Fitted:
 
     def save(self, path: str | Path) -> None:
         """Write a version-stamped spec, Parquet states and model payloads."""
-        from .persistence import save
-
-        save(self, Path(path))
+        persistence.save(self, Path(path))
 
 
 def load(path: str | Path) -> Fitted:
@@ -425,6 +318,4 @@ def load(path: str | Path) -> Fitted:
     ...     f.save(path)
     ...     assert zk.load(path).predict().equals(f.predict())
     """
-    from .persistence import restore
-
-    return restore(Path(path))
+    return persistence.restore(Path(path))

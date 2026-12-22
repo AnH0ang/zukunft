@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import polars as pl
 from attrs import field, frozen
 
-from ...base.batches import inputs
 from ...panel import Panel
+from ..capabilities import inputs
 from .base import BaseNestedModel
 
 if TYPE_CHECKING:

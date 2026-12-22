@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 
 import polars as pl
 
-from ..base.expressions import numerical
-from .expressions import Column, Params, feature_alias, input_expr
+from .expressions import Column, Params, calculate, feature_alias, input_expr
 
 
 def energy_ratio_by_chunks(
@@ -251,10 +249,7 @@ def number_cwt_peaks(x: Column, n: int) -> pl.Expr:
     >>> df.select(ts.number_cwt_peaks("value", 2)).item()
     3.0
     """
-    y = input_expr(x)
-    return (numerical(y, "calculate", kind="number_cwt_peaks", params=json.dumps(dict(n=n)))).alias(
-        feature_alias(x, "number_cwt_peaks", n=n)
-    )
+    return calculate(x, "number_cwt_peaks", n=n)
 
 
 def number_peaks(x: Column, n: int) -> pl.Expr:
