@@ -14,27 +14,30 @@ default:
 
 # --- deps ---------------------------------------------------------------
 
-# Install all locked dependencies, including every extra and dependency group
+# Install the editable package with all extras and dependency groups
 [group('deps')]
-setup: (install "--all-extras" "--all-groups")
+setup: (install "--extras" "gbm,torch,tune,plots,holidays,chronos,timesfm" "--group" "docs,reference")
 
-# Install locked dependencies with uv options, e.g. just install --extra gbm
+# Install in development mode with Maturin, e.g. just install --extras gbm,tune
 [group('deps')]
 install *args:
-    uv sync --locked "$@"
+    @test -x .venv/bin/python || uv venv .venv
+    # Maturin selects the dependencies. Its uv backend reads the locked versions.
+    @uv export --locked --all-extras --all-groups --no-emit-project --no-hashes > .venv/constraints.txt
+    VIRTUAL_ENV="$PWD/.venv" UV_CONSTRAINT=.venv/constraints.txt \
+        uvx --isolated maturin develop --uv --locked --group dev "$@"
 
-# Update both lockfiles and sync the Python environment
+# Update both lockfiles and reinstall the development package
 [group('deps')]
-upgrade:
+upgrade: && install
     cargo update
-    uv sync --upgrade
+    uv lock --upgrade
 
 # --- build --------------------------------------------------------------
 
 # Rebuild the Rust extension in the development environment
 [group('build')]
-build:
-    maturin develop --locked
+build: install
 
 # Build a release wheel and source distribution
 [group('build')]
@@ -72,7 +75,7 @@ check: lint test
 ensure-kernels:
     @compgen -G 'zukunft/_kernels*.so' >/dev/null || \
         compgen -G 'zukunft/_kernels*.pyd' >/dev/null || \
-        uv sync --locked --inexact --reinstall-package zukunft
+        just install
 
 # Run the Rust and Python test suites
 [group('test')]

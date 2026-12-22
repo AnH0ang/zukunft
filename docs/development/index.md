@@ -15,8 +15,10 @@ illustrates the local model protocol.
 ## Contributing
 
 A development environment needs CPython 3.13 or newer, the toolchain in
-`rust-toolchain.toml`, uv and just. Rust edits require a fresh development
-build. The source checkout includes the full contributor instructions in
+`rust-toolchain.toml`, uv and just. Run `just install` to create `.venv` and
+install an editable build with `maturin develop --uv`. Use `just setup` for
+all extras and dependency groups. Run `just build` after editing Rust.
+The source checkout includes the full contributor instructions in
 `CONTRIBUTING.md` and the commands in `justfile`.
 
 Export public objects through `__all__` and give each a NumPy-style docstring
@@ -42,9 +44,9 @@ memory across libraries and commits. Follow the
 to record new results.
 
 The **Tests** workflow runs the core Python and Rust suites once on
-Linux with Python 3.13. Run `uv run --locked python -m pytest -q tests/reference`
-to check the inline references. Add `--extra gbm --extra torch` before
-`python` to include the optional models. The nightly **Reference parity**
+Linux with Python 3.13. Run `just test-python tests/reference` to check the
+inline references. Run `just install --extras gbm,torch` first to include
+the optional models. The nightly **Reference parity**
 workflow runs those tests and smoke-tests the benchmark comparisons.
 
 Keep the input and expected values together in the test. Each history

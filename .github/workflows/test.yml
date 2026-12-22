@@ -33,10 +33,10 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Install core and development dependencies
-        run: uv sync --locked
+        run: just install
 
       - name: Run Rust and Python tests
         run: just test
 
       - name: Smoke test the installed package
-        run: uv run --no-sync python -I tools/smoke.py
+        run: .venv/bin/python -I tools/smoke.py

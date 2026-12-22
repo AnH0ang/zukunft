@@ -24,14 +24,16 @@ jobs:
       - uses: ./.github/actions/setup
 
       - name: Install current reference packages and stable Polars
-        run: >-
-          uv sync --group reference --extra gbm --extra torch
-          --upgrade-group reference --upgrade-package polars --prerelease disallow
+        env:
+          UV_PRERELEASE: disallow
+        run: |
+          uv lock --upgrade-group reference --upgrade-package polars
+          just install --group reference --extras gbm,torch
 
       - name: Check inline references with optional models
-        run: uv run --no-sync python -m pytest -q tests/reference
+        run: just test-python tests/reference
 
       - name: Smoke test the benchmark comparisons
         run: |
-          uv run --no-sync asv machine --yes
-          uv run --no-sync asv run -E existing --quick
+          .venv/bin/asv machine --yes
+          .venv/bin/asv run -E existing --quick

@@ -1,9 +1,16 @@
 # Contributing to zukunft
 
-Use Rust from `rust-toolchain.toml`, uv and just. Run `just setup` from the
-repository root. uv reads the Python version from `.python-version`, creates
-`.venv` and installs all extras and dependency groups from the lockfile.
-For just the core and development dependencies, run `just install`.
+Use Rust from `rust-toolchain.toml`, uv and just. From the repository root,
+run `just install` for the core package and development tools or `just setup`
+for all extras and dependency groups. To select a subset, pass Maturin options
+such as `just install --extras gbm,tune --group docs`.
+
+The recipes create `.venv` using `.python-version` and run
+`maturin develop --uv` through `uvx`. Maturin installs the requested
+dependencies, builds the Rust extension and installs zukunft in editable
+mode. Its uv backend uses version constraints exported from `uv.lock`.
+Run `just upgrade` to update both lockfiles and reinstall the dev package.
+
 `just test`, `just test-python`, `just coverage` and `just docs-test` rebuild
 a missing Rust extension and refresh the editable install while keeping
 installed extras. Run `just build` after editing Rust. The extension and the
@@ -19,8 +26,6 @@ and build the site. Run `just coverage` to see uncovered Python lines.
 For pull requests to `main`, **Tests** runs `just test` and an isolated
 package smoke test on Linux with Python 3.13 and the locked core and
 development dependencies. Tests for missing extras skip automatically.
-If you started with `just install`, use `just install --extra <name>` to
-include a specific integration before running `just test`.
 
 ## Source layout
 
