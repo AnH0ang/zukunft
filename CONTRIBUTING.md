@@ -117,8 +117,8 @@ on `main` to pick up later edits to PR titles or labels. Use titles such as
 `fix(plots): align forecast intervals` or `feat(models)!: remove an adapter`.
 The [release rules](.github/release-drafter.yml) also recognize labels such as
 `bug`, `enhancement` and `breaking`. Use `skip changelog` to exclude a PR.
-Reserve `release` for PRs that should publish on merge. It also excludes
-the PR from the notes. Direct commits are included.
+The `release` label also excludes a PR and **publishes on merge**.
+Direct commits are included.
 
 The initial draft is called `vNext` and covers changes since the source
 snapshot tagged `v0.1.0`. After the first stable GitHub release, breaking
@@ -141,17 +141,12 @@ wheels and checks their ABI tags. Confirm that GitHub Pages uses the
 Actions deployment source and that PyPI trusts the
 `AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
 For the first publication, register a pending publisher in the PyPI account.
-Once the PR checks and dry run pass, apply the `release` label and merge.
-**Tag release** checks that the stable version increased and matches
-`pyproject.toml`, then waits for CI on the merge commit. It creates the
-corresponding tag (for example, `v0.2.0`) on that commit and starts
-**Wheels and release** on the tag. Documentation deploys on the push to
-`main`. After PyPI publication, the workflow regenerates the notes at the
-tagged commit, attaches the distributions and publishes the draft. Edits
-made directly to the draft will be overwritten.
 
-If CI fails, fix or rerun the failing checks before rerunning **Tag release**.
-The workflow never moves an existing tag. If tag creation succeeded but
-dispatch failed, verify the tag's commit and check for an existing run before
-starting `gh workflow run release.yml --ref <tag> -f publish=true`.
-Manually pushing a new `v` tag still starts publication.
+Wait for the PR checks and dry run to pass, then apply `release` and merge.
+**Tag release** verifies the version bump, tags the merge commit and starts
+**Wheels and release** immediately. After PyPI publication, the workflow
+regenerates the notes, attaches the distributions and publishes the draft.
+Edits made directly to the draft will be overwritten.
+
+If dispatch fails after tagging, verify the tag and check for an existing
+run before retrying with `gh workflow run release.yml --ref <tag> -f publish=true`.
