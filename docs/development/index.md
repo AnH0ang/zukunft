@@ -62,12 +62,13 @@ Running the tests requires no reference libraries or fixture preparation.
 The workspace version in `Cargo.toml` supplies the Python package version.
 Update `Cargo.lock`, the source-only version fallback in
 `zukunft/__init__.py` and `CHANGELOG.md` together with that version.
-The release workflow builds a source distribution and one CPython 3.13
-stable-ABI wheel per platform. The matrix covers Linux with glibc and musl
+The **CI** workflow uses maturin to build a source distribution and one
+CPython 3.13 stable-ABI wheel per platform on pull requests and pushes to
+`main`. The matrix covers Linux with glibc and musl
 on x86-64 and ARM64, macOS on Intel and Apple silicon, and Windows on x86-64.
 The workflow checks every wheel's ABI tag.
 
-Run **Wheels and release** manually to build the distributions. The optional
+Run **Wheels and release** manually to call the same build jobs. The optional
 TestPyPI input enables a separate trusted publisher. Wait for this dry run
 and the applicable CI checks to pass on the same commit before
 tagging. A pushed version tag must match the

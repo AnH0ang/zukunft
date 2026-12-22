@@ -13,69 +13,11 @@ permissions:
   contents: read
 
 jobs:
-  sdist:
-    runs-on: ubuntu-latest
-    outputs:
-      maturin-version: ${{ steps.build.outputs.maturin-version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: .python-version
-      - name: Build the source distribution and share the maturin version
-        id: build
-        run: |
-          python -m pip install --group build
-          echo "maturin-version=$(maturin --version | cut -d ' ' -f 2)" >> "$GITHUB_OUTPUT"
-          maturin sdist --out dist
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: sdist
-          path: dist/*.tar.gz
-          if-no-files-found: error
-
-  wheels:
-    needs: sdist
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {os: ubuntu-latest, target: x86_64, linux: auto}
-          - {os: ubuntu-24.04-arm, target: aarch64, linux: auto}
-          - {os: ubuntu-latest, target: x86_64, linux: musllinux_1_2}
-          - {os: ubuntu-24.04-arm, target: aarch64, linux: musllinux_1_2}
-          - {os: windows-latest, target: x64}
-          - {os: macos-latest, target: aarch64}
-          - {os: macos-15-intel, target: x86_64}
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version-file: .python-version
-      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
-        with:
-          maturin-version: ${{ needs.sdist.outputs.maturin-version }}
-          target: ${{ matrix.target }}
-          manylinux: ${{ matrix.linux || 'auto' }}
-          args: --release --locked --out dist
-      - name: Verify the stable ABI wheel
-        shell: bash
-        run: |
-          wheels=(dist/*.whl)
-          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" && "${wheels[0]}" == dist/zukunft-*-cp313-abi3-*.whl ]]
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: wheels-${{ strategy.job-index }}
-          path: dist/*.whl
-          if-no-files-found: error
+  build:
+    uses: ./.github/workflows/CI.yml
 
   test-pypi:
-    needs: [wheels, sdist]
+    needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.test_pypi
     runs-on: ubuntu-latest
     environment: testpypi
@@ -91,7 +33,7 @@ jobs:
           repository-url: https://test.pypi.org/legacy/
 
   publish:
-    needs: [wheels, sdist]
+    needs: build
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     environment: pypi
@@ -107,9 +49,9 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           wheels=(dist/*.whl)
-          [[ -f "dist/zukunft-$version.tar.gz" && ${#wheels[@]} == 7 ]]
+          [[ -f "dist/zukunft-$version.tar.gz" && ${#wheels[@]} == 7 ]] || exit 1
           for wheel in "${wheels[@]}"; do
-            [[ "$wheel" == "dist/zukunft-$version-cp313-abi3-"*.whl ]]
+            [[ "$wheel" == "dist/zukunft-$version-cp313-abi3-"*.whl ]] || exit 1
           done
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 

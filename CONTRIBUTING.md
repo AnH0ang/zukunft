@@ -124,6 +124,13 @@ and loading a fitted forecaster.
 
 ## Release verification
 
+The `CI` workflow builds distributions on pull requests and pushes to
+`main`. It uses the platform jobs from `maturin new`. When changing targets,
+edit `tool.maturin.generate-ci.github` in `pyproject.toml`, run
+`.venv/bin/maturin generate-ci github` and compare the output with
+`.github/workflows/CI.yml`. Keep the stable-ABI checks and the
+`workflow_call` trigger so `release.yml` can reuse the same builds.
+
 Run `just publish-dry-run` to build a wheel and source distribution in
 `dist/` with maturin's PyPI compatibility checks. This runs locally and
 uploads nothing.

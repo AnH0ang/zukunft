@@ -75,6 +75,31 @@ include = [
     { path = "tests/**/*.py", format = "sdist" },
 ]
 
+[tool.maturin.generate-ci.github]
+args = "--locked"
+
+[[tool.maturin.generate-ci.github.linux.target]]
+arch = "x86_64"
+runner = "ubuntu-latest"
+
+[[tool.maturin.generate-ci.github.linux.target]]
+arch = "aarch64"
+runner = "ubuntu-24.04-arm"
+
+[[tool.maturin.generate-ci.github.musllinux.target]]
+arch = "x86_64"
+runner = "ubuntu-latest"
+
+[[tool.maturin.generate-ci.github.musllinux.target]]
+arch = "aarch64"
+runner = "ubuntu-24.04-arm"
+
+[tool.maturin.generate-ci.github.windows]
+targets = ["x64"]
+
+[tool.maturin.generate-ci.github.macos]
+targets = ["x86_64", "aarch64"]
+
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
