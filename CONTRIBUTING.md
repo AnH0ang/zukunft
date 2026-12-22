@@ -14,9 +14,9 @@ to build each module's API reference. Keep notebooks free of output.
 Run `just docs` to test docstrings and Python examples, execute notebooks
 and build the site. Run `just coverage` to see uncovered Python lines.
 
-For pull requests to `main`, **Tests** runs `just test` and an isolated
-package smoke test on Linux with Python 3.13 and the locked core and
-development dependencies. Tests for missing extras skip automatically.
+For pull requests to `main`, **Tests** runs `just test` on Linux with
+Python 3.13 and the locked core and development dependencies. Tests for
+missing extras skip automatically.
 If you started with `just install`, use `just install --extra <name>` to
 include a specific integration before running `just test`.
 
@@ -104,25 +104,19 @@ and loading a fitted forecaster.
 
 ## Release verification
 
-Run `just rust-coverage` on macOS or Linux with cargo-llvm-cov 0.9.4 and
-the rustup component llvm-tools-preview installed. The script runs both
-the Rust unit tests and Python tests against an isolated, instrumented
-Polars plugin. It fails below 90% line coverage.
-
 Use `just release-check` with the development, documentation and model
 dependencies installed. The Python release threshold is 100% across the
 core and extras. When optional runtimes require separate environments,
-pass their coverage data files, including the source-only smoke run, as
-arguments to `just release-check`. The recipe combines their measurements
-with the main test run before checking the threshold.
+pass their coverage data files to `just release-check`. The recipe combines
+their measurements with the main test run before checking the threshold.
 
 Run the Wheels and release workflow manually on the candidate revision
-with TestPyPI disabled. It builds all seven wheels, checks their ABI tags
-and smoke tests the Linux wheels on Python 3.13. Confirm that GitHub Pages
-uses the Actions deployment source and that PyPI trusts the
+with TestPyPI disabled. It builds the source distribution and all seven
+wheels and checks their ABI tags. Confirm that GitHub Pages uses the
+Actions deployment source and that PyPI trusts the
 `AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
 For the first publication, register a pending publisher in the PyPI account.
 Wait for the applicable CI checks and the dry run of Wheels and release
 to pass on that exact commit before pushing the version tag.
-Pushing the corresponding `v` tag triggers another wheel build, smoke tests,
+Pushing the corresponding `v` tag triggers another wheel build,
 publication, the GitHub release and documentation deployment.

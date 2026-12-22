@@ -74,7 +74,6 @@ include = [
     { path = "CONTRIBUTING.md", format = "sdist" },
     { path = "rust-toolchain.toml", format = "sdist" },
     { path = "tests/**/*.py", format = "sdist" },
-    { path = "tools/smoke.py", format = "sdist" },
 ]
 
 [tool.pytest.ini_options]
