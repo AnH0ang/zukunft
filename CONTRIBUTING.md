@@ -22,7 +22,7 @@ include a specific integration before running `just test`.
 
 ## Source layout
 
-The package root in `src/zukunft/` exposes the main forecasting concepts.
+The package root in `zukunft/` exposes the main forecasting concepts.
 Keep supporting code with the operation it serves.
 
 | Package | Where to start |
@@ -31,7 +31,7 @@ Keep supporting code with the operation it serves.
 | `forecaster/` | `procedure.py` defines `Forecaster` and `fitted.py` defines `Fitted`. Follow `engine.py` for model execution, `planning.py` for validation plans and `persistence.py` for saved fits. |
 | `datasets/` | Loaders are grouped by dataset family. `sources.py` lists the archives and checksums, `archives.py` manages the cache and `bundle.py` builds the train and test splits. |
 
-Each public forecasting model has a module under `src/zukunft/models/`.
+Each public forecasting model has a module under `zukunft/models/`.
 For example, `statistical/auto_arima.py` defines `AutoARIMA`. Both
 `zukunft.models.AutoARIMA` and `zukunft.models.statistical.AutoARIMA`
 refer to that class. When adding a model, import it and include its name in
@@ -57,7 +57,7 @@ state. Put normalization and validation on fields so `.replace()` applies the
 same rules as construction. Use `__attrs_post_init__` for checks that depend
 on several settings.
 
-Time-series calculators live in public modules under `src/zukunft/ts/`, grouped
+Time-series calculators live in public modules under `zukunft/ts/`, grouped
 by topic. For example, `zukunft.ts.summary.mean` is also available as
 `zukunft.ts.mean`. Export new calculators from `ts/__init__.py` and add them
 to the relevant presets in `ts/presets.py`.

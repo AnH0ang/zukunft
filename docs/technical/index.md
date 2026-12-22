@@ -57,7 +57,7 @@ Original panel                        Forecast procedure
 
 ## Follow the computation
 
-| Question | Technical explanation | Main source locations in `src/zukunft` |
+| Question | Technical explanation | Main source locations in `zukunft` |
 | --- | --- | --- |
 | Which rows and models reach training? | [Binding, cutoffs, validation, and fitting](forecaster.md) | `panel.py`, `forecaster/origin.py`, `forecaster/procedure.py`, `forecaster/engine.py`, `base/batches.py` |
 | Which observation can a lag use? | [Feature evaluation and time windows](features.md) | `features/`, `ts/` |

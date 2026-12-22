@@ -3,9 +3,9 @@ set positional-arguments
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
 export PATH := justfile_directory() + "/.venv/bin:" + env("PATH")
-export PYTHONPATH := justfile_directory() + "/src"
+export PYTHONPATH := justfile_directory()
 
-examples := "--doctest-modules src/zukunft --codeblocks docs/technical"
+examples := "--doctest-modules zukunft --codeblocks docs/technical"
 
 # List available recipes
 [private]
