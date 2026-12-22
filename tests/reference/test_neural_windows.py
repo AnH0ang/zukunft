@@ -12,7 +12,7 @@ pytest.importorskip("lightning")
 
 # One four-step forecast per series, sorted by unique_id.
 FORECASTS = {
-    "MLP": [
+    neural.MLP: [
         [0.04937238, -0.20402813, -0.09773194, -0.09557204],
         [1.88928485, 1.7663573, 1.75455272, 1.70815849],
         [3.95297384, 3.69013858, 3.81875277, 3.86925697],
@@ -22,7 +22,7 @@ FORECASTS = {
         [11.75125599, 11.68824959, 11.62757587, 11.62265015],
         [14.04450321, 13.58077431, 13.84323502, 13.81309795],
     ],
-    "TiDE": [
+    neural.TiDE: [
         [0.17252722, 0.43105277, 0.19652045, -0.46040562],
         [2.33667588, 2.26296926, 2.4289012, 2.12175798],
         [3.54871941, 3.42752814, 3.3858633, 3.99103999],
@@ -32,7 +32,7 @@ FORECASTS = {
         [11.79279137, 11.62704945, 12.12945747, 12.03016281],
         [13.42183304, 13.19974327, 13.14959717, 13.86516857],
     ],
-    "DeepAR": [
+    neural.DeepAR: [
         [-0.11857697, -0.11878257, -0.11887282, -0.11891212],
         [1.73002684, 1.72985828, 1.72982645, 1.72983336],
         [3.80736804, 3.80736232, 3.80733919, 3.807307],
@@ -42,7 +42,7 @@ FORECASTS = {
         [11.62344933, 11.62345409, 11.62345505, 11.62344837],
         [13.78961849, 13.78960609, 13.78952885, 13.78944016],
     ],
-    "NHITS": [
+    neural.NHITS: [
         [-0.62886, -0.40299839, -0.68762845, -0.34667709],
         [1.34173334, 1.53545749, 1.26673758, 1.54460883],
         [3.90279865, 4.09890366, 3.84327722, 4.12810755],
@@ -52,7 +52,7 @@ FORECASTS = {
         [11.68416595, 11.89204597, 11.82343388, 11.82275677],
         [14.10599518, 14.32793903, 14.27644062, 14.2660923],
     ],
-    "NBEATS": [
+    neural.NBEATS: [
         [-0.37962392, -0.25400004, -0.01697874, -0.26963082],
         [1.4495914, 1.62696862, 1.89488864, 1.54165006],
         [3.85836482, 4.14677525, 4.3583498, 3.84330058],
@@ -62,7 +62,7 @@ FORECASTS = {
         [10.87303829, 11.71687126, 11.76193905, 10.23908806],
         [13.05181313, 14.07719994, 13.99350452, 12.27035809],
     ],
-    "PatchTST": [
+    neural.PatchTST: [
         [-0.37604678, -0.58416665, -0.4185366, -0.66092074],
         [1.65110326, 1.03997803, 1.41047585, 1.06950355],
         [4.2323637, 4.11757231, 4.00141048, 3.88591957],
@@ -72,7 +72,7 @@ FORECASTS = {
         [12.1434145, 11.77231121, 11.88160419, 11.86277294],
         [14.36410904, 14.65062046, 14.60443401, 14.35240364],
     ],
-    "TFT": [
+    neural.TFT: [
         [-0.204744, -0.20442088, -0.20307285, -0.20202273],
         [1.40366471, 1.4063127, 1.40757513, 1.40825343],
         [3.99364066, 3.99578619, 3.99659705, 3.99698758],
@@ -86,29 +86,25 @@ FORECASTS = {
 
 
 @pytest.fixture(scope="module")
-def panel():
+def neural_panel():
     rng = np.random.default_rng(42)
-    # NeuralForecast's reference run drew five 12-step inputs before training.
-    rng.normal(size=60)
-    histories = [
-        2 * i + np.sin(np.arange(n) * 0.7) + rng.normal(scale=0.5, size=n)
-        for i, n in enumerate(range(16, 32, 2))
-    ]
-    train = pl.concat(
-        pl.DataFrame({"unique_id": str(i), "ds": range(len(y)), "y": y})
-        for i, y in enumerate(histories)
-    )
-    return zk.Panel(train, keys="unique_id", time="ds", target="y", freq="1i")
+    # NeuralForecast consumed five 12-step inputs before generating these series.
+    rng.normal(size=5 * 12)
+    frames = []
+    for i, length in enumerate(range(16, 32, 2)):
+        t = np.arange(length)
+        y = 2 * i + np.sin(0.7 * t) + rng.normal(scale=0.5, size=length)
+        frames.append(pl.DataFrame({"unique_id": str(i), "ds": t, "y": y}))
+    return zk.Panel(pl.concat(frames), keys="unique_id", time="ds", target="y", freq="1i")
 
 
-@pytest.mark.parametrize("name", FORECASTS)
-def test_sampled_training(panel, name):
-    kw = (
-        dict(n_layers=2, n_heads=4, linear_hidden_size=32, patch_len=4, stride=2)
-        if name == "PatchTST"
-        else {}
-    )
-    spec = getattr(neural, name)(
+@pytest.fixture(params=FORECASTS, ids=lambda model: model.__name__)
+def network(request):
+    architecture = request.param
+    options = {}
+    if architecture is neural.PatchTST:
+        options = dict(n_layers=2, n_heads=4, linear_hidden_size=32, patch_len=4, stride=2)
+    return architecture(
         context=12,
         hidden_size=16,
         max_updates=5,
@@ -116,12 +112,18 @@ def test_sampled_training(panel, name):
         series_batch_size=3,
         seed=23,
         device="cpu",
-        **kw,
+        **options,
     )
 
-    fitted = spec.fit(panel, 4)
-    pred = fitted.predict(panel.extend(4), 4).sort("unique_id", "ds")
 
+def test_neuralforecast_sampled_windows(network, neural_panel):
+    fitted = network.fit(neural_panel, h=4)
+    forecast = fitted.predict(neural_panel.extend(4), h=4).sort("unique_id", "ds")
+
+    expected = FORECASTS[type(network)]
+    assert forecast.select("unique_id", "ds").rows() == [
+        (str(i), t) for i, n in enumerate(range(16, 32, 2)) for t in range(n, n + 4)
+    ]
     np.testing.assert_allclose(
-        pred["pred"].to_numpy().reshape(8, 4), FORECASTS[name], atol=1e-5, rtol=1e-5
+        forecast["pred"].to_numpy().reshape(8, 4), expected, atol=1e-5, rtol=1e-5
     )

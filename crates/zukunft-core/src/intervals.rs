@@ -113,17 +113,28 @@ pub fn quantiles(samples: &mut [f64], levels: &[f64], out: &mut [Vec<f64>], poin
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{quantiles, Stream};
+
     #[test]
-    fn seeded_streams_include_tail_rejections() {
-        for (mut stream, expected) in [
-            (Stream::theta(), 0.22864219959011586),
-            (Stream::ces(), -1.2954535350286405),
+    fn quantiles_interpolate_between_draws_and_preserve_the_point_forecast() {
+        let mut samples = [4., 0., 6., 2.];
+        let mut result = [vec![], vec![], vec![]];
+
+        quantiles(&mut samples, &[0.25, 0.5, 0.75], &mut result, 3.5);
+
+        assert_eq!(result, [vec![1.5], vec![3.5], vec![4.5]]);
+    }
+
+    #[test]
+    fn seeded_streams_stay_in_sync_through_tail_rejections() {
+        for (model, mut stream, expected) in [
+            ("Theta", Stream::theta(), 0.22864219959011586),
+            ("CES", Stream::ces(), -1.2954535350286405),
         ] {
-            for _ in 0..999_999 {
-                stream.gaussian();
-            }
-            assert!((stream.gaussian() - expected).abs() < 1e-12);
+            let draws = std::iter::repeat_with(|| stream.gaussian());
+            let millionth = draws.take(1_000_000).last().unwrap();
+
+            assert!((millionth - expected).abs() < 1e-12, "{model}: {millionth}");
         }
     }
 }

@@ -108,12 +108,25 @@ pub(crate) fn integrate(path: &mut [f64], lag: usize) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{autocorrelation, golden, normal_quantile};
+
     #[test]
-    fn search_and_quantiles() {
-        let x = golden(-2., 4., |x| (x - 1.5).powi(2));
-        assert!((x - 1.5).abs() < 1e-9);
-        assert!((normal_quantile(0.975) - 1.959963985).abs() < 1e-8);
-        assert!((autocorrelation(&[1., 2., 3.], 0) - 1.).abs() < 1e-12);
+    fn golden_search_recovers_the_vertex_of_a_quadratic() {
+        let minimum = golden(-2., 4., |x| (x - 1.5).powi(2));
+        assert!((minimum - 1.5).abs() < 1e-9);
+    }
+
+    #[test]
+    fn normal_quantiles_bound_the_central_95_percent() {
+        for (q, expected) in [(0.025, -1.959963985), (0.975, 1.959963985)] {
+            let actual = normal_quantile(q);
+            assert!((actual - expected).abs() < 1e-8, "q={q}: {actual}");
+        }
+    }
+
+    #[test]
+    fn a_series_is_perfectly_correlated_with_itself() {
+        let correlation = autocorrelation(&[1., 2., 3.], 0);
+        assert!((correlation - 1.).abs() < 1e-12);
     }
 }

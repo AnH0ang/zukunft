@@ -1,5 +1,7 @@
 """Parity with tsfresh 0.22.0 and SciPy 1.14.1 on a signal with repeated values."""
 
+from collections import defaultdict
+
 import numpy as np
 import polars as pl
 import pytest
@@ -233,49 +235,46 @@ def signal():
 
 @pytest.fixture(scope="module")
 def reductions(signal):
-    result = signal.select(ts.comprehensive("y")).row(0, named=True)
-    by_calculator = {}
-    for alias, value in result.items():
-        name = alias.split("__")[1]
-        by_calculator.setdefault(name, []).append(value)
-    return by_calculator
+    # A single projection keeps the preset's parameter order within each calculator.
+    features = signal.select(ts.comprehensive("y"))
+    values = defaultdict(list)
+    for alias, value in features.row(0, named=True).items():
+        calculator = alias.split("__")[1]
+        values[calculator].append(value)
+    return values
 
 
-def test_comprehensive_calculators(reductions) -> None:
+def test_comprehensive_includes_all_calculators(reductions):
     assert reductions.keys() == EXPECTED.keys()
 
 
-@pytest.mark.parametrize("name", EXPECTED)
-def test_reductions(reductions, name) -> None:
+@pytest.mark.parametrize("calculator, expected", EXPECTED.items(), ids=EXPECTED.keys())
+def test_comprehensive_matches_tsfresh(reductions, calculator, expected):
+    atol = 0 if calculator == "linear_trend_timewise" else 1e-8
     np.testing.assert_allclose(
-        reductions[name],
-        EXPECTED[name],
-        rtol=1e-8,
-        atol=0 if name == "linear_trend_timewise" else 1e-8,
-        equal_nan=True,
+        reductions[calculator], expected, rtol=1e-8, atol=atol, equal_nan=True
     )
 
 
-def test_query_similarity_count(signal) -> None:
-    result = signal.select(
-        ts.query_similarity_count("y", query=SIGNAL[5:13], threshold=2.0, normalize=flag)
-        for flag in (True, False)
-    )
-    assert result.row(0) == (3, 2)
+@pytest.mark.parametrize("normalize, expected", [(True, 3), (False, 2)], ids=["normalized", "raw"])
+def test_query_similarity_count(signal, normalize, expected):
+    matches = ts.query_similarity_count("y", query=SIGNAL[5:13], threshold=2.0, normalize=normalize)
+
+    assert signal.select(matches).item() == expected
 
 
 @pytest.mark.parametrize(
-    "width,expected",
+    "width, expected",
     [
         (6, [1.109118502, 0.3327922621, 1.95639094, 1.191845739, 0.7972881795, 1.353264523]),
         (12, [2.550839731, 1.510399535, 3.46607002, 2.585934432, 2.320686079, 2.749199648]),
     ],
-    ids=["width-6", "width-12"],
+    ids=["window-6", "window-12"],
 )
-def test_matrix_profile(signal, width: int, expected: list[float]) -> None:
+def test_matrix_profile_matches_scipy(signal, width, expected):
     """Nearest z-normalized windows via SciPy correlation distance, excluding ceil(width/4)."""
-    result = signal.select(
-        ts.matrix_profile("y", windows=width, feature=feature)
-        for feature in ("mean", "min", "max", "median", "25", "75")
-    )
+    features = ["mean", "min", "max", "median", "25", "75"]
+
+    result = signal.select(ts.matrix_profile("y", windows=width, feature=f) for f in features)
+
     np.testing.assert_allclose(result.row(0), expected, rtol=1e-8, atol=0)

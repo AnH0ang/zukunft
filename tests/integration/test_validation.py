@@ -1,4 +1,4 @@
-"""Validation of model settings, forecast requests and backtest cutoffs."""
+"""Invalid model combinations and forecast requests."""
 
 import polars as pl
 import pytest
@@ -6,127 +6,12 @@ import pytest
 import zukunft as zk
 
 
-@pytest.fixture
-def panel():
-    frame = pl.DataFrame({"id": range(3)}).join(pl.DataFrame({"time": range(16)}), how="cross")
-    values = pl.col("id") * 100 + pl.col("time")
-    return zk.Panel(frame.with_columns(y=values), keys="id", time="time", target="y", freq="1i")
+@pytest.mark.parametrize("same", [True, False], ids=["equivalent", "different"])
+def test_expression_equality_returns_a_boolean(same):
+    censor = zk.preprocessing.censor(when=pl.col("y") < 0)
+    condition = pl.col("y") < 0 if same else pl.col("y") > 0
 
-
-def test_comparing_expressions_returns_booleans():
-    censored = zk.preprocessing.censor(when=pl.col("y") < 0)
-
-    assert (censored == censored.replace(when=pl.col("y") < 0)) is True
-    assert (censored == censored.replace(when=pl.col("y") > 0)) is False
-
-
-def test_custom_cutoffs_mask_by_key(panel, naive_forecaster):
-    cuts = pl.DataFrame({"id": [0, 1, 2], "fold": [5] * 3, "cutoff": [10, 11, 12]})
-
-    pred = zk.backtest(naive_forecaster, panel, cuts.lazy(), h=1)
-
-    assert pred.select("cutoff", "time", "pred").rows() == [
-        (10, 11, 10),
-        (11, 12, 111),
-        (12, 13, 212),
-    ]
-
-
-@pytest.mark.parametrize(
-    "cv", [2, pl.DataFrame({"fold": [0], "cutoff": [10]})], ids=["fold-count", "cutoffs"]
-)
-def test_backtest_requires_a_horizon(panel, naive_forecaster, cv):
-    with pytest.raises(ValueError, match="h="):
-        zk.backtest(naive_forecaster, panel, cv)
-
-
-def test_per_series_cutoffs_require_a_local_model(panel):
-    cuts = pl.DataFrame({"id": [0, 1, 2], "fold": [0] * 3, "cutoff": [10, 11, 12]})
-    fc = zk.Forecaster({"mlp": zk.models.MLP()})
-
-    with pytest.raises(ValueError, match="local"):
-        zk.backtest(fc, panel, cuts, h=2)
-
-
-def test_backtest_rejects_zero_refit_interval(panel, naive_forecaster):
-    with pytest.raises(ValueError, match="refit"):
-        zk.backtest(naive_forecaster, panel, 2, h=2, refit=0)
-
-
-def test_expanding_requires_positive_horizon():
-    with pytest.raises(ValueError, match="positive"):
-        zk.splits.expanding(0, 3)
-
-
-def test_holdout_requires_observations(panel):
-    empty = panel.replace(frame=panel.frame.head(0))
-
-    with pytest.raises(ValueError, match="at least one target"):
-        zk.splits.holdout(1).cutoffs(empty)
-
-
-def calibrate(panel, *, transfer=False):
-    method = zk.uncertainty.conformal(cv=5, by="id", transfer=transfer)
-    source = panel.replace(frame=panel.frame.filter(pl.col("id") != 1))
-    fc = zk.Forecaster({"constant": zk.models.Constant(5)}, uncertainty=method)
-    return fc.fit(source, 2, [0.2, 0.8])
-
-
-def test_conformal_rejects_unseen_series(panel):
-    calibrated = calibrate(panel)
-
-    with pytest.raises(ValueError, match="transfer"):
-        calibrated.predict(data=panel)
-
-
-def test_conformal_transfer_uses_pooled_scores(panel):
-    fit = calibrate(panel, transfer=True)
-
-    pred = fit.predict(data=panel)
-
-    assert pred.filter(id=1)["q0.2"].is_finite().to_list() == [True, True]
-    assert fit.sample(4, data=panel).height == 24
-
-
-def test_conformal_rejects_a_longer_horizon(panel):
-    calibrated = calibrate(panel)
-
-    with pytest.raises(ValueError, match="larger fit horizon"):
-        calibrated.predict(h=3)
-    with pytest.raises(ValueError, match="larger fit horizon"):
-        calibrated.sample(2, h=3)
-
-
-def test_training_frame_applies_transforms(panel):
-    model = zk.models.Naive(transforms=[zk.transforms.scale(by="id")])
-    fc = zk.Forecaster({"scaled": model})
-
-    train = fc.training_frame(panel, "scaled").collect()
-
-    assert train["y"].mean() == pytest.approx(0, abs=1e-10)
-
-
-@pytest.mark.parametrize("method", ["median", "trimmed"])
-def test_robust_ensemble_ignores_extremes(panel, method):
-    fc = zk.Forecaster(
-        {
-            "low": zk.models.Constant(-2),
-            "middle": zk.models.Constant(5),
-            "high": zk.models.Constant(20000),
-            "blend": zk.models.Ensemble("low", "middle", "high", method=method, trim=0.4),
-        }
-    )
-
-    pred = fc.forecast(panel, 1)
-
-    assert pred.filter(model="blend")["pred"].to_list() == [5, 5, 5]
-
-
-def test_ensemble_has_no_training_frame(panel):
-    fc = zk.Forecaster({"last": zk.models.Naive(), "blend": zk.models.Ensemble("last")})
-
-    with pytest.raises(ValueError, match="no training frame"):
-        fc.training_frame(panel, "blend")
+    assert (censor == censor.replace(when=condition)) is same
 
 
 @pytest.mark.parametrize(
@@ -138,37 +23,87 @@ def test_ensemble_has_no_training_frame(panel):
         ({"a": zk.models.Ensemble("a")}, "circular"),
         ({"a": zk.models.Ensemble("b")}, "unknown ensemble member"),
     ],
-    ids=["empty", "duplicate-transform", "diff", "cycle", "unknown-member"],
+    ids=["empty", "duplicate-transform", "native-diff", "cycle", "unknown-member"],
 )
 def test_invalid_model_configuration(models, error):
     with pytest.raises(ValueError, match=error):
         zk.Forecaster(models)
 
 
-def test_ensemble_requires_distinct_members():
+def test_duplicate_ensemble_members():
     with pytest.raises(ValueError, match="distinct"):
         zk.models.Ensemble("a", "a")
 
 
-@pytest.mark.parametrize("option, value", [("method", "oops"), ("trim", 0.6)])
-def test_ensemble_validates_replacements(option, value):
-    ensemble = zk.models.Ensemble("a")
-
-    with pytest.raises(ValueError, match=option):
-        ensemble.replace(**{option: value})
+@pytest.mark.parametrize("setting, value", [("method", "oops"), ("trim", 0.6)])
+def test_invalid_ensemble_settings(setting, value):
+    with pytest.raises(ValueError, match=setting):
+        zk.models.Ensemble("a").replace(**{setting: value})
 
 
 @pytest.mark.parametrize(
-    "model, uncertainty, error",
+    "model, method, error",
     [
         (zk.models.Naive(), zk.uncertainty.quantile_regression(), "requires Direct"),
         (zk.models.MLP(), zk.uncertainty.bootstrap(), "bootstrap"),
     ],
     ids=["naive-quantile-regression", "mlp-bootstrap"],
 )
-def test_incompatible_uncertainty_methods(model, uncertainty, error):
+def test_incompatible_uncertainty_method(model, method, error):
     with pytest.raises(ValueError, match=error):
-        zk.Forecaster({"model": model}, uncertainty=uncertainty)
+        zk.Forecaster({"model": model}, uncertainty=method)
+
+
+@pytest.mark.parametrize(
+    "stage, error",
+    [(zk.transforms.scale(by="absent"), "by="), (zk.transforms.scale(on="t"), "keys or time")],
+    ids=["missing-group", "scale-time"],
+)
+def test_explain_rejects_invalid_transform_columns(trend_panel, stage, error):
+    forecaster = zk.Forecaster({"last": zk.models.Naive(transforms=[stage])})
+
+    with pytest.raises(ValueError, match=error):
+        zk.explain(forecaster, trend_panel, 2)
+
+
+def test_explain_requires_a_known_calibration_group(naive, trend_panel):
+    forecaster = naive.replace(uncertainty=zk.uncertainty.conformal(by="oops"))
+
+    with pytest.raises(ValueError, match="conformal"):
+        zk.explain(forecaster, trend_panel, 2)
+
+
+def test_explain_requires_matching_hierarchy(naive, price_panel):
+    reconcile = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]))
+
+    with pytest.raises(ValueError, match="same hierarchy"):
+        zk.explain(naive.replace(adjustments=[reconcile]), price_panel, 2)
+
+
+def test_explain_requires_a_known_ensemble_group(price_panel):
+    models = {"last": zk.models.Naive(), "blend": zk.models.Ensemble("last", by="unknown")}
+
+    with pytest.raises(ValueError, match="by="):
+        zk.explain(zk.Forecaster(models), price_panel, 2)
+
+
+def test_regressor_must_be_declared_as_known(price_panel):
+    model = zk.models.ARIMA(known=["absent"])
+
+    with pytest.raises(ValueError, match=r"panel\.known"):
+        zk.Forecaster({"regression": model}).fit(price_panel, 2)
+
+
+def test_quantile_loss_requires_quantiles(trend_panel):
+    model = zk.models.MLP(loss="quantile", max_updates=1)
+
+    with pytest.raises(ValueError, match="quantiles"):
+        zk.Forecaster({"mlp": model}).fit(trend_panel, 2)
+
+
+def test_fit_rejects_colliding_quantile_names(naive, trend_panel):
+    with pytest.raises(ValueError, match="quantiles"):
+        naive.fit(trend_panel, 2, [0.5, 0.50001])
 
 
 def test_bootstrap_requires_positive_sample_count():
@@ -181,32 +116,21 @@ def test_coverage_requires_ordered_quantiles():
         zk.metrics.coverage(0.8, 0.2)
 
 
-def test_reconciliation_must_be_the_last_adjustment(naive_forecaster):
+def test_reconciliation_must_be_last(naive):
     reconcile = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]))
-    clip = zk.adjustments.clip(lower=3)
 
     with pytest.raises(ValueError, match="last adjustment"):
-        naive_forecaster.replace(adjustments=[reconcile, clip])
+        naive.replace(adjustments=[reconcile, zk.adjustments.clip(lower=3)])
 
 
-def test_clip_rejects_reversed_bounds():
-    clip = zk.adjustments.clip(lower=3)
-
+def test_clip_requires_ordered_bounds():
     with pytest.raises(ValueError, match="upper"):
-        clip.replace(upper=2)
+        zk.adjustments.clip(lower=3).replace(upper=2)
 
 
-def test_multiplier_requires_fitted_state():
+def test_multiplier_requires_calibration():
     with pytest.raises(ValueError, match="fitted state"):
         zk.adjustments.multiplier().apply(pl.DataFrame())
-
-
-@pytest.mark.parametrize("context, h", [(0, 2), (2, 0)], ids=["zero-context", "zero-horizon"])
-def test_windows_require_positive_lengths(panel, context, h):
-    batch = zk.Batch(panel.frame.collect(), panel.roles)
-
-    with pytest.raises(ValueError, match="positive context"):
-        batch.windows(context, h)
 
 
 def test_recency_requires_positive_half_life():
@@ -214,66 +138,13 @@ def test_recency_requires_positive_half_life():
         zk.recency(0)
 
 
-def test_fit_rejects_empty_horizon(panel, naive_forecaster):
+def test_fit_requires_positive_horizon(naive, trend_panel):
     with pytest.raises(ValueError, match="at least one step"):
-        naive_forecaster.fit(panel, 0)
+        naive.fit(trend_panel, 0)
 
 
-def test_invalid_batch_size(panel, naive_forecaster, monkeypatch):
-    monkeypatch.setenv("ZUKUNFT_BATCH_SIZE", "0")
+def test_selection_cannot_depend_on_target(naive, trend_panel):
+    fitted = naive.fit(trend_panel, 2)
 
-    with pytest.raises(ValueError, match="ZUKUNFT_BATCH_SIZE"):
-        naive_forecaster.fit(panel, 2)
-
-
-@pytest.fixture
-def fitted(panel, naive_forecaster):
-    return naive_forecaster.fit(panel, 2)
-
-
-def test_selection_cannot_depend_on_target(fitted):
     with pytest.raises(ValueError, match="where"):
         fitted.predict(where=pl.col("y") > 0)
-
-
-@pytest.mark.parametrize(
-    "options, error",
-    [
-        pytest.param({"n": 0}, "positive n", id="zero-samples"),
-        pytest.param({"n": 2, "errors": "abc"}, "distribution", id="unknown-distribution"),
-    ],
-)
-def test_invalid_sampling_requests(fitted, options, error):
-    with pytest.raises(ValueError, match=error):
-        fitted.sample(**options)
-
-
-@pytest.fixture
-def backtest(panel, naive_forecaster):
-    return zk.backtest(naive_forecaster, panel, 1, h=2)
-
-
-@pytest.mark.parametrize(
-    "metrics, error",
-    [
-        pytest.param(
-            zk.metrics.pinball(),
-            pytest.raises(ValueError, match="quantile"),
-            id="missing-quantiles",
-        ),
-        pytest.param(["mae"], pytest.raises(TypeError, match="Metric"), id="metric-name"),
-    ],
-)
-def test_evaluate_rejects_invalid_metrics(backtest, metrics, error):
-    with error:
-        zk.evaluate(backtest, metrics)
-
-
-def test_weights_reject_unknown_method(backtest):
-    with pytest.raises(ValueError, match="inverse_error"):
-        zk.weights(backtest, zk.metrics.mae(), method="median")
-
-
-def test_override_requires_identifying_columns(backtest):
-    with pytest.raises(ValueError, match="identifying columns"):
-        zk.override(backtest, pl.DataFrame({"y": [1]}))

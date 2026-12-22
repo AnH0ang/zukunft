@@ -140,16 +140,28 @@ pub fn minimize(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{minimize, seasonal};
+
     #[test]
-    fn constrained_minimum_and_classical_seasonality() {
-        let (x, _) = minimize(&[0., 2.], &[(0., 1.), (-5., 5.)], true, 1e-12, 500, |x| {
-            (x[0] - 2.).powi(2) + (x[1] - 1.).powi(2)
-        });
-        assert_eq!(x[0], 1.);
-        assert!((x[1] - 1.).abs() < 1e-5);
-        let quarter = [1., 2., 3., 4.].repeat(5);
-        assert_eq!(seasonal(&quarter, 4, false), [-1.5, -0.5, 0.5, 1.5]);
-        assert_eq!(seasonal(&quarter, 4, true), [0.4, 0.8, 1.2, 1.6]);
+    fn bounded_minimum_clamps_only_the_constrained_coordinate() {
+        let bounds = [(0., 1.), (-5., 5.)];
+        let loss = |x: &[f64]| (x[0] - 2.).powi(2) + (x[1] - 1.).powi(2);
+
+        let (point, _) = minimize(&[0., 2.], &bounds, true, 1e-12, 500, loss);
+
+        assert_eq!(point[0], 1.);
+        assert!((point[1] - 1.).abs() < 1e-5);
+    }
+
+    #[test]
+    fn quarterly_effects_are_centered_at_zero_or_one() {
+        let history = [1., 2., 3., 4.].repeat(5);
+        for (multiplicative, expected) in [
+            (false, [-1.5, -0.5, 0.5, 1.5]),
+            (true, [0.4, 0.8, 1.2, 1.6]),
+        ] {
+            let effects = seasonal(&history, 4, multiplicative);
+            assert_eq!(effects, expected, "multiplicative={multiplicative}");
+        }
     }
 }

@@ -609,14 +609,34 @@ impl Calculator {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{binned, coefficient, complexity, permutation, trend};
+
+    const RAMP: [f64; 4] = [1., 2., 3., 4.];
+
     #[test]
-    fn known_reductions() {
-        let x = [1., 2., 3., 4.];
-        assert!((trend(&x, "slope") - 1.).abs() < 1e-12);
-        assert_eq!(coefficient(&x, 0), (10., 0.));
-        assert!((binned(&x, 2) - 2f64.ln()).abs() < 1e-12);
-        assert_eq!(permutation(&x, 3, 1), 0.);
-        assert_eq!(complexity(&[0., 0., 0.], 2), 2. / 3.);
+    fn linear_trend_recovers_a_unit_slope() {
+        let slope = trend(&RAMP, "slope");
+        assert!((slope - 1.).abs() < 1e-12);
+    }
+
+    #[test]
+    fn zero_frequency_coefficient_is_the_sum() {
+        assert_eq!(coefficient(&RAMP, 0), (10., 0.));
+    }
+
+    #[test]
+    fn two_equiprobable_bins_give_one_bit_of_entropy() {
+        let entropy = binned(&RAMP, 2);
+        assert!((entropy - std::f64::consts::LN_2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn increasing_windows_share_one_permutation() {
+        assert_eq!(permutation(&RAMP, 3, 1), 0.);
+    }
+
+    #[test]
+    fn three_identical_symbols_form_two_phrases() {
+        assert_eq!(complexity(&[0.; 3], 2), 2. / 3.);
     }
 }

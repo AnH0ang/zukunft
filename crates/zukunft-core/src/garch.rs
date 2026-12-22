@@ -224,33 +224,42 @@ pub(super) fn simulate(spec: &Spec, s: &State, errors: &mut [f64]) {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{initial_variance, innovations, variance};
 
+    // StatsForecast 2.1.1 garch_sigma2, evaluated on the native wheels.
     #[test]
-    fn variance_rounding_matches_statsforecast() {
-        // StatsForecast 2.1.1 garch_sigma2, evaluated on the native wheels.
-        // The odd length exercises both vector lanes and the scalar remainder.
-        let y = [0.2, -0.3, 0.4, -0.5, 0.2, -0.3, 0.4, -0.5, 0.2, -0.3, 0.4];
-        let initial = if cfg!(all(target_arch = "aarch64", target_os = "linux")) {
+    fn odd_length_history_includes_the_scalar_remainder() {
+        let history = [0.2, -0.3, 0.4, -0.5, 0.2, -0.3, 0.4, -0.5, 0.2, -0.3, 0.4];
+        let expected = if cfg!(all(target_arch = "aarch64", target_os = "linux")) {
             0.12446280991735538
         } else {
             0.1244628099173554
         };
-        assert_eq!(initial_variance(&y), initial);
-        let next = if cfg!(target_arch = "aarch64") {
+
+        assert_eq!(initial_variance(&history), expected);
+    }
+
+    #[test]
+    fn variance_recursion_matches_native_rounding() {
+        let expected = if cfg!(target_arch = "aarch64") {
             0.5189999999999999
         } else {
             0.519
         };
-        assert_eq!(variance(&[0.1, 0.2, 0.3], &[-0.3, 1.4], &[]), next);
+
+        let actual = variance(&[0.1, 0.2, 0.3], &[-0.3, 1.4], &[]);
+
+        assert_eq!(actual, expected);
     }
 
     #[test]
-    fn seeded_gaussians() {
-        for (z, expected) in
-            innovations().zip([1.6243453636632417, -0.6117564136500754, -0.5281717522634557])
-        {
-            assert!((z - expected).abs() < 1e-14);
+    fn seeded_innovations_preserve_gaussian_pair_order() {
+        let expected = [1.6243453636632417, -0.6117564136500754, -0.5281717522634557];
+        let mut draws = innovations();
+
+        for value in expected {
+            let draw = draws.next().unwrap();
+            assert!((draw - value).abs() < 1e-14, "{draw} != {value}");
         }
     }
 }

@@ -1,7 +1,5 @@
 """MLForecast 1.1.0, CoreForecast 0.0.20 and LightGBM 4.7.0 reference values."""
 
-from __future__ import annotations
-
 from math import nan
 
 import numpy as np
@@ -10,42 +8,31 @@ import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
+from zukunft.models.tabular import Direct, Recursive
 
 ID = ["unique_id", "ds"]
-M4_DAILY_HORIZON = 14
+LAG = zk.lag("y", 1)
+EXPANDING_MEAN = (LAG.cum_sum() / LAG.cum_count()).alias("expanding_mean")
+ROLLING = [LAG.rolling_mean(7).alias("rolling_mean"), LAG.rolling_std(7).alias("rolling_std")]
+FEATURES = [LAG.alias("lag1"), zk.lag("y", 7).alias("lag7"), EXPANDING_MEAN, *ROLLING]
 
 
-def sample_panel(series) -> zk.Panel:
-    rows = pl.concat(
+def shuffled_panel(series):
+    """Align the last observation of every series at day 99."""
+    frames = [
         pl.DataFrame({"unique_id": i, "ds": range(100 - len(y), 100), "y": np.asarray(y, float)})
         for i, y in enumerate(series)
-    ).sample(fraction=1, shuffle=True, seed=12)
+    ]
+    rows = pl.concat(frames).sample(fraction=1, shuffle=True, seed=12)
     return zk.Panel(rows, keys="unique_id", time="ds", target="y", freq="1i")
 
 
 @pytest.fixture
-def panel():
-    return sample_panel([[4, 2, 7, 5, 8, 2, 9, 5, 8], [12, 11, 8, 12, 16, 19, 7, 13, 16, 17]])
+def history():
+    return shuffled_panel([[4, 2, 7, 5, 8, 2, 9, 5, 8], [12, 11, 8, 12, 16, 19, 7, 13, 16, 17]])
 
 
-def make_features(direct: bool = False) -> list[pl.Expr]:
-    lag = zk.lag("y", 1)
-    features = [lag.alias("lag1")]
-    if not direct:
-        features.extend(
-            [
-                zk.lag("y", 7).alias("lag7"),
-                (lag.cum_sum() / lag.cum_count()).alias("expanding_mean"),
-            ]
-        )
-    return [
-        *features,
-        lag.rolling_mean(7).alias("rolling_mean"),
-        lag.rolling_std(7).alias("rolling_std"),
-    ]
-
-
-def test_mlforecast_features(panel) -> None:
+def test_mlforecast_features_with_warmup_rows(history):
     # MLForecast.preprocess(dropna=False) keeps warm-up rows for both series.
     gap = [nan] * 7
     expected = {
@@ -66,12 +53,13 @@ def test_mlforecast_features(panel) -> None:
             4.39696865276,
         ],
     }  # fmt: skip
-    actual = panel.featurize(make_features()).sort(ID).select(*expected).collect()
+    actual = history.featurize(FEATURES).sort(ID).select(*expected).collect()
+
     assert_frame_equal(actual, pl.DataFrame(expected).fill_nan(None), rel_tol=1e-10, abs_tol=0)
 
 
 @pytest.mark.parametrize(
-    "stage, expected",
+    "transform,expected",
     [
         (
             zk.transforms.scale("standard", by="unique_id"),
@@ -93,16 +81,11 @@ def test_mlforecast_features(panel) -> None:
     ],
     ids=["standard", "minmax", "diff-7"],
 )  # fmt: skip
-def test_mlforecast_transforms(panel, stage, expected) -> None:
-    scaled, _ = zk.transforms.fit_transforms([stage], panel)
-    actual = scaled.frame.select(*ID, "y").sort(ID).collect()
+def test_mlforecast_target_transforms(history, transform, expected):
+    scaled, _ = zk.transforms.fit_transforms([transform], history)
+    actual = scaled.frame.sort(ID).select("y").collect()
+
     np.testing.assert_allclose(actual["y"], expected, rtol=1e-10, atol=0, equal_nan=True)
-
-
-@pytest.fixture(scope="module")
-def signals():
-    rng = np.random.default_rng(137)
-    return [rng.integers(1, 20, size=44 + i) + 3 * i for i in range(2)]
 
 
 @pytest.fixture
@@ -113,14 +96,27 @@ def weekly_panel():
         t = np.arange(44 + i)
         y = (i + 1) * np.sin(2 * np.pi * t / 7) + rng.normal(size=len(t)) + 0.08 * t + 5 * i
         histories.append(y)
-    return sample_panel(histories)
+    return shuffled_panel(histories)
+
+
+@pytest.fixture
+def lightgbm():
+    backend = pytest.importorskip("lightgbm")
+    return backend.LGBMRegressor(
+        n_estimators=25,
+        num_leaves=12,
+        verbosity=-1,
+        random_state=137,
+        n_jobs=1,
+        force_col_wise=True,
+    )
 
 
 @pytest.mark.parametrize(
-    "strategy, expected",
+    "strategy,expected",
     [
         (
-            zk.models.Recursive,
+            Recursive,
             [
                 [3.947412, 4.824800, 4.225072, 4.056431, 4.056431, 3.783409, 4.056431],
                 [9.447689, 8.587556, 6.279747, 8.127665, 8.127665, 9.138823, 9.447689],
@@ -128,7 +124,7 @@ def weekly_panel():
             ],
         ),
         (
-            zk.models.Direct,
+            Direct,
             [
                 [3.275603, 3.497613, 4.837666, 5.140188, 3.790278, 2.965021, 3.541397],
                 [8.647222, 7.895349, 7.583625, 7.89147, 7.895223, 9.173902, 8.618637],
@@ -138,44 +134,43 @@ def weekly_panel():
     ],
     ids=["recursive", "direct"],
 )
-def test_mlforecast_lightgbm(weekly_panel, strategy, expected) -> None:
-    backend = pytest.importorskip("lightgbm")
-    estimator = backend.LGBMRegressor(
-        n_estimators=25,
-        num_leaves=12,
-        verbosity=-1,
-        random_state=137,
-        n_jobs=1,
-        force_col_wise=True,
+def test_mlforecast_lightgbm(weekly_panel, lightgbm, strategy, expected):
+    features = [LAG.alias("lag1"), *ROLLING] if strategy is Direct else FEATURES
+    model = strategy(lightgbm, features=features)
+    forecast = zk.Forecaster({"lgbm": model}).forecast(weekly_panel, h=7).sort(ID)
+
+    assert forecast.select(ID).rows() == [(i, t) for i in range(3) for t in range(100, 107)]
+    np.testing.assert_allclose(
+        forecast["pred"].to_numpy().reshape(3, 7), expected, rtol=1e-6, atol=0
     )
-    model = strategy(estimator, features=make_features(direct=strategy is zk.models.Direct))
-
-    actual = zk.Forecaster({strategy.__name__: model}).forecast(weekly_panel, 7).sort(ID)
-
-    assert actual.select(ID).rows() == [(i, t) for i in range(3) for t in range(100, 107)]
-    np.testing.assert_allclose(actual["pred"].to_numpy().reshape(3, 7), expected, rtol=1e-6, atol=0)
 
 
-def test_direct_expanding_mean_stays_at_origin(panel) -> None:
-    # MLForecast 1.1.0 adds the last observation again at each prediction
-    # step. Zukunft uses MLForecast's first-step value at every horizon.
-    class MeanRegressor:
-        def fit(self, X, y):
-            return self
+class FirstFeature:
+    def fit(self, X, y):
+        return self
 
-        def predict(self, X):
-            return X[:, 0]
-
-    lag = zk.lag("y", 1)
-    feature = (lag.cum_sum() / lag.cum_count()).alias("expanding_mean")
-    model = zk.models.Direct(MeanRegressor(), features=[feature])
-    actual = zk.Forecaster({"mean": model}).forecast(panel, 4).sort(ID)
-    np.testing.assert_array_equal(actual["pred"], np.repeat(np.float32([50 / 9, 13.1]), 4))
+    def predict(self, X):
+        return X[:, 0]
 
 
-@pytest.mark.parametrize(
-    "method, intervals",
-    [
+def test_direct_expanding_mean_stays_at_origin(history):
+    model = Direct(FirstFeature(), features=[EXPANDING_MEAN])
+    forecast = zk.Forecaster({"mean": model}).forecast(history, h=4).sort(ID)
+
+    # MLForecast 1.1.0 repeats the last observation. Zukunft keeps its step-one mean.
+    expected = np.repeat(np.float32([50 / 9, 13.1]), 4)
+    np.testing.assert_array_equal(forecast["pred"], expected)
+
+
+@pytest.fixture(scope="module")
+def signals():
+    rng = np.random.default_rng(137)
+    return [rng.integers(1, 20, size=44 + i) + 3 * i for i in range(2)]
+
+
+@pytest.fixture(
+    scope="module",
+    params=[
         (
             "distribution",
             [
@@ -203,9 +198,20 @@ def test_direct_expanding_mean_stays_at_origin(panel) -> None:
             ],
         ),
     ],
-    ids=["distribution", "error"],
+    ids=lambda case: case[0],
 )
-def test_mlforecast_conformal(method, intervals, signals) -> None:
+def calibrated(request, signals):
+    method, intervals = request.param
+    calibration = zk.uncertainty.conformal(cv=10, by="unique_id", method=method)
+    forecaster = zk.Forecaster({"last": zk.models.Naive()}, uncertainty=calibration)
+    fitted = forecaster.fit(shuffled_panel(signals), h=4, quantiles=zk.interval(0.6, 0.8))
+    return fitted, intervals
+
+
+def test_mlforecast_cross_validation_errors(calibrated):
+    fitted, _ = calibrated
+    scores = fitted.state["conformal"].sort(ID)
+
     # MLForecast.cross_validation with a lag-one regressor and refit=False.
     errors = [
         [10, 3, -2, 6],
@@ -229,10 +235,6 @@ def test_mlforecast_conformal(method, intervals, signals) -> None:
         [-8, 5, -2, 3],
         [1, 2, 3, -13],
     ]
-    method_spec = zk.uncertainty.conformal(cv=10, by="unique_id", method=method)
-    fc = zk.Forecaster({"last": zk.models.Naive()}, uncertainty=method_spec)
-    fit = fc.fit(sample_panel(signals), 4, quantiles=zk.interval(0.6, 0.8))
-    scores = fit.state["conformal"].sort(ID)
     assert scores.select(*ID, "cutoff").rows() == [
         (i, cutoff + step, cutoff)
         for i in range(2)
@@ -242,14 +244,21 @@ def test_mlforecast_conformal(method, intervals, signals) -> None:
     np.testing.assert_allclose(
         scores["error"].to_numpy().reshape(-1, 4), errors, rtol=1e-10, atol=0
     )
-    actual = fit.predict().sort(ID)
+
+
+def test_mlforecast_conformal_intervals(calibrated):
+    fitted, intervals = calibrated
+    actual = fitted.predict().sort(ID)
+    bounds = actual.select("q0.1", "q0.2", "q0.8", "q0.9")
+
     assert actual.select(ID).rows() == [(i, t) for i in range(2) for t in range(100, 104)]
     np.testing.assert_allclose(actual["pred"], [18] * 4 + [6] * 4, rtol=1e-8, atol=0)
-    bounds = actual.select("q0.1", "q0.2", "q0.8", "q0.9")
     np.testing.assert_allclose(bounds.to_numpy(), intervals, rtol=1e-8, atol=0)
 
 
-class Capture:
+class LagRecorder:
+    """Record the M4 daily design matrices and predict the last observation."""
+
     def fit(self, X, y):
         self.X = X
         self.y = y
@@ -261,70 +270,71 @@ class Capture:
 
 
 @pytest.fixture(scope="module")
-def m4_daily(signals):
-    series = [7 * signals[0][:21], 7 * signals[1][:22]]
-    grid = sample_panel(series).extend(M4_DAILY_HORIZON)
-    calendar = (pl.col("ds") % 7).cast(pl.Float64)
-    panel = grid.replace(frame=grid.frame.with_columns(calendar=calendar), known="calendar")
-    return series, panel.as_of(99)
+def daily_history(signals):
+    return [7 * signals[0][:21], 7 * signals[1][:22]]
 
 
 @pytest.fixture(scope="module")
-def direct_fit(m4_daily):
-    _, panel = m4_daily
-    first = zk.lag("y", 1)
-    rolling = first.rolling_mean(7).alias("rolling_mean_7")
-    spec = zk.models.Direct(Capture(), features=[first, first.shift(1).alias("lag2"), rolling])
-    fitted = spec.fit(panel, M4_DAILY_HORIZON)
-    fitted.predict(panel, M4_DAILY_HORIZON)
+def daily_panel(daily_history):
+    grid = shuffled_panel(daily_history).extend(14)
+    calendar = (pl.col("ds") % 7).cast(pl.Float64)
+    frame = grid.frame.with_columns(calendar=calendar)
+    return grid.replace(frame=frame, known="calendar").as_of(99)
+
+
+@pytest.fixture(scope="module")
+def direct_fit(daily_panel):
+    features = [LAG, LAG.shift(1).alias("lag2"), LAG.rolling_mean(7).alias("rolling_mean_7")]
+    fitted = Direct(LagRecorder(), features=features).fit(daily_panel, h=14)
+    fitted.predict(daily_panel, h=14)
     return fitted
 
 
-def assert_training_inputs(learner, series, step):
-    # MLForecast's training matrices share lag columns across horizons.
+@pytest.fixture(scope="module")
+def recursive_fit(daily_panel):
+    features = [zk.lags("y", 1, 2), LAG.rolling_mean(7).alias("rolling_mean_7")]
+    fitted = Recursive(LagRecorder(), features=features, lookback=7).fit(daily_panel, h=14)
+    fitted.predict(daily_panel, h=14)
+    return fitted
+
+
+def assert_daily_training(learner, series, step):
     # Only the target and its calendar feature advance with the horizon.
     means = [
         [67, 69, 64, 68, 69, 63, 59, 66, 59, 54, 49, 44, 52, 57],
         [92, 96, 106, 98, 101, 92, 93, 97, 90, 73, 85, 73, 86, 90, 78],
     ]
-    train = []
-    targets = []
+    rows, targets = [], []
     for y, mean in zip(series, means, strict=True):
         target = y[6 + step :]
         n = len(target)
         calendar = np.arange(100 - n, 100) % 7
-        train.extend(zip(calendar, y[6 : 6 + n], y[5 : 5 + n], mean[:n], strict=True))
+        rows.extend(zip(calendar, y[6 : 6 + n], y[5 : 5 + n], mean[:n], strict=True))
         targets.extend(target)
-    np.testing.assert_array_equal(learner.X, train)
+
+    np.testing.assert_array_equal(learner.X, rows)
     np.testing.assert_array_equal(learner.y, targets)
 
 
-@pytest.mark.parametrize("step", range(1, M4_DAILY_HORIZON + 1), ids=lambda step: f"step-{step}")
-def test_m4_daily_direct_inputs(m4_daily, direct_fit, step) -> None:
-    series, _ = m4_daily
+@pytest.mark.parametrize("step", range(1, 15), ids=lambda step: f"step-{step}")
+def test_m4_daily_direct_features(direct_fit, daily_history, step):
     learner = direct_fit.models[step, ()].point
-    assert_training_inputs(learner, series, step)
+    assert_daily_training(learner, daily_history, step)
 
-    # MLForecast fixes both lags at the forecast origin for every horizon.
-    day = (99 + step) % 7
-    expected = [[day, 126, 70, 64], [day, 77, 70, 78]]
+    # The lags and rolling mean stay at the origin for all fourteen predictions.
+    weekday = (99 + step) % 7
+    expected = [[weekday, 126, 70, 64], [weekday, 77, 70, 78]]
     np.testing.assert_array_equal(np.concatenate(learner.future), expected)
 
 
-def test_m4_daily_recursive_inputs(m4_daily) -> None:
-    series, panel = m4_daily
-    rolling = zk.lag("y", 1).rolling_mean(7).alias("rolling_mean_7")
-    spec = zk.models.Recursive(Capture(), features=[zk.lags("y", 1, 2), rolling], lookback=7)
+def test_m4_daily_recursive_features(recursive_fit, daily_history):
+    learner = recursive_fit.models[1, ()].point
+    assert_daily_training(learner, daily_history, step=1)
 
-    fitted = spec.fit(panel, M4_DAILY_HORIZON)
-    fitted.predict(panel, M4_DAILY_HORIZON)
-
-    learner = fitted.models[1, ()].point
-    assert_training_inputs(learner, series, step=1)
     means = [(64, 78), (77, 84), (88, 79), (102, 84), (118, 78), (118, 76)] + [(126, 77)] * 8
     expected = [
-        [(100 + offset) % 7, latest, latest if offset else 70, mean]
+        [(100 + offset) % 7, last, last if offset else 70, mean]
         for offset, pair in enumerate(means)
-        for latest, mean in zip((126, 77), pair, strict=True)
+        for last, mean in zip((126, 77), pair, strict=True)
     ]
     np.testing.assert_array_equal(np.concatenate(learner.future), expected)

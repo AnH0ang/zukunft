@@ -1,4 +1,4 @@
-"""CPU forecasts, uncertainty and training boundaries."""
+"""Small CPU networks trained on two series with a two-step holdout."""
 
 import pickle
 import sys
@@ -9,37 +9,28 @@ import pytest
 from polars.testing import assert_frame_equal, assert_series_equal
 
 import zukunft as zk
-from zukunft.models import neural as n
+from zukunft.models import neural
 
 pytest.importorskip("torch")
 pytest.importorskip("lightning")
 
-# These models already forecast against saved NeuralForecast results.
+CPU = dict(context=6, hidden_size=8, batch_size=4, max_updates=2, device="cpu")
+# The reference suite compares these architectures with saved NeuralForecast values.
 REFERENCE_MODELS = {"DeepAR", "MLP", "NBEATS", "NHITS", "PatchTST", "TFT", "TiDE"}
-
-
-@pytest.fixture(scope="module")
-def panel():
-    times = list(range(18)) * 2
-    return zk.Panel(
-        pl.DataFrame(
-            {
-                "id": ["B"] * 18 + ["A"] * 18,
-                "t": times,
-                "y": times,
-                "cat": ["b"] * 18 + ["a"] * 18,
-            }
-        ),
-        keys="id",
-        target="y",
-        freq="1i",
-        time="t",
-        static=["cat"],
-    ).as_of(15)
+NETWORKS = sorted(set(neural.__all__) - REFERENCE_MODELS - {"TimeLLM", "HINT"})
+FUTURE = [("A", 16), ("A", 17), ("B", 16), ("B", 17)]
 
 
 @pytest.fixture
-def panel_with_covariates(panel):
+def panel():
+    series = pl.DataFrame({"id": ["B", "A"], "cat": ["b", "a"]})
+    time = pl.DataFrame({"t": range(18), "y": range(18)})
+    frame = series.join(time, how="cross")
+    return zk.Panel(frame, keys="id", time="t", target="y", freq="1i", static="cat").as_of(15)
+
+
+@pytest.fixture
+def covariates(panel):
     return panel.replace(
         frame=panel.frame.with_columns(plan=pl.col("t"), visits=pl.col("t")),
         known="plan",
@@ -49,55 +40,76 @@ def panel_with_covariates(panel):
     )
 
 
-def model(kind=n.MLP, *, max_updates=2, **options):
-    return kind(
-        context=6, hidden_size=8, batch_size=4, max_updates=max_updates, device="cpu", **options
-    )
-
-
-@pytest.fixture(params=sorted(set(n.__all__) - REFERENCE_MODELS - {"TimeLLM", "HINT"}))
+@pytest.fixture(params=NETWORKS)
 def network(request):
-    return model(getattr(n, request.param))
+    return getattr(neural, request.param)(**CPU)
 
 
-def test_network_predicts_each_series_and_step(panel, network):
-    state = network.fit(panel, 2)
+@pytest.fixture
+def mlp():
+    return neural.MLP(**CPU)
 
-    pred = state.predict(panel, 2)
 
-    assert pred.shape == (4, 3)
-    assert pred["pred"].is_finite().all(ignore_nulls=False)
+def test_network_forecast(network, panel):
+    fitted = network.fit(panel, h=2)
+    forecast = fitted.predict(panel, h=2)
+
+    assert forecast.columns == ["id", "t", "pred"]
+    assert forecast.select("id", "t").rows() == FUTURE
+    assert forecast["pred"].is_finite().all(ignore_nulls=False)
+
+
+@pytest.mark.parametrize("name", sorted(set(neural.__all__) - {"TimeLLM"}))
+def test_search_space_configures_network(name):
+    optuna = pytest.importorskip("optuna")
+    params = dict(context=24, learning_rate=0.005, hidden_size=64, dropout=0.25)
+    trial = optuna.trial.FixedTrial(params)
+    space = getattr(zk.spaces, name.lower())
+
+    model = space(trial)
+
+    assert isinstance(model, getattr(neural, name))
+    assert trial.params == params
+    assert {key: getattr(model, key) for key in params} == params
 
 
 @pytest.mark.parametrize(
     "loss", ["isqf", "normal", "student_t", "poisson", "negative_binomial", "tweedie", "nbmm"]
 )
-def test_quantile_forecast(panel, loss):
-    qs = [0.1, 0.5, 0.9]
-    state = model(loss=loss).fit(panel, 2, qs)
+def test_forecast_quantiles(mlp, panel, loss):
+    levels = [0.1, 0.5, 0.9]
+    fitted = mlp.replace(loss=loss).fit(panel, 2, levels)
+    forecast = fitted.predict(panel, 2, levels)
 
-    pred = state.predict(panel, 2, qs)
+    assert forecast.select("id", "t").rows() == FUTURE
+    assert np.isfinite(forecast.select("pred", "q0.1", "q0.5", "q0.9").to_numpy()).all()
 
-    assert np.isfinite(pred.select("pred", "q0.1", "q0.5", "q0.9").to_numpy()).all()
 
+def test_seeded_draws_when_batch_exceeds_history(mlp, panel):
+    model = mlp.replace(loss="tweedie", batch_size=64)
+    fitted = zk.Forecaster({"mlp": model}).fit(panel, h=2)
 
-def test_forecaster_samples_a_distribution_on_short_history(panel):
-    spec = model(loss="tweedie").replace(batch_size=64)
-    fit = zk.Forecaster({"mlp": spec}).fit(panel, 2)
+    draws = fitted.sample(3, seed=5)
 
-    draws = fit.sample(3, seed=5)
-
-    assert draws.height == 12
+    assert draws.height == 3 * len(FUTURE)
     assert draws["pred"].is_finite().all(ignore_nulls=False)
-    assert_frame_equal(draws, fit.sample(3, seed=5), check_exact=True)
+    assert_frame_equal(draws, fitted.sample(3, seed=5), check_exact=True)
 
 
-def test_pickle_preserves_predictions(panel):
-    state = model().fit(panel, 2)
+def test_pickle_preserves_network_predictions(mlp, panel):
+    fitted = mlp.fit(panel, h=2)
+    restored = pickle.loads(pickle.dumps(fitted))
 
-    restored = pickle.loads(pickle.dumps(state))
+    assert_frame_equal(restored.predict(panel, 2), fitted.predict(panel, 2), check_exact=True)
 
-    assert_frame_equal(restored.predict(panel, 2), state.predict(panel, 2), check_exact=True)
+
+def test_save_load_preserves_covariates_and_fitted_values(mlp, covariates, tmp_path):
+    fitted = zk.Forecaster({"mlp": mlp}).fit(covariates, h=2)
+    fitted.save(tmp_path)
+    restored = zk.load(tmp_path)
+
+    assert_frame_equal(restored.predict(), fitted.predict(), check_exact=True)
+    assert_frame_equal(restored.insample(), fitted.insample(), check_exact=True)
 
 
 @pytest.fixture
@@ -108,196 +120,178 @@ def gpt2_checkpoint(tmp_path):
     return str(tmp_path)
 
 
-def test_time_llm(panel, gpt2_checkpoint):
-    fitted = model(n.TimeLLM, checkpoint=gpt2_checkpoint).fit(panel, 2)
+def test_time_llm_local_checkpoint(panel, gpt2_checkpoint):
+    fitted = neural.TimeLLM(**CPU, checkpoint=gpt2_checkpoint).fit(panel, h=2)
+    forecast = fitted.predict(panel, h=2)
 
-    pred = fitted.predict(panel, 2)
-
-    assert pred["pred"].is_finite().all(ignore_nulls=False)
+    assert forecast.select("id", "t").rows() == FUTURE
+    assert forecast["pred"].is_finite().all(ignore_nulls=False)
 
 
 @pytest.mark.parametrize("refit,cutoff", [(False, 10), (True, 15)], ids=["holdout", "refit"])
-def test_training_reserves_validation_and_gap_until_refit(panel, refit, cutoff):
+def test_early_stopping_training_cutoff(mlp, panel, refit, cutoff):
     panel = panel.replace(frame=panel.frame.with_columns(y=pl.col("t") % 3))
-    # With one update, early stopping has exactly one checkpoint to choose from.
-    base = model(max_updates=1)
-    spec = base.replace(early_stopping=zk.splits.holdout(h=3, gap=2), refit_full=refit)
-    expected = base.fit(panel.as_of(cutoff), 2).predict(panel, 2)
+    # A single update leaves exactly one checkpoint. A five-step holdout ends at 15.
+    model = mlp.replace(max_updates=1)
+    split = zk.splits.holdout(h=3, gap=2)
+    fitted = model.replace(early_stopping=split, refit_full=refit).fit(panel, h=2)
+    expected = model.fit(panel.as_of(cutoff), h=2).predict(panel, h=2)
 
-    pred = spec.fit(panel, 2).predict(panel, 2)
-
-    assert_frame_equal(pred, expected, check_exact=True)
+    assert_frame_equal(fitted.predict(panel, h=2), expected, check_exact=True)
 
 
 @pytest.mark.parametrize("scaler", ["minmax1", "invariant", "revin"])
-def test_scalers_with_constant_history(panel, scaler):
+def test_constant_history(mlp, panel, scaler):
     constant = panel.replace(frame=panel.frame.with_columns(y=pl.lit(1.0)))
-    state = model(scaler=scaler).fit(constant, 2)
+    fitted = mlp.replace(scaler=scaler).fit(constant, h=2)
+    forecast = fitted.predict(constant, h=2)
 
-    pred = state.predict(constant, 2)
+    assert forecast.select("id", "t").rows() == FUTURE
+    assert forecast["pred"].is_finite().all(ignore_nulls=False)
 
-    assert pred["pred"].is_finite().all(ignore_nulls=False)
+
+@pytest.mark.parametrize("column,last_known", [("visits", 13), ("plan", 16)])
+def test_tft_ignores_unavailable_covariates(covariates, column, last_known):
+    levels = [0.25, 0.75]
+    model = neural.TFT(**CPU, loss="implicit_quantile")
+    fitted = model.fit(covariates, 2, levels)
+    replacement = pl.when(pl.col("t") > last_known).then(-100).otherwise(column)
+    changed = covariates.replace(frame=covariates.frame.with_columns(replacement.alias(column)))
+
+    expected = fitted.predict(covariates, 2, levels)
+    assert_frame_equal(fitted.predict(changed, 2, levels), expected, check_exact=True)
 
 
-def test_unavailable_covariates_do_not_change_predictions(panel_with_covariates):
-    panel = panel_with_covariates
-    qs = [0.25, 0.75]
-    state = model(n.TFT, loss="implicit_quantile").fit(panel, 2, qs)
-    changed = panel.replace(
-        frame=panel.frame.with_columns(
-            visits=pl.when(pl.col("t") > 13).then(-100).otherwise("visits"),
-            plan=pl.when(pl.col("t") > 16).then(-100).otherwise("plan"),
-        )
+def test_multivariate_averaging_reconciles_draws(panel):
+    model = neural.HINT(**CPU, reconciliation=[[0.5, 0.5], [0.5, 0.5]])
+    draws = model.fit(panel, 2).draw(panel, h=2, seed=17)
+
+    assert draws.select("id", "t").rows() == FUTURE
+    assert_series_equal(
+        draws.filter(id="A")["pred"], draws.filter(id="B")["pred"], check_exact=True
     )
 
-    pred = state.predict(changed, 2, qs)
 
-    assert_frame_equal(pred, state.predict(panel, 2, qs), check_exact=True)
+def test_multivariate_training_requires_aligned_series(panel):
+    frame = panel.frame.filter((pl.col("id") != "A") | (pl.col("t") > 1))
+
+    with pytest.raises(ValueError, match="aligned"):
+        neural.HINT(**CPU).fit(panel.replace(frame=frame), h=2)
+
+
+def test_multivariate_prediction_requires_all_training_series(panel):
+    fitted = neural.HINT(**CPU).fit(panel, h=2)
+    single = panel.replace(frame=panel.frame.filter(id="A"))
+
+    with pytest.raises(ValueError, match="exactly"):
+        fitted.predict(single, h=2)
 
 
 @pytest.mark.parametrize(
-    "spec,error",
+    "options,error",
     [
-        pytest.param(n.MLP(context=50), "context", id="long-context"),
-        pytest.param(model(early_stopping=zk.splits.holdout(h=1)), "holdout", id="short-holdout"),
+        ({"context": 50}, "context"),
+        ({"early_stopping": zk.splits.holdout(h=1)}, "holdout"),
     ],
+    ids=["short-history", "short-validation"],
 )
-def test_invalid_training_window(panel, spec, error):
+def test_invalid_training_window(mlp, panel, options, error):
     with pytest.raises(ValueError, match=error):
-        spec.fit(panel, 2)
+        mlp.replace(**options).fit(panel, h=2)
 
 
-def test_poisson_rejects_negative_targets(panel):
+def test_training_requires_a_complete_window(mlp, panel):
+    values = pl.when(pl.col("t") % 3 != 0).then("y")
+    gapped = panel.replace(frame=panel.frame.with_columns(y=values))
+
+    with pytest.raises(ValueError, match="No complete neural windows"):
+        mlp.fit(gapped, h=2)
+
+
+def test_early_stopping_requires_finite_validation_loss(mlp, panel):
+    plan = pl.when(pl.col("t") >= 13).then(float("nan")).otherwise(1.0)
+    invalid = panel.replace(frame=panel.frame.with_columns(plan=plan), known="plan")
+    model = mlp.replace(early_stopping=zk.splits.holdout(3))
+
+    with pytest.raises(ValueError, match="finite validation"):
+        model.fit(invalid, h=2)
+
+
+def test_poisson_requires_nonnegative_targets(mlp, panel):
     negative = panel.replace(frame=panel.frame.with_columns(-pl.col("y")))
 
     with pytest.raises(ValueError, match="non-negative"):
-        model(loss="poisson").fit(negative, 2)
+        mlp.replace(loss="poisson").fit(negative, h=2)
 
 
-def test_point_loss_rejects_quantile_training(panel):
+def test_point_loss_rejects_quantile_training(mlp, panel):
     with pytest.raises(ValueError, match="quantile"):
-        model().fit(panel, 2, [0.1])
+        mlp.fit(panel, 2, [0.1])
 
 
-def test_point_loss_rejects_quantile_predictions(panel):
-    state = model().fit(panel, 2)
+def test_point_loss_rejects_quantile_predictions(mlp, panel):
+    fitted = mlp.fit(panel, h=2)
 
     with pytest.raises(ValueError, match="Point losses"):
-        state.predict(panel, 2, [0.25, 0.75])
+        fitted.predict(panel, 2, [0.25, 0.75])
 
 
-@pytest.fixture(scope="module")
-def quantile_model(panel):
-    return model(loss="quantile").fit(panel, 2, [0.25, 0.75])
+@pytest.fixture
+def quantile_fit(mlp, panel):
+    return mlp.replace(loss="quantile").fit(panel, 2, [0.25, 0.75])
 
 
-def test_quantile_loss_does_not_support_draws(panel, quantile_model):
+def test_quantile_loss_cannot_sample_paths(quantile_fit, panel):
     with pytest.raises(ValueError, match="distribution"):
-        quantile_model.draw(panel, 2, 123)
+        quantile_fit.draw(panel, h=2, seed=123)
 
 
 @pytest.mark.parametrize(
-    "h, levels, error",
-    [
-        pytest.param(3, None, "horizon", id="longer-horizon"),
-        pytest.param(2, [0.15], "levels", id="untrained-level"),
-    ],
+    "h,levels,error", [(3, None, "horizon"), (2, [0.15], "levels")], ids=["longer", "untrained"]
 )
-def test_quantile_model_rejects_untrained_requests(panel, quantile_model, h, levels, error):
+def test_quantile_forecast_requires_fitted_horizon_and_levels(
+    quantile_fit, panel, h, levels, error
+):
     with pytest.raises(ValueError, match=error):
-        quantile_model.predict(panel, h, levels)
-
-
-def test_multivariate_models_require_aligned_series(panel):
-    misaligned = panel.replace(frame=panel.frame.filter((pl.col("id") != "A") | (pl.col("t") > 1)))
-
-    with pytest.raises(ValueError, match="aligned"):
-        model(n.HINT).fit(misaligned, 2)
-
-
-def test_multivariate_predictions_require_all_training_series(panel):
-    state = model(n.HINT).fit(panel, 2)
-    single = panel.replace(frame=panel.frame.filter(pl.col("id") == "A"))
-
-    with pytest.raises(ValueError, match="exactly"):
-        state.predict(single, 2)
-
-
-def test_averaging_projection_gives_both_series_the_same_draw(panel):
-    state = model(n.HINT, reconciliation=[[0.5, 0.5], [0.5, 0.5]]).fit(panel, 2)
-
-    draws = state.draw(panel, 2, 17).sort("id", "t")
-
-    assert_series_equal(draws["pred"].head(2), draws["pred"].tail(2), check_exact=True)
+        quantile_fit.predict(panel, h, levels)
 
 
 @pytest.mark.parametrize(
-    "kwargs,error",
+    "options,error",
     [
-        pytest.param({"loss": "invalid"}, "loss", id="unknown-loss"),
-        pytest.param({"scaler": "invalid"}, "scaler", id="unknown-scaler"),
-        pytest.param({"context": 0}, "context", id="empty-context"),
-        pytest.param({"max_updates": 0}, "positive", id="zero-updates"),
-        pytest.param({"dropout": 1}, "dropout", id="full-dropout"),
-        pytest.param({"num_lr_decays": -1}, "num_lr_decays", id="negative-decays"),
-        pytest.param({"hidden_size": 7, "n_heads": 2}, "multiple of n_heads", id="uneven-heads"),
+        ({"loss": "invalid"}, "loss"),
+        ({"scaler": "invalid"}, "scaler"),
+        ({"context": 0}, "context"),
+        ({"max_updates": 0}, "positive"),
+        ({"dropout": 1}, "dropout"),
+        ({"num_lr_decays": -1}, "num_lr_decays"),
+        ({"hidden_size": 7, "n_heads": 2}, "multiple of n_heads"),
     ],
+    ids=["loss", "scaler", "context", "updates", "dropout", "lr-decay", "head-width"],
 )
-def test_patchtst_rejects_invalid_options(kwargs, error):
+def test_patchtst_invalid_options(options, error):
     with pytest.raises(ValueError, match=error):
-        n.PatchTST(**kwargs)
+        neural.PatchTST(**options)
 
 
-def test_training_requires_a_complete_window(panel):
-    gapped = panel.replace(
-        frame=panel.frame.with_columns(y=pl.when(pl.col("t") % 3 != 0).then("y"))
-    )
-
-    with pytest.raises(ValueError, match="No complete neural windows"):
-        model().fit(gapped, 2)
-
-
-def test_early_stopping_requires_finite_validation_loss(panel):
-    bad = panel.replace(
-        frame=panel.frame.with_columns(
-            plan=pl.when(pl.col("t") >= 13).then(float("nan")).otherwise(1.0)
-        ),
-        known="plan",
-    )
-    with pytest.raises(ValueError, match="finite validation"):
-        model(early_stopping=zk.splits.holdout(3)).fit(bad, 2)
+@pytest.mark.parametrize(
+    "options", [{"pool_sizes": ()}, {"downsample": (1, 2)}], ids=["empty", "mismatch"]
+)
+def test_nhits_invalid_pooling(options):
+    with pytest.raises(ValueError, match="pool"):
+        neural.NHITS(**options)
 
 
-def test_training_requires_lightning(panel, monkeypatch):
+def test_missing_lightning_suggests_torch_extra(monkeypatch, mlp, panel):
     monkeypatch.delitem(sys.modules, "zukunft.models.neural.training", raising=False)
     monkeypatch.setitem(sys.modules, "lightning.pytorch", None)
+
     with pytest.raises(ImportError, match=r"zukunft\[torch\]"):
-        model().fit(panel, 2)
+        mlp.fit(panel, h=2)
 
 
-def test_time_llm_requires_transformers(panel, monkeypatch):
+def test_time_llm_requires_transformers(monkeypatch, panel):
     monkeypatch.setitem(sys.modules, "transformers", None)
+
     with pytest.raises(ImportError, match="transformers"):
-        model(n.TimeLLM).fit(panel, 2)
-
-
-@pytest.mark.parametrize(
-    "kwargs",
-    [
-        pytest.param({"pool_sizes": ()}, id="empty-pool"),
-        pytest.param({"downsample": (1, 2)}, id="unequal-lengths"),
-    ],
-)
-def test_nhits_rejects_invalid_pooling(kwargs):
-    with pytest.raises(ValueError, match="pool"):
-        n.NHITS(**kwargs)
-
-
-def test_save_load_preserves_covariates_and_fitted_values(panel_with_covariates, tmp_path):
-    result = zk.Forecaster({"model": model()}).fit(panel_with_covariates, h=2)
-
-    result.save(tmp_path)
-    restored = zk.load(tmp_path)
-
-    assert_frame_equal(restored.predict(), result.predict(), check_exact=True)
-    assert_frame_equal(restored.insample(), result.insample(), check_exact=True)
+        neural.TimeLLM(**CPU).fit(panel, h=2)

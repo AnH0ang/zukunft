@@ -1,4 +1,4 @@
-"""Numerical parity against the optional packages using local miniature checkpoints."""
+"""Compare the adapters to local miniature TimesFM and Chronos checkpoints."""
 
 from copy import replace
 
@@ -7,9 +7,12 @@ import polars as pl
 import pytest
 
 import zukunft as zk
+from zukunft.models.pretrained import Chronos, TimesFM
 
 torch = pytest.importorskip("torch")
-QS = [0.1, 0.5, 0.9]
+
+LEVELS = [0.1, 0.5, 0.9]
+DECILES = [q / 10 for q in range(1, 10)]
 
 
 @pytest.fixture(autouse=True)
@@ -22,34 +25,25 @@ def checkpoint_seed():
 @pytest.fixture
 def series():
     data = pl.DataFrame(
-        {
-            "id": ["A"] * 10,
-            "t": range(10),
-            "y": range(10),
-            "plan": range(10, 20),
-            "visits": range(20, 30),
-        }
+        {"id": "A", "t": range(10), "y": range(10), "plan": range(10, 20), "visits": range(20, 30)}
     )
-    return zk.Panel(
+    panel = zk.Panel(
         data, keys="id", time="t", target="y", freq="1i", known="plan", observed="visits"
-    ).as_of(7)
-
-
-def assert_predictions(actual, point, quantiles):
-    assert actual["t"].to_list() == [8, 9]
-    assert actual["pred"].is_finite().all()
-    np.testing.assert_allclose(actual["pred"], np.asarray(point).reshape(-1), rtol=1e-5, atol=1e-6)
-    assert np.isfinite(quantiles).all()
-    np.testing.assert_allclose(
-        actual.select("q0.1", "q0.5", "q0.9"),
-        np.asarray(quantiles).reshape(2, 3),
-        rtol=1e-5,
-        atol=1e-6,
     )
+    return panel.as_of(7)
+
+
+def assert_forecast(actual, point, quantiles):
+    assert actual.select("id", "t").rows() == [("A", 8), ("A", 9)]
+    expected = np.column_stack((np.asarray(point).ravel(), np.asarray(quantiles).reshape(2, 3)))
+    values = actual.select("pred", "q0.1", "q0.5", "q0.9").to_numpy()
+
+    assert np.isfinite(values).all()
+    np.testing.assert_allclose(values, expected, rtol=1e-5, atol=1e-6)
 
 
 @pytest.fixture
-def tiny_timesfm(monkeypatch, tmp_path):
+def timesfm_checkpoint(monkeypatch, tmp_path):
     pytest.importorskip("jax")
     pytest.importorskip("sklearn")
     timesfm = pytest.importorskip("timesfm")
@@ -86,23 +80,22 @@ def tiny_timesfm(monkeypatch, tmp_path):
             fix_quantile_crossing=True,
         )
     )
-    return native, zk.models.TimesFM(tmp_path, context=8)
+    return native
 
 
-def test_timesfm_with_covariates(series, tiny_timesfm):
-    native, model = tiny_timesfm
-    point, quantiles = native.forecast_with_covariates(
+def test_timesfm_known_covariates(timesfm_checkpoint, series, tmp_path):
+    point, quantiles = timesfm_checkpoint.forecast_with_covariates(
         inputs=[np.arange(8, dtype=np.float32)],
         dynamic_numerical_covariates={"plan": [list(range(10, 20))]},
     )
+    fitted = TimesFM(tmp_path, context=8).fit(series, h=2)
 
-    pred = model.fit(series, 2).predict(series, 2, QS)
-
-    assert_predictions(pred, point, np.asarray(quantiles)[..., [1, 5, 9]])
+    # TimesFM puts its point forecast before the nine deciles.
+    assert_forecast(fitted.predict(series, 2, LEVELS), point, np.asarray(quantiles)[..., [1, 5, 9]])
 
 
 @pytest.fixture
-def tiny_chronos2(tmp_path):
+def chronos2_checkpoint(tmp_path):
     chronos = pytest.importorskip("chronos")
     config_module = pytest.importorskip("chronos.chronos2.config")
     from chronos.chronos2.model import Chronos2Model
@@ -120,32 +113,31 @@ def tiny_chronos2(tmp_path):
             "input_patch_stride": 2,
             "output_patch_size": 2,
             "use_reg_token": True,
-            "quantiles": [q / 10 for q in range(1, 10)],
+            "quantiles": DECILES,
         },
     )
     Chronos2Model(config).save_pretrained(tmp_path)
-    native = chronos.BaseChronosPipeline.from_pretrained(tmp_path)
-    return native, zk.models.Chronos(tmp_path, context=8)
+    return chronos.BaseChronosPipeline.from_pretrained(tmp_path)
 
 
-def test_chronos2_renamed_checkpoint(series, tiny_chronos2):
-    native, model = tiny_chronos2
-    inputs = [
-        {
-            "target": np.arange(8, dtype=np.float32),
-            "past_covariates": {"plan": np.arange(10, 18), "visits": np.arange(20, 28)},
-            "future_covariates": {"plan": np.arange(18, 20)},
-        }
-    ]
-    quantiles, point = native.predict_quantiles(inputs, prediction_length=2, quantile_levels=QS)
+def test_renamed_chronos2_checkpoint_uses_past_and_future_covariates(
+    chronos2_checkpoint, series, tmp_path
+):
+    inputs = {
+        "target": np.arange(8, dtype=np.float32),
+        "past_covariates": {"plan": np.arange(10, 18), "visits": np.arange(20, 28)},
+        "future_covariates": {"plan": np.arange(18, 20)},
+    }
+    quantiles, point = chronos2_checkpoint.predict_quantiles(
+        [inputs], prediction_length=2, quantile_levels=LEVELS
+    )
+    fitted = Chronos(tmp_path, context=8).fit(series, h=2)
 
-    pred = model.fit(series, 2).predict(series, 2, QS)
-
-    assert_predictions(pred, point[0].numpy(), quantiles[0].numpy())
+    assert_forecast(fitted.predict(series, 2, LEVELS), point[0].numpy(), quantiles[0].numpy())
 
 
 @pytest.fixture
-def tiny_chronos_bolt(tmp_path):
+def bolt_checkpoint(tmp_path):
     hf = pytest.importorskip("transformers")
     chronos = pytest.importorskip("chronos")
     from chronos.chronos_bolt import ChronosBoltModelForForecasting
@@ -164,20 +156,17 @@ def tiny_chronos_bolt(tmp_path):
             "prediction_length": 4,
             "input_patch_size": 2,
             "input_patch_stride": 2,
-            "quantiles": QS,
+            "quantiles": LEVELS,
         },
     )
     ChronosBoltModelForForecasting(config).save_pretrained(tmp_path)
-    native = chronos.BaseChronosPipeline.from_pretrained(tmp_path)
-    return native, zk.models.Chronos(tmp_path, context=8)
+    return chronos.BaseChronosPipeline.from_pretrained(tmp_path)
 
 
-def test_chronos_bolt(series, tiny_chronos_bolt):
-    native, model = tiny_chronos_bolt
-    quantiles, point = native.predict_quantiles(
-        [torch.arange(8, dtype=torch.float)], prediction_length=2, quantile_levels=QS
+def test_chronos_bolt_only_uses_target(bolt_checkpoint, series, tmp_path):
+    quantiles, point = bolt_checkpoint.predict_quantiles(
+        [torch.arange(8, dtype=torch.float)], prediction_length=2, quantile_levels=LEVELS
     )
+    fitted = Chronos(tmp_path, context=8).fit(series, h=2)
 
-    pred = model.fit(series, 2).predict(series, 2, QS)
-
-    assert_predictions(pred, point.numpy(), quantiles.numpy())
+    assert_forecast(fitted.predict(series, 2, LEVELS), point.numpy(), quantiles.numpy())
