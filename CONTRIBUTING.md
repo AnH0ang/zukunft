@@ -11,12 +11,13 @@ the compiled extension is missing. Tests use the installed build directly.
 
 Run `just fmt` to format code, `just check` to lint Python and `just typecheck`
 to check types. Run `just verify` for all static checks and `just test` for
-Rust and Python tests. Add type annotations, a short NumPy
-docstring and a runnable example to public objects, export them through
-`__all__`, and link to a guide or tutorial. mkdocstrings uses these exports
-to build each module's API reference. Keep notebooks free of output.
-Run `just docs` to test docstrings and Python examples, execute notebooks
-and build the site. Run `just coverage` to see uncovered Python lines.
+Rust and Python tests.
+
+Give each public object type annotations and a short NumPy-style docstring.
+Export it through `__all__` and link to a guide or tutorial. mkdocstrings uses
+these exports to build each module's API reference. Keep notebooks free of output.
+Run `just docs` to test the Python examples in `docs/technical`, execute
+notebooks and build the site. Run `just coverage` to see uncovered Python lines.
 
 For pull requests to `main`, **Tests** runs `just test` on Linux with
 Python 3.13 and the locked core and development dependencies. Tests for

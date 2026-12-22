@@ -30,14 +30,6 @@ class Batch:
     -------
     Batch
         A training or inference batch.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> batch = zk.Batch(d.panel.frame.collect(), d.panel.roles)
-    >>> batch.windows(12, 1)[0].shape
-    (132, 12)
     """
 
     frame: pl.DataFrame = field(eq=id)
@@ -64,17 +56,6 @@ class LocalModel[State: Mapping[str, object] = dict[str, object]](HasCapabilitie
     Both methods receive the horizon `h` in steps and the requested `quantiles`
     as probabilities between zero and one, or `None` for point forecasts.
     The covariate frame `X` is `None` when no covariates are available.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> class Last(zk.LocalModel[dict[str, float]]):
-    ...     capabilities = zk.Capabilities(local=True)
-    ...     def fit(self, y, X, *, h, quantiles):
-    ...         return {'last': y[-1]}
-    ...     def predict(self, state, X, *, h, quantiles):
-    ...         return pl.DataFrame({'pred': [state['last']] * h})
-    >>> zk.testing.check_model(Last())
     """
 
     def fit(
@@ -107,19 +88,6 @@ class GlobalModel[State = object](HasCapabilities, Protocol):
 
     Both methods receive the horizon `h` in steps and the requested `quantiles`
     as probabilities between zero and one, or `None` for point forecasts.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> class Average(zk.GlobalModel[float]):
-    ...     capabilities = zk.Capabilities()
-    ...     def fit(self, batches, *, h, quantiles):
-    ...         return pl.concat([b.frame[b.roles.target] for b in batches]).mean()
-    ...     def predict(self, state, batch, *, h, quantiles):
-    ...         r = batch.roles
-    ...         rows = batch.frame.group_by(r.keys).tail(h)
-    ...         return rows.select(*r.keys, r.time, pl.lit(state).alias('pred'))
-    >>> zk.testing.check_model(Average())
     """
 
     def fit(

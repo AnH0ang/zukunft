@@ -37,12 +37,6 @@ def mase(season: int | str = 1) -> Metric:
     -------
     Metric
         A score named mase to minimize. Pass panel to evaluate to supply the historical scale.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.], "scale": [2., 2.]})
-    >>> data.select(mase(season=7).expr).item()
-    0.5
     """
     return MASE(season=season)
 
@@ -74,12 +68,6 @@ def rmsse(season: int | str = 1) -> Metric:
     -------
     Metric
         A score named rmsse to minimize. Pass panel to evaluate to supply the historical scale.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.], "scale": [4., 4.]})
-    >>> data.select(rmsse(season=7).expr).item()
-    0.5
     """
     return RMSSE(season=season)
 
@@ -110,13 +98,5 @@ def skill(vs: str) -> Metric:
     -------
     Metric
         One minus the ratio of model MAE to benchmark MAE. Higher values win.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> data = pl.DataFrame({"t": [1, 1], "actual": [1., 1.],
-    ...                      "pred": [3., 2.], "model": ["last", "test"]})
-    >>> zk.evaluate(data, skill(vs="last")).sort("model")["skill"].to_list()
-    [0.0, 0.5]
     """
     return Skill(vs=vs)

@@ -114,16 +114,6 @@ def predict(
     -------
     DataFrame or LazyFrame
         Forecasts labelled by scenario, or a scan of the files written to sink.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> s = {'base': {}}
-    >>> zk.scenarios.predict(f, s)['scenario'].to_list()
-    ['base', 'base']
     """
     return run_scenarios(fitted, s, h, models, sink, quantiles=quantiles, where=where)
 
@@ -193,15 +183,5 @@ def sample(
     -------
     DataFrame or LazyFrame
         Paths labelled by sample and scenario, or a scan of files written to sink.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> s = {'base': {}}
-    >>> zk.scenarios.sample(f, s, n=3).height
-    6
     """
     return run_scenarios(fitted, s, h, models, sink, n=n, seed=seed, where=where, **kwargs)

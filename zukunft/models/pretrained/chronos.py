@@ -56,10 +56,6 @@ class Chronos(Pretrained[Pipeline]):
     -------
     Chronos
         Zero-shot forecast specification. Loading starts at fit.
-
-    Examples
-    --------
-    >>> model = Chronos("amazon/chronos-2", context=512)
     """
 
     @property

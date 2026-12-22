@@ -39,11 +39,6 @@ class TimesNet(Neural):
     -------
     TimesNet
         Network specification for a Forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> model = zk.models.TimesNet(context=24, max_updates=10)
     """
 
     top_k: int = 3
@@ -105,15 +100,6 @@ def timesnet(trial: BaseTrial) -> TimesNet:
     -------
     TimesNet
         A neural model specification with the trial's sampled settings.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna"):
-    ...     from optuna.trial import FixedTrial
-    ...     params = {'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001}
-    ...     model = timesnet(FixedTrial(params))
-    ...     assert type(model).__name__ == "TimesNet"
     """
     return TimesNet(
         context=trial.suggest_categorical("context", [12, 24, 48, 96]),

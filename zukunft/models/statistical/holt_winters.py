@@ -38,11 +38,6 @@ class HoltWinters(Holt):
     -------
     HoltWinters
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.HoltWinters(season=12)
     """
 
     gamma: float | None = field(default=None, validator=smoothing_weight)

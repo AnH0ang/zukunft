@@ -35,12 +35,6 @@ class Bag(BaseNestedModel):
     -------
     Bag
         Average over independent fits.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> zk.models.Bag(zk.models.MLP(context=12), seeds=4).seeds
-    4
     """
 
     model: PanelModel

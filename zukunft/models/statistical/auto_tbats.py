@@ -22,9 +22,4 @@ class AutoTBATS(TBATS):
     -------
     AutoTBATS
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.AutoTBATS(season=[24, 168])
     """

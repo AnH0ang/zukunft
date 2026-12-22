@@ -47,10 +47,5 @@ def bootstrap(n: int = 500, seed: int = 0) -> Bootstrap:
     -------
     Uncertainty
         An interval method for a forecaster.
-
-    Examples
-    --------
-    >>> bootstrap(n=100, seed=7).n
-    100
     """
     return Bootstrap(n=n, seed=seed)

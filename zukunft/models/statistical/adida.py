@@ -22,9 +22,4 @@ class ADIDA(Statistical):
     -------
     ADIDA
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.ADIDA()
     """

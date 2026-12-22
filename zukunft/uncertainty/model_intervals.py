@@ -29,11 +29,6 @@ def native() -> Native:
     -------
     Uncertainty
         An interval method for a forecaster.
-
-    Examples
-    --------
-    >>> native().kind
-    'native'
     """
     return Native()
 
@@ -71,10 +66,5 @@ def quantile_regression() -> QuantileRegression:
     -------
     Uncertainty
         An interval method for a forecaster.
-
-    Examples
-    --------
-    >>> quantile_regression().kind
-    'quantile_regression'
     """
     return QuantileRegression()

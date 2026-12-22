@@ -41,11 +41,6 @@ class TimeLLM(Neural):
     -------
     TimeLLM
         Network specification for a Forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> model = zk.models.TimeLLM(context=24, max_updates=10)
     """
 
     checkpoint: str = "openai-community/gpt2"

@@ -34,13 +34,6 @@ class Stack(BaseNamedModel[Predictor]):
     -------
     Stack
         A learned combination of named forecasts.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from sklearn.linear_model import Ridge
-    >>> zk.models.Stack('a', 'b', meta=Ridge()).cv
-    5
     """
 
     meta: Estimator

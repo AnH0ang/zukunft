@@ -27,11 +27,6 @@ class WindowAverage(Statistical):
     -------
     WindowAverage
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.WindowAverage(window=5)
     """
 
     window: Length = field(default=1)

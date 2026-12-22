@@ -27,15 +27,6 @@ def with_actual[F: Frame](pred: F, panel: Panel) -> F:
     -------
     DataFrame or LazyFrame
         The evaluation strategy follows the input frame.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> zk.with_actual(f.predict(), d.panel)['actual'].to_list()
-    [417.0, 391.0]
     """
     keys = [*panel.keys, panel.time]
     source = panel.frame

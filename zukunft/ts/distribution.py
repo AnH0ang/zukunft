@@ -24,14 +24,6 @@ def benford_correlation(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.benford_correlation("value")).item(), 4)
-    0.9005
     """
     return calculate(x, "benford_correlation")
 
@@ -51,14 +43,6 @@ def kurtosis(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.kurtosis("value")).item(), 4)
-    -0.6122
     """
     y = input_expr(x)
     return y.kurtosis(fisher=True, bias=False).alias(feature_alias(x, "kurtosis"))
@@ -80,14 +64,6 @@ def large_standard_deviation(x: Column, r: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.large_standard_deviation("value", r=0.2)).item()
-    True
     """
     y = input_expr(x)
     return (y.std(ddof=0) > r * (y.max() - y.min())).alias(
@@ -112,14 +88,6 @@ def ratio_beyond_r_sigma(x: Column, r: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.ratio_beyond_r_sigma("value", 1)).item()
-    0.6
     """
     y = input_expr(x)
     return (
@@ -144,14 +112,6 @@ def skewness(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 1, 1, 4]})
-    >>> round(df.select(ts.skewness("value")).item(), 4)
-    2.0
     """
     y = input_expr(x)
     return y.skew(bias=False).alias(feature_alias(x, "skewness"))
@@ -180,14 +140,6 @@ def symmetry_looking(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.symmetry_looking("value", r=0.2)).item()
-    True
     """
     y = input_expr(x)
 
@@ -216,14 +168,6 @@ def variance_larger_than_standard_deviation(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 4, 7]})
-    >>> df.select(ts.variance_larger_than_standard_deviation("value")).item()
-    True
     """
     y = input_expr(x)
     return (y.var(ddof=0) > y.std(ddof=0)).alias(

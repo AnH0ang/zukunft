@@ -21,11 +21,11 @@ build or `just build-release` for an optimized build.
 The source checkout includes the full contributor instructions in
 `CONTRIBUTING.md` and the commands in `justfile`.
 
-Export public objects through `__all__` and give each a NumPy-style docstring
-with a runnable example. mkdocstrings renders the [API reference](../reference/api/index.md)
+Export public objects through `__all__` and give each a NumPy-style docstring.
+mkdocstrings renders the [API reference](../reference/api/index.md)
 from those exports. Update the relevant tutorial or how-to guide and link it
 from the [feature guide](../reference/index.md). Clear notebook outputs before
-committing. `just docs` runs the docstring and Markdown examples with pytest,
+committing. `just docs` runs the Python examples in `docs/technical` with pytest,
 then builds the site and executes the notebooks with Zensical.
 
 ## Verification

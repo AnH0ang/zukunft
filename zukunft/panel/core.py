@@ -79,13 +79,6 @@ class Panel:
     -------
     Panel
         Immutable metadata and a lazy query.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"id": [1, 1], "t": [1, 2], "y": [2, 4]})
-    >>> p = Panel(data, keys="id", time="t", freq="1i", target="y")
-    >>> p.as_of(1).frame.collect()["y"].to_list()
-    [2, None]
     """
 
     frame: pl.LazyFrame = field(eq=id)

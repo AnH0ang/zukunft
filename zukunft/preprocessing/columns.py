@@ -37,9 +37,5 @@ def with_columns(*exprs: pl.Expr, name: str = "with_columns") -> WithColumns:
     -------
     Stage
         A column update stage.
-
-    Examples
-    --------
-    >>> stage = with_columns(pl.col("price").forward_fill())
     """
     return WithColumns(name, exprs)

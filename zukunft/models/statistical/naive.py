@@ -22,11 +22,6 @@ class Naive(Statistical):
     -------
     Naive
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.Naive()
     """
 
     _supports_batch = True

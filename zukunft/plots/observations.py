@@ -32,14 +32,6 @@ def series(data: Panel | ForecastData, **options: Unpack[PlotOptions]) -> Chart:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = series(panel)
     """
     frame = plot_data(data, **options)
     return line(frame, "Series", "actual" if "actual" in frame else "pred")
@@ -61,14 +53,6 @@ def seasonal(data: Panel | ForecastData, season: int, **options: Unpack[PlotOpti
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = seasonal(panel, season=7)
     """
     if season < 1:
         raise ValueError("season must be positive")
@@ -105,14 +89,6 @@ def decomposition(
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = decomposition(panel, season=7)
     """
     df = plot_data(data, source="components", **options)
     if "trend" not in df:
@@ -175,14 +151,6 @@ def acf(data: Panel | Frame | Fitted, lags: int = 20, **options: Unpack[PlotOpti
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = acf(panel)
     """
     if lags < 1:
         raise ValueError("lags must be positive")

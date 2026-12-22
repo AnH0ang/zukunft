@@ -52,10 +52,6 @@ def censor(*, when: pl.Expr, name: str = "censor") -> Censor:
     -------
     Stage
         A censoring stage.
-
-    Examples
-    --------
-    >>> stage = censor(when=pl.col("stock") == 0)
     """
     return Censor(name, when)
 
@@ -94,10 +90,6 @@ def mask[T: (int, date, str)](start: T, end: T, *, name: str = "mask") -> Mask[T
     -------
     Stage
         A time mask.
-
-    Examples
-    --------
-    >>> stage = mask(10, 12)
     """
     return Mask(name, start, end)
 

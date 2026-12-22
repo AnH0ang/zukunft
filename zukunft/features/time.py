@@ -24,11 +24,6 @@ def fourier(time: str, season: float, order: int) -> list[pl.Expr]:
     -------
     list of pl.Expr
         Sine and cosine columns, starting at phase zero.
-
-    Examples
-    --------
-    >>> len(fourier("date", season=365.25, order=3))
-    6
     """
     if not math.isfinite(season) or season <= 0 or not isinstance(order, int) or order < 1:
         raise ValueError("fourier needs a positive period and a positive integer order.")
@@ -70,12 +65,6 @@ def holidays(time: str, country: str, distance: bool = False) -> list[pl.Expr]:
     -------
     list of pl.Expr
         A flag and optional distances to the next and from the previous holiday.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("holidays"):
-    ...     assert len(holidays("date", "DE", distance=True)) == 3
     """
     calendar = holiday_dates(country)
     day = pl.col(time).cast(pl.Date)

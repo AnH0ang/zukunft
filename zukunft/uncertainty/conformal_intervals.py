@@ -178,10 +178,5 @@ def conformal(
     -------
     Uncertainty
         An interval method for a forecaster.
-
-    Examples
-    --------
-    >>> conformal(cv=5, by="region").by
-    ('region',)
     """
     return Conformal(cv=cv, by=by, method=method, transfer=transfer)

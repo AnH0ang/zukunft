@@ -28,11 +28,6 @@ class AutoMFLES(MFLES):
     -------
     AutoMFLES
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.AutoMFLES(season=[7, 30])
     """
 
     test_size: int = field(default=6, validator=positive_integer)

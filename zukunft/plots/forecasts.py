@@ -29,16 +29,6 @@ def forecast(data: ForecastData, **options: Unpack[PlotOptions]) -> TopLevelMixi
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> if find_spec("altair"):
-    ...     chart = forecast(result)
     """
     return forecast_lines(plot_data(data, **options), "Forecast")
 
@@ -57,16 +47,6 @@ def backtest(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> if find_spec("altair"):
-    ...     chart = backtest(result)
     """
     df = plot_data(data, **options)
     require(df, "actual", "fold")
@@ -87,17 +67,6 @@ def paths(data: ForecastData, **options: Unpack[PathOptions]) -> Chart:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> result = result.with_columns(sample=pl.lit(1))
-    >>> if find_spec("altair"):
-    ...     chart = paths(result)
     """
     df = plot_data(data, source="sample", **options)
     require(df, "sample")
@@ -118,17 +87,6 @@ def scenarios(data: Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> result = result.with_columns(scenario=pl.lit("price_x0.9"))
-    >>> if find_spec("altair"):
-    ...     chart = scenarios(result)
     """
     df = plot_data(data, **options)
     require(df, "scenario")
@@ -151,17 +109,6 @@ def sweep(data: Frame, *, by: Names = "model", **options: Unpack[Selection]) -> 
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> result = result.with_columns(scenario=pl.lit("price_x0.9"))
-    >>> if find_spec("altair"):
-    ...     chart = sweep(result)
     """
     df = plot_data(data, by=by, **options)
     require(df, "scenario")
@@ -196,17 +143,6 @@ def hierarchy(data: ForecastData, **options: Unpack[PlotOptions]) -> Chart:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> result = result.with_columns(level=pl.lit("store"))
-    >>> if find_spec("altair"):
-    ...     chart = hierarchy(result)
     """
     df = plot_data(data, **options)
     require(df, "level")

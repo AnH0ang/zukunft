@@ -24,11 +24,6 @@ class SeasonalExponentialSmoothing(SimpleExponentialSmoothing):
     -------
     SeasonalExponentialSmoothing
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.SeasonalExponentialSmoothing(season=12, alpha=0.15)
     """
 
     _supports_batch = True

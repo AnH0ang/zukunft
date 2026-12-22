@@ -48,9 +48,5 @@ def detrend(*, name: str = "detrend") -> Detrend:
     -------
     Stage
         A stage that restores extrapolated trends on inversion.
-
-    Examples
-    --------
-    >>> stage = detrend()
     """
     return Detrend(name)

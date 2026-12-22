@@ -23,14 +23,6 @@ def count_above(x: Column, t: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 2, 4]})
-    >>> df.select(ts.count_above("value", 2)).item()
-    0.75
     """
     y = input_expr(x)
     return (y >= t).mean().alias(feature_alias(x, "count_above", t=t))
@@ -50,14 +42,6 @@ def count_above_mean(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.count_above_mean("value")).item()
-    3
     """
     y = input_expr(x)
     return (y > y.mean()).sum().alias(feature_alias(x, "count_above_mean"))
@@ -79,14 +63,6 @@ def count_below(x: Column, t: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 2, 4]})
-    >>> df.select(ts.count_below("value", 2)).item()
-    0.75
     """
     y = input_expr(x)
     return (y <= t).mean().alias(feature_alias(x, "count_below", t=t))
@@ -106,14 +82,6 @@ def count_below_mean(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.count_below_mean("value")).item()
-    2
     """
     y = input_expr(x)
     return (y < y.mean()).sum().alias(feature_alias(x, "count_below_mean"))
@@ -134,14 +102,6 @@ def longest_strike_above_mean(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.longest_strike_above_mean("value")).item()
-    3
     """
     y = input_expr(x)
     runs = (y > y.mean()).rle()
@@ -164,14 +124,6 @@ def longest_strike_below_mean(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.longest_strike_below_mean("value")).item()
-    1
     """
     y = input_expr(x)
     runs = (y < y.mean()).rle()
@@ -195,14 +147,6 @@ def number_crossing_m(x: Column, m: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 2]})
-    >>> df.select(ts.number_crossing_m("value", 2)).item()
-    2
     """
     y = input_expr(x)
     return ((y > m) != (y.shift(1) > m)).sum().alias(feature_alias(x, "number_crossing_m", m=m))
@@ -226,14 +170,6 @@ def range_count(x: Column, min: float, max: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.range_count("value", 0, 2)).item()
-    2
     """
     y = input_expr(x)
     return (
@@ -259,14 +195,6 @@ def value_count(x: Column, value: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.value_count("value", 2)).item()
-    2
     """
     y = input_expr(x)
     return (y == value).sum().alias(feature_alias(x, "value_count", value=value))

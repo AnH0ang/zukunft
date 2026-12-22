@@ -123,10 +123,6 @@ def diff(k: Length = 1, *, name: str = "diff") -> Difference:
     -------
     Stage
         A path-dependent transform fitted per series.
-
-    Examples
-    --------
-    >>> stage = diff(7)
     """
     return Difference(name, k)
 
@@ -163,9 +159,5 @@ def auto_diff(max_diffs: int = 2, season: Length = 1, *, name: str = "auto_diff"
     -------
     Stage
         A path-dependent transformation.
-
-    Examples
-    --------
-    >>> stage = auto_diff(max_diffs=2, season="auto")
     """
     return AutoDifference(name, season, max_diffs)

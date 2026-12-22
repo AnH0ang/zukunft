@@ -21,14 +21,6 @@ def has_duplicate(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.has_duplicate("value")).item()
-    True
     """
     y = input_expr(x)
     return (y.n_unique() != y.len()).alias(feature_alias(x, "has_duplicate"))
@@ -48,14 +40,6 @@ def has_duplicate_max(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.has_duplicate_max("value")).item()
-    False
     """
     y = input_expr(x)
     return ((y == y.max()).sum() > 1).alias(feature_alias(x, "has_duplicate_max"))
@@ -75,14 +59,6 @@ def has_duplicate_min(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.has_duplicate_min("value")).item()
-    True
     """
     y = input_expr(x)
     return ((y == y.min()).sum() > 1).alias(feature_alias(x, "has_duplicate_min"))
@@ -103,15 +79,6 @@ def percentage_of_reoccurring_datapoints_to_all_datapoints(x: Column) -> pl.Expr
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 1, 1, 2, 3]})
-    >>> feature = ts.percentage_of_reoccurring_datapoints_to_all_datapoints("value")
-    >>> df.select(feature).item()
-    0.6
     """
     y = input_expr(x)
     return (
@@ -135,15 +102,6 @@ def percentage_of_reoccurring_values_to_all_values(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 1, 1, 2, 3]})
-    >>> feature = ts.percentage_of_reoccurring_values_to_all_values("value")
-    >>> round(df.select(feature).item(), 4)
-    0.3333
     """
     y = input_expr(x)
     return (y.filter(y.is_duplicated()).n_unique() / y.n_unique()).alias(
@@ -165,14 +123,6 @@ def ratio_value_number_to_time_series_length(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.ratio_value_number_to_time_series_length("value")).item()
-    0.6
     """
     y = input_expr(x)
     return (y.n_unique() / y.len()).alias(
@@ -195,14 +145,6 @@ def sum_of_reoccurring_data_points(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 1, 1, 2, 3]})
-    >>> df.select(ts.sum_of_reoccurring_data_points("value")).item()
-    3.0
     """
     y = input_expr(x)
     return (
@@ -224,14 +166,6 @@ def sum_of_reoccurring_values(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 1, 1, 2, 3]})
-    >>> df.select(ts.sum_of_reoccurring_values("value")).item()
-    1.0
     """
     y = input_expr(x)
     return (

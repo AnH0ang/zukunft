@@ -29,11 +29,6 @@ def lag(column: str, k: int) -> pl.Expr:
     -------
     pl.Expr
         A column expression resolved by Panel.featurize.
-
-    Examples
-    --------
-    >>> lag("sales", 7).meta.output_name()
-    'sales_lag7'
     """
     if (
         not isinstance(column, str)
@@ -60,11 +55,6 @@ def lags(column: str, *ks: int) -> list[pl.Expr]:
     -------
     list of pl.Expr
         One expression per lag.
-
-    Examples
-    --------
-    >>> len(lags("sales", 1, 7))
-    2
     """
     return [lag(column, k) for k in ks]
 

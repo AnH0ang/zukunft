@@ -74,9 +74,5 @@ def deseasonalize(
     -------
     Stage
         A seasonal transformation.
-
-    Examples
-    --------
-    >>> stage = deseasonalize(7)
     """
     return Deseasonalize(name, season, method)

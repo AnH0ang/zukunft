@@ -55,11 +55,6 @@ class PatchTST(Neural):
     -------
     PatchTST
         Network specification for a Forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> model = zk.models.PatchTST(context=24, max_updates=10)
     """
 
     covariates: ClassVar[bool] = False
@@ -162,15 +157,6 @@ def patchtst(trial: BaseTrial) -> PatchTST:
     -------
     PatchTST
         A neural model specification with the trial's sampled settings.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna"):
-    ...     from optuna.trial import FixedTrial
-    ...     params = {'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001}
-    ...     model = patchtst(FixedTrial(params))
-    ...     assert type(model).__name__ == "PatchTST"
     """
     return PatchTST(
         context=trial.suggest_categorical("context", [12, 24, 48, 96]),

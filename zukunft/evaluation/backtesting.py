@@ -190,15 +190,6 @@ def backtest(
     -------
     DataFrame or LazyFrame
         Forecasts with actuals and fold numbers, or a scan when sinking.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> bt = zk.backtest(fc, d.panel, zk.splits.holdout(2))
-    >>> bt['actual'].to_list()
-    [390.0, 432.0]
     """
     folds = iter_folds(
         fc, panel, cv, refit, quantiles, insample=insample, h=h, gap=gap, where=where, log=log

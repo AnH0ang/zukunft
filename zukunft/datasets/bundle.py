@@ -52,12 +52,6 @@ class Dataset:
     -------
     Dataset
         A ready-to-use train and test split.
-
-    Examples
-    --------
-    >>> from zukunft.datasets import air_passengers
-    >>> air_passengers().test.height
-    12
     """
 
     panel: Panel

@@ -94,11 +94,6 @@ def check_transform(stage: TransformStage, panel: Panel) -> None:
     -------
     None
         Raises ValueError on a failed round trip or non-increasing inverse.
-
-    Examples
-    --------
-    >>> from zukunft import datasets, transforms
-    >>> check_transform(transforms.scale("standard"), datasets.air_passengers().train)
     """
     import numpy as np
 

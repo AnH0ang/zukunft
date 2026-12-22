@@ -54,12 +54,6 @@ class Hurdle(BaseNestedModel):
     -------
     Hurdle
         Conditional mean weighted by positive demand probability.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from sklearn.linear_model import LogisticRegression, Ridge
-    >>> m = zk.models.Hurdle(LogisticRegression(), Ridge(), features=[zk.lag('y', 1)])
     """
 
     classifier: Classifier

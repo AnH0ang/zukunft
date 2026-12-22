@@ -75,13 +75,5 @@ def kernel(*, fit: FitExpr, predict: PredictExpr, capabilities: Capabilities) ->
     -------
     Kernel
         A model specification for the compiled expression path.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> m = zk.models.kernel(fit=lambda y, x: y.last(),
-    ...     predict=lambda state, h, x: pl.concat_list([state] * h),
-    ...     capabilities=zk.Capabilities(local=True))
-    >>> zk.testing.check_model(m)
     """
     return Kernel(fit, predict, capabilities)

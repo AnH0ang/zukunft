@@ -24,11 +24,6 @@ class SeasonalWindowAverage(WindowAverage):
     -------
     SeasonalWindowAverage
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.SeasonalWindowAverage(window=3, season=7)
     """
 
     _supports_batch = True

@@ -24,11 +24,6 @@ class Theta(Statistical):
     -------
     Theta
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.Theta(method="dynamic")
     """
 
     method: str = field(

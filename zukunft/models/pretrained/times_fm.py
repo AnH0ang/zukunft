@@ -74,10 +74,6 @@ class TimesFM(Pretrained[Checkpoint]):
     -------
     TimesFM
         Zero-shot forecast specification. Loading starts at fit.
-
-    Examples
-    --------
-    >>> model = TimesFM("google/timesfm-2.5-200m-pytorch")
     """
 
     _compiled_horizon = True

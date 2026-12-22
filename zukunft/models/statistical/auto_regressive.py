@@ -28,11 +28,6 @@ class AutoRegressive(BaseRegression):
     -------
     AutoRegressive
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.AutoRegressive(lags=[1, 7, 14])
     """
 
     lags: Lengths = field(default=1, converter=normalize_lengths)

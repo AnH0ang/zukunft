@@ -102,14 +102,6 @@ def explain(
         Rows identifying models, outer folds and inner fits. For a search, a
         seeded trial represents the model structure before scores are known.
         Routes are listed even when no series will match their predicates.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> zk.explain(fc, d.train, h=2)['model'].to_list()
-    ['last']
     """
     n = horizon(h if h is not None else (cv.h if cv else 1), panel)
     fits = fc.plan_fits(panel, n + (steps(cv.gap, panel.freq) if cv else 0))

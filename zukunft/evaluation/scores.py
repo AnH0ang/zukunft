@@ -40,11 +40,6 @@ def evaluate[F: Frame](
     -------
     DataFrame or LazyFrame
         One row per group.
-
-    Examples
-    --------
-    >>> evaluate(pl.DataFrame({"actual":[1,2],"pred":[0,3]}), mt.mae(), by=None).item()
-    1.0
     """
     group = name_tuple(by)
     if isinstance(metrics, (mt.Metric, pl.Expr)):
@@ -96,16 +91,6 @@ def select[F: Frame](scores: F, metric: mt.Metric, by: Names = None) -> F:
     -------
     DataFrame or LazyFrame
         The evaluation strategy follows the input frame.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> bt = zk.backtest(fc, d.panel, zk.splits.holdout(2))
-    >>> m = zk.metrics.mae()
-    >>> zk.select(zk.evaluate(bt, m), m)['model'].item()
-    'last'
     """
     group = name_tuple(by)
     lf = (
@@ -144,15 +129,6 @@ def weights[F: Frame](
     -------
     DataFrame or LazyFrame
         The evaluation strategy follows the input frame.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> bt = zk.backtest(fc, d.panel, zk.splits.holdout(2))
-    >>> zk.weights(bt, zk.metrics.mae())['weight'].item()
-    1.0
     """
     group = name_tuple(by)
     scores = evaluate(bt.lazy(), [metric], by=[*group, "model"], panel=panel)

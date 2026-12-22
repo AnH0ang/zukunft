@@ -69,9 +69,5 @@ def boxcox(
     -------
     Stage
         An invertible power transform.
-
-    Examples
-    --------
-    >>> stage = boxcox(by="store")
     """
     return BoxCox(name, lmbda, by=by, on=on)

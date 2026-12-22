@@ -145,9 +145,5 @@ def scale(
     -------
     Stage
         A linear rescaling with unit divisor for constant groups.
-
-    Examples
-    --------
-    >>> stage = scale("robust", by=["store", "sku"])
     """
     return Scale(name, method, window, by=by, on=on)

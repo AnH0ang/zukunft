@@ -218,11 +218,6 @@ def catalog() -> pl.DataFrame:
     -------
     pl.DataFrame
         Catalogue metadata without downloading any datasets.
-
-    Examples
-    --------
-    >>> "synthetic" in catalog()["name"]
-    True
     """
     rows: list[tuple[str, str, str | None]] = [
         ("synthetic", "generated", None),

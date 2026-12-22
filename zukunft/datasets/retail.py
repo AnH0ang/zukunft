@@ -43,12 +43,6 @@ def vn1(*, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Sales by client, warehouse and product with phase 2 held out.
-
-    Examples
-    --------
-    >>> data = vn1()
-    >>> data.h
-    13
     """
     return make_bundle(
         cached_file("vn1-forecasting-competition", cache_dir, read_sales), "vn1", 13, 52, "1w"
@@ -67,12 +61,6 @@ def vn2(*, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Store and product histories.
-
-    Examples
-    --------
-    >>> data = vn2()
-    >>> data.h
-    8
     """
     return make_bundle(
         cached_file("vn2-inventory-competition", cache_dir, read_sales), "vn2", 8, 52, "1w"
@@ -91,12 +79,6 @@ def m5(*, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Sales units with one series per item and store combination.
-
-    Examples
-    --------
-    >>> data = m5()
-    >>> data.h
-    28
     """
 
     def read(z: ZipFile) -> pl.DataFrame:

@@ -62,14 +62,6 @@ class Direct(Tabular):
     -------
     Direct
         Estimator strategy for a Forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> if find_spec("sklearn"):
-    ...     from sklearn.linear_model import Ridge
-    ...     model = zk.models.Direct(Ridge(), features=zk.lags("sales", 1, 7))
     """
 
     block: int | str = 1

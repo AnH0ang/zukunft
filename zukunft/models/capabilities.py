@@ -37,12 +37,6 @@ class Capabilities:
     -------
     Capabilities
         Model contract for the forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> zk.Capabilities(local=True, requires_h=False).local
-    True
     """
 
     local: bool = False

@@ -31,11 +31,6 @@ class ARCH(Statistical):
     -------
     ARCH
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.ARCH(p=2)
     """
 
     p: int = field(default=1, validator=positive_integer)

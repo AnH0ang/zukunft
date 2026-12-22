@@ -22,11 +22,6 @@ class AutoCES(Statistical):
     -------
     AutoCES
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.AutoCES(season=4)
     """
 
     _components = True

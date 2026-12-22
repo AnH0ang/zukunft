@@ -33,12 +33,6 @@ def hierarchical(group: str = "TourismSmall", *, cache_dir: Cache = None) -> Dat
     -------
     Dataset
         All published nodes on a common step index, with the summing matrix in info.
-
-    Examples
-    --------
-    >>> data = hierarchical("TourismSmall")
-    >>> data.h
-    4
     """
     key = lookup_dataset(group, GROUPS)
     h, season = GROUPS[key]

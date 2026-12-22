@@ -68,13 +68,6 @@ class Forecaster:
     -------
     Forecaster
         A specification that can be fitted repeatedly.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> fc = Forecaster({"last": models.Naive()})
-    >>> list(fc.models)
-    ['last']
     """
 
     models: Mapping[str, Model] = field(converter=order_models, kw_only=False)

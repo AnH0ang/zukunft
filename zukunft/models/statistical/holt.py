@@ -38,11 +38,6 @@ class Holt(SimpleExponentialSmoothing):
     -------
     Holt
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.Holt(alpha=0.35, beta=0.1)
     """
 
     beta: float | None = field(default=None, validator=smoothing_weight)

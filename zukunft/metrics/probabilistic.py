@@ -61,12 +61,6 @@ def pinball(q: float | Sequence[float] | None = None) -> Metric:
     -------
     Metric
         A score named pinball to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "q0.5": [3., 3.]})
-    >>> data.select(pinball(0.5).expr).item()
-    0.5
     """
     return Pinball(q=q)
 
@@ -94,12 +88,6 @@ def crps(q: Sequence[float] | None = None) -> Metric:
     -------
     Metric
         A score named crps to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "q0.5": [3., 3.]})
-    >>> data.select(crps([0.5]).expr).item()
-    1.0
     """
     return CRPS(q=q)
 
@@ -126,12 +114,6 @@ def coverage(lower: float, upper: float) -> Metric:
     -------
     Metric
         A score named coverage to maximize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "q0.1": [2., 2.], "q0.9": [4., 4.]})
-    >>> data.select(coverage(0.1, 0.9).expr).item()
-    1.0
     """
     low, high = bounds(lower, upper)
     return custom(_actual.is_between(low, high).mean().alias("coverage"), False)
@@ -151,12 +133,6 @@ def winkler(lower: float, upper: float) -> Metric:
     -------
     Metric
         A score named winkler to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "q0.1": [2., 2.], "q0.9": [4., 4.]})
-    >>> data.select(winkler(0.1, 0.9).expr).item()
-    2.0
     """
     low, high = bounds(lower, upper)
     below = (low - _actual).clip(0) / lower

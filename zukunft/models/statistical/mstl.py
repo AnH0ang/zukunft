@@ -22,11 +22,6 @@ class MSTL(Statistical):
     -------
     MSTL
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.MSTL(season=[24, 168])
     """
 
     _components = True

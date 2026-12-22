@@ -32,16 +32,6 @@ def compare[F: Frame](pred: F, base: str = "base") -> F:
     -------
     DataFrame or LazyFrame
         The input frame with delta and ratio columns. A zero baseline yields a null ratio.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> s = {'base': {}}
-    >>> zk.scenarios.compare(zk.scenarios.predict(f, s))['delta'].sum()
-    0.0
     """
     on = [c for c in identity(pred) if c != "scenario"]
     ref = pred.lazy().filter(pl.col("scenario") == base).select(*on, pl.col("pred").alias("_base"))
@@ -121,14 +111,6 @@ def counterfactual(
     DataFrame or LazyFrame
         An edited forecast with actuals and delta equal to pred minus actual.
         Supplying sink returns a scan of the written files.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> zk.scenarios.counterfactual(fc, d.panel, d.train.cutoff, {}).height
-    12
     """
     if h is None:
         p = panel.replace(cutoff=cutoff)

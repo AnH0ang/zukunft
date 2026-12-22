@@ -34,11 +34,6 @@ def check_model(model: Trainable, panel: Panel | None = None, h: int = 2) -> Non
     -------
     None
         Raises on contract violations.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> zk.testing.check_model(zk.models.Naive())
     """
     if panel is None:
         panel = Panel(
@@ -80,13 +75,6 @@ def check_leakage(fc: Forecaster, panel: Panel, cutoff: Cutoff = None, h: int = 
     -------
     None
         Raises when masking changes a future feature.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> zk.testing.check_leakage(fc, d.panel, h=2)
     """
     if cutoff is None:
         from .splits import holdout

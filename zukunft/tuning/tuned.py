@@ -49,15 +49,6 @@ class Tuned(BaseProcedure):
     -------
     Tuned
         A procedure that performs a search during fit.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> def build(trial):
-    ...     window = trial.suggest_int("w", 2, 4)
-    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=window)})
-    >>> zk.Tuned(build, cv=2, metric=zk.metrics.mae()).n_trials
-    30
     """
 
     build: Builder

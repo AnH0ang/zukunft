@@ -39,12 +39,6 @@ def long_horizon(group: str = "ETTh1", *, h: int = 96, cache_dir: Cache = None) 
     -------
     Dataset
         Time-indexed targets using the multivariate edition when published.
-
-    Examples
-    --------
-    >>> data = long_horizon("ETTh1")
-    >>> data.h
-    96
     """
     key = lookup_dataset(group, GROUPS)
     freq, season = GROUPS[key]

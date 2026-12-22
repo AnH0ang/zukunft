@@ -27,11 +27,6 @@ class AutoARIMA(BaseRegression):
     -------
     AutoARIMA
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.AutoARIMA(season=7, known=["price"])
     """
 
     max_models: int = field(default=94, validator=positive_integer)

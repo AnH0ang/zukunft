@@ -79,11 +79,6 @@ def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> Window
     -------
     Scope
         A feature with row-specific trailing history.
-
-    Examples
-    --------
-    >>> from zukunft import lag
-    >>> feature = window(lag("y", 1).sum().alias("total"), 7)
     """
     return Window(expr, n=n)
 
@@ -119,11 +114,6 @@ def history(expr: pl.Expr | Sequence[pl.Expr]) -> History:
     -------
     Scope
         Features computed up to the training cutoff.
-
-    Examples
-    --------
-    >>> from zukunft import lag
-    >>> feature = history(lag("y", 1).std().alias("volatility"))
     """
     return History(expr)
 
@@ -157,11 +147,6 @@ def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = N
     -------
     Scope
         A cross-series feature.
-
-    Examples
-    --------
-    >>> from zukunft import lag
-    >>> feature = across(lag("y", 1).mean().alias("regional"), by="region")
     """
     return Across(expr, by=by)
 

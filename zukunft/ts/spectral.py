@@ -34,14 +34,6 @@ def cwt_coefficients(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.cwt_coefficients("value", w=2, coeff=2)).item(), 4)
-    3.1677
     """
     return kernel_expr(x, "cwt_coefficients", param, **kwargs)
 
@@ -68,14 +60,6 @@ def fft_aggregated(x: Column, param: Params[str] = None, **kwargs: str) -> pl.Ex
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.fft_aggregated("value", aggtype="centroid")).item(), 4)
-    0.2818
     """
     return kernel_expr(x, "fft_aggregated", param, **kwargs)
 
@@ -104,17 +88,6 @@ def fft_coefficient(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 4]})
-    >>> df.select(ts.fft_coefficient("value", coeff=0, attr="real")).item()
-    10.0
-    >>> parts = [{"attr": "real"}, {"attr": "imag"}]
-    >>> df.select(ts.fft_coefficient("value", parts, coeff=0)).row(0)
-    (10.0, 0.0)
     """
     return kernel_expr(x, "fft_coefficient", param, **kwargs)
 
@@ -136,14 +109,6 @@ def fourier_entropy(x: Column, bins: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.fourier_entropy("value", 2)).item(), 4)
-    0.6365
     """
     return calculate(x, "fourier_entropy", bins=bins)
 
@@ -171,13 +136,5 @@ def spkt_welch_density(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.spkt_welch_density("value", coeff=1)).item(), 4)
-    2.0532
     """
     return kernel_expr(x, "spkt_welch_density", param, **kwargs)

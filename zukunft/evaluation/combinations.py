@@ -23,15 +23,6 @@ def combine[F: Frame](pred: F, weights: Frame, name: str = "blend") -> F:
     -------
     DataFrame or LazyFrame
         The evaluation strategy follows the input frame.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> bt = zk.backtest(fc, d.panel, zk.splits.holdout(2))
-    >>> zk.combine(bt, zk.weights(bt, zk.metrics.mae()))['model'][0]
-    'blend'
     """
     by = [k for k in identity(pred) if k != "model"]
     on = [k for k in weights.collect_schema().names() if k != "weight"]
@@ -61,16 +52,6 @@ def override[F: Frame](pred: F, frame: Frame, name: str = "override") -> F:
     -------
     DataFrame or LazyFrame
         The evaluation strategy follows the input frame.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> bt = zk.backtest(fc, d.panel, zk.splits.holdout(2))
-    >>> manual = bt.select('id', 'time', (pl.col('pred') + 1))
-    >>> zk.override(bt, manual).height
-    4
     """
     schema = pred.collect_schema()
     cols = frame.collect_schema().names()

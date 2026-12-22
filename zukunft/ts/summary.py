@@ -21,14 +21,6 @@ def abs_energy(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, None, -2, 3]})
-    >>> df.select(ts.abs_energy("value")).item()
-    14.0
     """
     return input_expr(x).pow(2).sum().alias(feature_alias(x, "abs_energy"))
 
@@ -47,14 +39,6 @@ def absolute_maximum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [-6, 3, 1]})
-    >>> df.select(ts.absolute_maximum("value")).item()
-    6.0
     """
     return input_expr(x).abs().max().alias(feature_alias(x, "absolute_maximum"))
 
@@ -73,14 +57,6 @@ def length(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, None, 3]})
-    >>> df.select(ts.length("value")).item()
-    2
     """
     return input_expr(x).len().alias(feature_alias(x, "length"))
 
@@ -99,14 +75,6 @@ def maximum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.maximum("value")).item()
-    3.0
     """
     return input_expr(x).max().alias(feature_alias(x, "maximum"))
 
@@ -125,14 +93,6 @@ def mean(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.mean("value")).item()
-    1.8
     """
     return input_expr(x).mean().alias(feature_alias(x, "mean"))
 
@@ -153,14 +113,6 @@ def mean_n_absolute_max(x: Column, number_of_maxima: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.mean_n_absolute_max("value", 2)).item()
-    2.5
     """
     y = input_expr(x)
     return (
@@ -183,14 +135,6 @@ def median(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.median("value")).item()
-    2.0
     """
     return input_expr(x).median().alias(feature_alias(x, "median"))
 
@@ -209,14 +153,6 @@ def minimum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.minimum("value")).item()
-    1.0
     """
     return input_expr(x).min().alias(feature_alias(x, "minimum"))
 
@@ -237,14 +173,6 @@ def quantile(x: Column, q: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.quantile("value", 0.5)).item()
-    2.0
     """
     return (
         input_expr(x).quantile(q, interpolation="linear").alias(feature_alias(x, "quantile", q=q))
@@ -266,14 +194,6 @@ def root_mean_square(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.root_mean_square("value")).item(), 4)
-    1.9494
     """
     return input_expr(x).pow(2).mean().sqrt().alias(feature_alias(x, "root_mean_square"))
 
@@ -293,14 +213,6 @@ def standard_deviation(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.standard_deviation("value")).item(), 4)
-    0.7483
     """
     return input_expr(x).std(ddof=0).alias(feature_alias(x, "standard_deviation"))
 
@@ -319,14 +231,6 @@ def sum_values(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.sum_values("value")).item()
-    9.0
     """
     return input_expr(x).sum().alias(feature_alias(x, "sum_values"))
 
@@ -346,14 +250,6 @@ def variance(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.variance("value")).item()
-    0.56
     """
     return input_expr(x).var(ddof=0).alias(feature_alias(x, "variance"))
 
@@ -372,14 +268,6 @@ def variation_coefficient(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.variation_coefficient("value")).item(), 4)
-    0.4157
     """
     y = input_expr(x)
     return (

@@ -22,11 +22,6 @@ class SeasonalNaive(Statistical):
     -------
     SeasonalNaive
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.SeasonalNaive(season=7)
     """
 
     _supports_batch = True

@@ -37,12 +37,6 @@ class Ensemble(BaseNamedModel[pl.DataFrame | None]):
     -------
     Ensemble
         A combination on the original scale.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> zk.models.Ensemble('a', 'b').members
-    ('a', 'b')
     """
 
     method: str

@@ -27,11 +27,6 @@ class Croston(Statistical):
     -------
     Croston
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.Croston(method="sba")
     """
 
     method: str = field(

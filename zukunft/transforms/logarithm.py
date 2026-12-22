@@ -58,10 +58,6 @@ def log1p(*, bias: str | None = None, on: Names | None = None, name: str = "log1
     -------
     Stage
         A logarithmic transform.
-
-    Examples
-    --------
-    >>> stage = log1p(bias="smearing")
     """
     return Log1p(name, bias, on=on)
 

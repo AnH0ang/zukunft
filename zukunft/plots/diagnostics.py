@@ -35,14 +35,6 @@ def importance(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"model": ["reg"], "feature": ["lag"], "importance": [1.]})
-    >>> if find_spec("altair"):
-    ...     chart = importance(result)
     """
     df = plot_data(data, source="importance", **options)
     require(df, "feature", "importance")
@@ -68,16 +60,6 @@ def residuals(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> if find_spec("altair"):
-    ...     chart = residuals(result)
     """
     df = plot_data(data, source="residuals", **options)
     if "residual" not in df:
@@ -109,16 +91,6 @@ def accuracy(
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> if find_spec("altair"):
-    ...     chart = accuracy(result)
     """
     frame = plot_data(data, by=by, source="insample", **options)
     if metric.name not in frame:
@@ -151,16 +123,6 @@ def leaderboard(
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> if find_spec("altair"):
-    ...     chart = leaderboard(result)
     """
     frame = plot_data(data, by=by, source="insample", **options)
     if metric.name not in frame:
@@ -192,16 +154,6 @@ def calibration(data: Frame, *, by: Names = "model", **options: Unpack[Selection
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> result = pl.DataFrame({"id": [1, 1], "t": [1, 2], "model": ["m", "m"],
-    ...     "step": [1, 2], "pred": [4., 5.], "actual": [5., 5.], "fold": [0, 0],
-    ...     "q0.1": [3., 4.], "q0.9": [5., 6.]})
-    >>> if find_spec("altair"):
-    ...     chart = calibration(result)
     """
     df = plot_data(data, by=by, **options)
     qs = qcols(df)

@@ -58,14 +58,6 @@ class MultiOutput(Tabular):
     -------
     MultiOutput
         Estimator strategy for a Forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> if find_spec("sklearn"):
-    ...     from sklearn.linear_model import Ridge
-    ...     model = zk.models.MultiOutput(Ridge(), features=zk.lags("sales", 1, 7))
     """
 
     def importance_steps(self, fitted: FittedTabular, clamp: int) -> Sequence[int]:

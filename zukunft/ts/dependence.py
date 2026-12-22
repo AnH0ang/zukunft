@@ -32,15 +32,6 @@ def agg_autocorrelation(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [2, 3, 1, 5, 4, 8, 7, 9, 6]})
-    >>> feature = ts.agg_autocorrelation("value", maxlag=3, f_agg="mean")
-    >>> round(df.select(feature).item(), 4)
-    0.2896
     """
     return kernel_expr(x, "agg_autocorrelation", param, **kwargs)
 
@@ -66,14 +57,6 @@ def ar_coefficient(x: Column, param: Params[int] = None, **kwargs: int) -> pl.Ex
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [2, 3, 1, 5, 4, 8, 7, 9, 6]})
-    >>> round(df.select(ts.ar_coefficient("value", k=2, coeff=1)).item(), 4)
-    0.0129
     """
     return kernel_expr(x, "ar_coefficient", param, **kwargs)
 
@@ -103,15 +86,6 @@ def augmented_dickey_fuller(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [2, 3, 1, 5, 4, 8, 7, 9, 6]})
-    >>> feature = ts.augmented_dickey_fuller("value", attr="teststat", autolag="AIC")
-    >>> round(df.select(feature).item(), 4)
-    -4.5649
     """
     return kernel_expr(x, "augmented_dickey_fuller", param, **kwargs)
 
@@ -134,14 +108,6 @@ def autocorrelation(x: Column, lag: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.autocorrelation("value", lag=1)).item(), 4)
-    0.0714
     """
     y = input_expr(x)
     return (((y - y.mean()) * (y.shift(lag) - y.mean())).mean() / y.var(ddof=0)).alias(
@@ -166,14 +132,6 @@ def c3(x: Column, lag: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 4]})
-    >>> df.select(ts.c3("value", lag=1)).item()
-    15.0
     """
     y = input_expr(x)
     return (
@@ -207,14 +165,6 @@ def partial_autocorrelation(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.partial_autocorrelation("value", lag=1)).item(), 4)
-    0.0714
     """
     return kernel_expr(x, "partial_autocorrelation", param, **kwargs)
 
@@ -236,14 +186,6 @@ def time_reversal_asymmetry_statistic(x: Column, lag: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 4]})
-    >>> df.select(ts.time_reversal_asymmetry_statistic("value", lag=1)).item()
-    26.0
     """
     y = input_expr(x)
     return (

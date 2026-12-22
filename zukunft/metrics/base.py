@@ -37,12 +37,6 @@ class Metric:
     -------
     Metric
         A named score suitable for evaluation, routing and tuning.
-
-    Examples
-    --------
-    >>> score = Metric("maximum", (pl.col("actual") - pl.col("pred")).abs().max())
-    >>> score.direction
-    'minimize'
     """
 
     name: str
@@ -60,12 +54,6 @@ class Metric:
         -------
         str
             Either minimize or maximize.
-
-        Examples
-        --------
-        >>> from zukunft.metrics import coverage
-        >>> coverage(0.1, 0.9).direction
-        'maximize'
         """
         return "minimize" if self.lower_is_better else "maximize"
 
@@ -115,11 +103,6 @@ def custom(expr: pl.Expr, lower_is_better: bool = True) -> Metric:
     -------
     Metric
         A score named after the expression's alias.
-
-    Examples
-    --------
-    >>> custom(pl.col("pred").max().alias("peak")).name
-    'peak'
     """
     return Metric(expr.meta.output_name(), expr, lower_is_better)
 

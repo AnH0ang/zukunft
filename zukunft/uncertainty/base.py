@@ -28,11 +28,6 @@ def interval(*widths: float) -> list[float]:
     -------
     list of float
         Lower and upper probabilities sorted in ascending order.
-
-    Examples
-    --------
-    >>> interval(0.8, 0.95)
-    [0.025, 0.1, 0.9, 0.975]
     """
     return list(quantiles([(1 + s * w) / 2 for w in widths for s in (-1, 1)]))
 

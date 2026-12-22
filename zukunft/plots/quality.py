@@ -34,14 +34,6 @@ def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> TopLe
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = demand_classes(panel)
     """
     if isinstance(data, Panel):
         options.setdefault("keys", data.keys)
@@ -136,14 +128,6 @@ def gaps(data: Panel | Frame, **options: Unpack[PlotOptions]) -> Chart:
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = gaps(panel)
     """
     if isinstance(data, Panel):
         options.setdefault("keys", data.keys)
@@ -171,14 +155,6 @@ def outliers(
     -------
     altair.TopLevelMixin
         A Vega-Lite chart ready to display or save.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from importlib.util import find_spec
-    >>> panel = zk.datasets.synthetic(2, 40, h=5).train
-    >>> if find_spec("altair"):
-    ...     chart = outliers(panel)
     """
     if isinstance(data, Panel):
         from zukunft.outliers import detect, hampel

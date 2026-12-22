@@ -33,15 +33,6 @@ def energy_ratio_by_chunks(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 4]})
-    >>> feature = ts.energy_ratio_by_chunks("value", num_segments=2, segment_focus=0)
-    >>> round(df.select(feature).item(), 4)
-    0.1667
     """
     y = input_expr(x)
 
@@ -78,14 +69,6 @@ def first_location_of_maximum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 3, 3, 1]})
-    >>> df.select(ts.first_location_of_maximum("value")).item()
-    0.25
     """
     y = input_expr(x)
     return (y.arg_max() / y.len()).alias(feature_alias(x, "first_location_of_maximum"))
@@ -106,14 +89,6 @@ def first_location_of_minimum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [3, 1, 1, 3]})
-    >>> df.select(ts.first_location_of_minimum("value")).item()
-    0.25
     """
     y = input_expr(x)
     return (y.arg_min() / y.len()).alias(feature_alias(x, "first_location_of_minimum"))
@@ -142,14 +117,6 @@ def index_mass_quantile(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [-2, 1, -1, 2]})
-    >>> df.select(ts.index_mass_quantile("value", q=0.5)).item()
-    0.5
     """
     y = input_expr(x)
 
@@ -181,14 +148,6 @@ def last_location_of_maximum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 3, 3, 1]})
-    >>> df.select(ts.last_location_of_maximum("value")).item()
-    0.75
     """
     y = input_expr(x)
     return (1 - y.reverse().arg_max() / y.len()).alias(feature_alias(x, "last_location_of_maximum"))
@@ -209,14 +168,6 @@ def last_location_of_minimum(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [3, 1, 1, 3]})
-    >>> df.select(ts.last_location_of_minimum("value")).item()
-    0.75
     """
     y = input_expr(x)
     return (1 - y.reverse().arg_min() / y.len()).alias(feature_alias(x, "last_location_of_minimum"))
@@ -240,14 +191,6 @@ def number_cwt_peaks(x: Column, n: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 3, 1, 3, 1, 3, 1]})
-    >>> df.select(ts.number_cwt_peaks("value", 2)).item()
-    3.0
     """
     return calculate(x, "number_cwt_peaks", n=n)
 
@@ -269,14 +212,6 @@ def number_peaks(x: Column, n: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.number_peaks("value", 2)).item()
-    1
     """
     y = input_expr(x)
     if n < 1:

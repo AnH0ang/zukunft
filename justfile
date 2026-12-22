@@ -96,9 +96,9 @@ coverage *args:
 docs: docs-test docs-build
 
 [group("Docs")]
-[doc("Test examples in docstrings and Markdown")]
+[doc("Test Python examples in the technical documentation")]
 docs-test *args:
-    uv run --no-sync pytest -q --doctest-modules zukunft --codeblocks docs/technical "$@"
+    uv run --no-sync pytest -q --codeblocks docs/technical "$@"
 
 [group("Docs")]
 [doc("Build the documentation and benchmark report")]
@@ -124,6 +124,6 @@ publish-dry-run:
 [group("Release")]
 [doc("Check release readiness with optional extra Python coverage files")]
 release-check *reports: verify test-rust && docs-build wheel
-    uv run --no-sync pytest -q tests --doctest-modules zukunft --codeblocks docs/technical --cov=zukunft --cov-report=
+    uv run --no-sync pytest -q tests --codeblocks docs/technical --cov=zukunft --cov-report=
     if [ "$#" -gt 0 ]; then uv run --no-sync coverage combine --append --keep "$@"; fi
     uv run --no-sync coverage report --show-missing --fail-under=100

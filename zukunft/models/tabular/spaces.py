@@ -25,15 +25,6 @@ def lightgbm(trial: BaseTrial) -> LGBMRegressor:
     -------
     LGBMRegressor
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("lightgbm"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'num_leaves': 32, 'n_estimators': 100, 'learning_rate': 0.05})
-    ...     model = lightgbm(trial)
-    ...     assert type(model).__name__ == "LGBMRegressor"
     """
     from lightgbm import LGBMRegressor
 
@@ -56,15 +47,6 @@ def xgboost(trial: BaseTrial) -> XGBRegressor:
     -------
     XGBRegressor
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("xgboost"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'max_depth': 5, 'n_estimators': 100, 'learning_rate': 0.05})
-    ...     model = xgboost(trial)
-    ...     assert type(model).__name__ == "XGBRegressor"
     """
     from xgboost import XGBRegressor
 
@@ -87,15 +69,6 @@ def catboost(trial: BaseTrial) -> CatBoostRegressor:
     -------
     CatBoostRegressor
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("catboost"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'depth': 5, 'n_estimators': 100, 'learning_rate': 0.05})
-    ...     model = catboost(trial)
-    ...     assert type(model).__name__ == "CatBoostRegressor"
     """
     from catboost import CatBoostRegressor
 
@@ -119,15 +92,6 @@ def linear_regression(trial: BaseTrial) -> LinearRegression:
     -------
     LinearRegression
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("sklearn"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'fit_intercept': True})
-    ...     model = linear_regression(trial)
-    ...     assert type(model).__name__ == "LinearRegression"
     """
     from sklearn.linear_model import LinearRegression
 
@@ -146,15 +110,6 @@ def ridge(trial: BaseTrial) -> Ridge:
     -------
     Ridge
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("sklearn"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'alpha': 0.1})
-    ...     model = ridge(trial)
-    ...     assert type(model).__name__ == "Ridge"
     """
     from sklearn.linear_model import Ridge
 
@@ -173,15 +128,6 @@ def lasso(trial: BaseTrial) -> Lasso:
     -------
     Lasso
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("sklearn"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'alpha': 0.1})
-    ...     model = lasso(trial)
-    ...     assert type(model).__name__ == "Lasso"
     """
     from sklearn.linear_model import Lasso
 
@@ -200,15 +146,6 @@ def elastic_net(trial: BaseTrial) -> ElasticNet:
     -------
     ElasticNet
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("sklearn"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'alpha': 0.1, 'l1_ratio': 0.5})
-    ...     model = elastic_net(trial)
-    ...     assert type(model).__name__ == "ElasticNet"
     """
     from sklearn.linear_model import ElasticNet
 
@@ -230,15 +167,6 @@ def random_forest(trial: BaseTrial) -> RandomForestRegressor:
     -------
     RandomForestRegressor
         An unfitted regressor for a tabular model.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna") and find_spec("sklearn"):
-    ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'n_estimators': 100, 'min_samples_leaf': 2, 'max_features': 0.8})
-    ...     model = random_forest(trial)
-    ...     assert type(model).__name__ == "RandomForestRegressor"
     """
     from sklearn.ensemble import RandomForestRegressor
 

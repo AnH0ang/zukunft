@@ -31,11 +31,6 @@ class GARCH(ARCH):
     -------
     GARCH
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.GARCH(p=1, q=1)
     """
 
     q: int = field(default=1)

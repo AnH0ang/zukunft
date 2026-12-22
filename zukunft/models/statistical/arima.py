@@ -33,11 +33,6 @@ class ARIMA(BaseRegression):
     -------
     ARIMA
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.ARIMA(order=(1, 1, 1))
     """
 
     order: tuple[int, int, int] = field(default=(0, 0, 0), converter=tuple)

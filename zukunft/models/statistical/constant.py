@@ -32,11 +32,6 @@ class Constant(Statistical):
     -------
     Constant
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.Constant(0.0)
     """
 
     value: float | None = field(default=0.0)

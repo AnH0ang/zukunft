@@ -77,16 +77,6 @@ def check(fitted: Fitted, s: Scenarios, *, models: Sequence[str] | None = None) 
     -------
     DataFrame
         Training range violations by scenario and column.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> s = {'base': {}}
-    >>> zk.scenarios.check(f, s).height
-    0
     """
     rows = []
     for label, edits in s.items():
@@ -119,11 +109,5 @@ def sweep(column: str, factors: Sequence[float]) -> dict[str, dict[str, pl.Expr]
     -------
     dict
         Named Polars expressions for scenario evaluation.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> list(zk.scenarios.sweep('price', [0.9, 1.1]))
-    ['price_x0.9', 'price_x1.1']
     """
     return {f"{column}_x{factor:g}": {column: pl.col(column) * factor} for factor in factors}

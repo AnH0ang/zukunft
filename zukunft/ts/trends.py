@@ -33,15 +33,6 @@ def agg_linear_trend(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 4, 5, 6]})
-    >>> feature = ts.agg_linear_trend("value", attr="slope", chunk_len=2, f_agg="mean")
-    >>> df.select(feature).item()
-    2.0
     """
     return kernel_expr(x, "agg_linear_trend", param, **kwargs)
 
@@ -71,14 +62,6 @@ def friedrich_coefficients(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [2, 3, 1, 5, 4, 8, 7, 9, 6]})
-    >>> round(df.select(ts.friedrich_coefficients("value", m=1, r=4, coeff=0)).item(), 4)
-    -0.5959
     """
     return kernel_expr(x, "friedrich_coefficients", param, **kwargs)
 
@@ -105,14 +88,6 @@ def linear_trend(x: Column, param: Params[str] = None, **kwargs: str) -> pl.Expr
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [2, 4, 6, 8]})
-    >>> df.select(ts.linear_trend("value", attr="slope")).item()
-    2.0
     """
     return kernel_expr(x, "linear_trend", param, **kwargs)
 
@@ -142,14 +117,6 @@ def linear_trend_timewise(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [8, 6, 4, 2]})
-    >>> df.select(ts.linear_trend_timewise("value", attr="slope")).item()
-    -2.0
     """
     return kernel_expr(x, "linear_trend_timewise", param, **kwargs)
 
@@ -175,13 +142,5 @@ def max_langevin_fixed_point(x: Column, r: int, m: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [2, 3, 1, 5, 4, 8, 7, 9, 6]})
-    >>> round(df.select(ts.max_langevin_fixed_point("value", r=4, m=1)).item(), 4)
-    5.714
     """
     return calculate(x, "max_langevin_fixed_point", r=r, m=m)

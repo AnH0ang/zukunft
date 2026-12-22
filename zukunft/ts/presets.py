@@ -161,12 +161,6 @@ def minimal(x: Column) -> list[pl.Expr]:
     -------
     list[pl.Expr]
         Named reductions ready for a Polars aggregation or a history feature.
-
-    Examples
-    --------
-    >>> from zukunft import ts
-    >>> len(ts.minimal("y"))
-    10
     """
     return [
         sum_values(x),
@@ -198,12 +192,6 @@ def efficient(x: Column) -> list[pl.Expr]:
     -------
     list[pl.Expr]
         Named reductions ready for a Polars aggregation or a history feature.
-
-    Examples
-    --------
-    >>> from zukunft import ts
-    >>> len(ts.efficient("y"))
-    784
     """
     out = [fn(x) for fn in _BASE]
 
@@ -277,12 +265,6 @@ def comprehensive(x: Column) -> list[pl.Expr]:
     -------
     list[pl.Expr]
         Named reductions ready for a Polars aggregation or a history feature.
-
-    Examples
-    --------
-    >>> from zukunft import ts
-    >>> len(ts.comprehensive("y"))
-    790
     """
     return [
         *efficient(x),
@@ -312,11 +294,6 @@ def relevant(features: Sequence[pl.Expr], fdr: float = 0.05) -> Scope:
     -------
     Scope
         Historical reductions with a selection rule applied during tabular training.
-
-    Examples
-    --------
-    >>> from zukunft import lag, ts
-    >>> selected = ts.relevant(ts.minimal(lag("y", 1)), fdr=0.05)
     """
     if not 0 < fdr < 1:
         raise ValueError("relevant requires fdr strictly between 0 and 1.")

@@ -41,11 +41,6 @@ class Split:
     -------
     Split
         A schedule accepted by backtest and inner validation stages.
-
-    Examples
-    --------
-    >>> Split(h=7, folds=3).h
-    7
     """
 
     h: Length
@@ -79,13 +74,6 @@ class Split:
         -------
         pl.DataFrame
             Zero-based fold numbers and their cutoff timestamps.
-
-        Examples
-        --------
-        >>> from zukunft import datasets
-        >>> data = datasets.synthetic(1, 20, h=3, freq="1i")
-        >>> expanding(3, folds=2).cutoffs(data.panel)["cutoff"].to_list()
-        [13, 16]
         """
         n = steps(self.h, panel.freq) + steps(self.gap or 0, panel.freq)
         stride = steps(self.stride or self.h, panel.freq)
@@ -133,11 +121,6 @@ def expanding(h: Length, folds: int, stride: Length | None = None, gap: Length =
     -------
     Split
         A schedule accepted by backtest and inner validation stages.
-
-    Examples
-    --------
-    >>> expanding(h=7, folds=4, gap=2).gap
-    2
     """
     return Split(h, folds, stride, gap)
 
@@ -164,11 +147,6 @@ def sliding(
     -------
     Split
         A schedule accepted by backtest and inner validation stages.
-
-    Examples
-    --------
-    >>> sliding(h=7, folds=4, history=28).history
-    28
     """
     return Split(h, folds, stride, gap, history)
 
@@ -187,10 +165,5 @@ def holdout(h: Length, gap: Length = 0) -> Split:
     -------
     Split
         A schedule accepted by backtest and inner validation stages.
-
-    Examples
-    --------
-    >>> holdout(h=14).folds
-    1
     """
     return Split(h, 1, gap=gap)

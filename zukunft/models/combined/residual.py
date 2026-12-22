@@ -35,13 +35,6 @@ class Residual(BaseNestedModel):
     -------
     Residual
         Additive forecast of level and corrections.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> from sklearn.linear_model import Ridge
-    >>> correction = zk.models.Direct(Ridge(), features=[zk.lag('y', 1)])
-    >>> pair = zk.models.Residual(zk.models.Naive(), correction)
     """
 
     base: Trainable

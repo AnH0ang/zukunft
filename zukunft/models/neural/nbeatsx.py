@@ -39,11 +39,6 @@ class NBEATSx(Neural):
     -------
     NBEATSx
         Network specification for a Forecaster.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> model = zk.models.NBEATSx(context=24, max_updates=10)
     """
 
     n_blocks: int = 3
@@ -132,15 +127,6 @@ def nbeatsx(trial: BaseTrial) -> NBEATSx:
     -------
     NBEATSx
         A neural model specification with the trial's sampled settings.
-
-    Examples
-    --------
-    >>> from importlib.util import find_spec
-    >>> if find_spec("optuna"):
-    ...     from optuna.trial import FixedTrial
-    ...     params = {'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001}
-    ...     model = nbeatsx(FixedTrial(params))
-    ...     assert type(model).__name__ == "NBEATSx"
     """
     return NBEATSx(
         context=trial.suggest_categorical("context", [12, 24, 48, 96]),

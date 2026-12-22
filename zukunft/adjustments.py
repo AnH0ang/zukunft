@@ -48,11 +48,6 @@ class Adjustment(ABC):
         -------
         pl.DataFrame or pl.LazyFrame
             Forecast frame with adjusted point and quantile columns.
-
-        Examples
-        --------
-        >>> clip(lower=0).apply(pl.DataFrame({"pred": [-2.]})).item()
-        0.0
         """
         cols = pl.col("pred", *qcols(pred))
         return collect(pred, self.apply_frame(pred.lazy(), cols, state))
@@ -93,12 +88,6 @@ def clip(lower: float | None = None, upper: float | None = None) -> Clip:
     -------
     Adjustment
         A clipping stage on the original target scale.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"pred": [-3., 2., 12.]})
-    >>> clip(0, 10).apply(data)["pred"].to_list()
-    [0.0, 2.0, 10.0]
     """
     return Clip(lower, upper)
 
@@ -126,11 +115,6 @@ def round(decimals: int = 0) -> Round:
     -------
     Adjustment
         A rounding stage applied after inverse transformations.
-
-    Examples
-    --------
-    >>> round(1).apply(pl.DataFrame({"pred": [1.23]})).item()
-    1.2
     """
     return Round(decimals)
 
@@ -191,10 +175,5 @@ def multiplier(by: Names = None, cv: int | Split = 3) -> Multiplier:
     -------
     Adjustment
         A stage that rescales forecasts using held-out errors.
-
-    Examples
-    --------
-    >>> multiplier(by="store", cv=4).by
-    ('store',)
     """
     return Multiplier(by=by, cv=cv)

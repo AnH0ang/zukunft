@@ -21,14 +21,6 @@ def absolute_sum_of_changes(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.absolute_sum_of_changes("value")).item()
-    4.0
     """
     y = input_expr(x)
     return y.diff().abs().sum().alias(feature_alias(x, "absolute_sum_of_changes"))
@@ -58,14 +50,6 @@ def change_quantiles(x: Column, ql: float, qh: float, isabs: bool, f_agg: str) -
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 3, 2, 4, 5]})
-    >>> df.select(ts.change_quantiles("value", 0.2, 0.8, True, "mean")).item()
-    1.5
     """
     y = input_expr(x)
     if not 0 <= ql < qh <= 1:
@@ -104,14 +88,6 @@ def mean_abs_change(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.mean_abs_change("value")).item()
-    1.0
     """
     y = input_expr(x)
     return y.diff().abs().mean().alias(feature_alias(x, "mean_abs_change"))
@@ -132,14 +108,6 @@ def mean_change(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [3, 1, 4, 6]})
-    >>> df.select(ts.mean_change("value")).item()
-    1.0
     """
     y = input_expr(x)
     return y.diff().mean().alias(feature_alias(x, "mean_change"))
@@ -160,14 +128,6 @@ def mean_second_derivative_central(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [0, 1, 4, 9]})
-    >>> df.select(ts.mean_second_derivative_central("value")).item()
-    1.0
     """
     y = input_expr(x)
     return (y.diff().diff().mean() / 2).alias(feature_alias(x, "mean_second_derivative_central"))

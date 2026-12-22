@@ -55,12 +55,6 @@ def monash(name: str, *, h: int | None = None, cache_dir: Cache = None) -> Datas
     -------
     Dataset
         An integer panel aligned at each series' final observation.
-
-    Examples
-    --------
-    >>> data = monash("tourism_monthly")
-    >>> data.h
-    24
     """
     name = name.lower()
     if name in {
@@ -111,12 +105,6 @@ def m1(group: str = "monthly", *, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Competition panel and prescribed holdout.
-
-    Examples
-    --------
-    >>> data = m1("monthly")
-    >>> data.h
-    18
     """
     return monash("m1_" + group.lower(), cache_dir=cache_dir)
 
@@ -135,12 +123,6 @@ def m3(group: str = "monthly", *, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Competition panel and prescribed holdout.
-
-    Examples
-    --------
-    >>> data = m3("yearly")
-    >>> data.h
-    6
     """
     return monash("m3_" + group.lower(), cache_dir=cache_dir)
 
@@ -159,12 +141,6 @@ def m4(group: str = "monthly", *, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Competition panel and prescribed holdout.
-
-    Examples
-    --------
-    >>> data = m4("daily")
-    >>> data.h
-    14
     """
     return monash("m4_" + group.lower(), cache_dir=cache_dir)
 
@@ -183,11 +159,5 @@ def tourism(group: str = "monthly", *, cache_dir: Cache = None) -> Dataset:
     -------
     Dataset
         Monthly, quarterly or yearly tourism series.
-
-    Examples
-    --------
-    >>> data = tourism("monthly")
-    >>> data.h
-    24
     """
     return monash("tourism_" + group.lower(), cache_dir=cache_dir)

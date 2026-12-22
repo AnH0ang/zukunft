@@ -200,11 +200,5 @@ def reconcile(
     -------
     Reconciliation
         The final adjustment in the forecaster pipeline.
-
-    Examples
-    --------
-    >>> from zukunft import Hierarchy
-    >>> reconcile(Hierarchy([], ["store"])).method
-    'bottom_up'
     """
     return Reconciliation(hier, method, nonnegative, shares, level)

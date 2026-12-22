@@ -44,11 +44,6 @@ def synthetic(
     -------
     Dataset
         A synthetic forecasting benchmark.
-
-    Examples
-    --------
-    >>> synthetic(2, 30, h=5).test.height
-    10
     """
     if n_series < 1 or length <= h or h < 1 or season < 1:
         raise ValueError("synthetic requires positive counts and length greater than h.")
@@ -107,11 +102,6 @@ def air_passengers() -> Dataset:
     -------
     Dataset
         The 144 monthly counts with the final year held out.
-
-    Examples
-    --------
-    >>> air_passengers().train.cutoff
-    datetime.date(1959, 12, 1)
     """
     data = pl.DataFrame(
         {

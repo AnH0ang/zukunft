@@ -48,15 +48,6 @@ class Routed(BaseProcedure):
     -------
     Routed
         A forecast procedure selecting a route per series.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> routed = zk.Routed((pl.col('length') < 10, fc), default=fc)
-    >>> routed.forecast(d.train, 2).height
-    2
     """
 
     rules: tuple[Rule, ...]

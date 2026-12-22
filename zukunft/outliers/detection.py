@@ -63,13 +63,5 @@ def detect(panel: Panel, detector: Detector) -> pl.DataFrame:
     -------
     pl.DataFrame
         Keys, timestamp, actual, prediction, bounds, score and is_outlier.
-
-    Examples
-    --------
-    >>> from zukunft.outliers import hampel
-    >>> panel = Panel(pl.DataFrame({"k": [1,1,1], "t": [1,2,3], "y": [2,20,2]}),
-    ...               keys="k", time="t", target="y", freq="1i")
-    >>> detect(panel, hampel(3))["is_outlier"].to_list()
-    [False, True, False]
     """
     return detector.detect(panel).collect()

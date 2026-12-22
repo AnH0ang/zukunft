@@ -22,11 +22,6 @@ class TBATS(Statistical):
     -------
     TBATS
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.TBATS(season=[7, 365])
     """
 
     _components = True

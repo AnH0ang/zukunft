@@ -32,14 +32,6 @@ def approximate_entropy(x: Column, m: int, r: float) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.approximate_entropy("value", m=2, r=0.2)).item(), 4)
-    0.2877
     """
     return calculate(x, "approximate_entropy", m=m, r=r)
 
@@ -61,14 +53,6 @@ def binned_entropy(x: Column, max_bins: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.binned_entropy("value", 2)).item(), 4)
-    0.673
     """
     return calculate(x, "binned_entropy", max_bins=max_bins)
 
@@ -90,14 +74,6 @@ def cid_ce(x: Column, normalize: bool) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> round(df.select(ts.cid_ce("value", True)).item(), 4)
-    2.6726
     """
     y = input_expr(x)
     return (
@@ -124,14 +100,6 @@ def lempel_ziv_complexity(x: Column, bins: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 2, 1]})
-    >>> df.select(ts.lempel_ziv_complexity("value", 2)).item()
-    0.6
     """
     return calculate(x, "lempel_ziv_complexity", bins=bins)
 
@@ -161,14 +129,6 @@ def matrix_profile(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 1, 2, 3, 1, 2, 3]})
-    >>> df.select(ts.matrix_profile("value", m=3, feature="mean")).item()
-    0.0
     """
     return kernel_expr(x, "matrix_profile", param, **kwargs)
 
@@ -192,14 +152,6 @@ def permutation_entropy(x: Column, tau: int, dimension: int) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 3, 2, 4, 1]})
-    >>> round(df.select(ts.permutation_entropy("value", 1, 2)).item(), 4)
-    0.6931
     """
     return calculate(x, "permutation_entropy", tau=tau, dimension=dimension)
 
@@ -231,15 +183,6 @@ def query_similarity_count(
     pl.Expr | list[pl.Expr]
         One named reduction for a single configuration or a list in the supplied
         order.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 1, 2, 3, 1, 2, 3]})
-    >>> feature = ts.query_similarity_count("value", query=[1, 2, 3], threshold=0.001)
-    >>> df.select(feature).item()
-    3.0
     """
     return kernel_expr(x, "query_similarity_count", param, **kwargs)
 
@@ -261,14 +204,6 @@ def sample_entropy(x: Column) -> pl.Expr:
     -------
     pl.Expr
         A named scalar reduction for each input group.
-
-    Examples
-    --------
-    >>> import polars as pl
-    >>> from zukunft import ts
-    >>> df = pl.DataFrame({"value": [1, 2, 3, 1, 2, 3, 1, 2, 3]})
-    >>> round(df.select(ts.sample_entropy("value")).item(), 4)
-    0.3365
     """
     y = input_expr(x)
     return numerical(y, "sample_entropy").alias(feature_alias(x, "sample_entropy"))

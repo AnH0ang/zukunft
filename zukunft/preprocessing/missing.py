@@ -46,10 +46,6 @@ def fill_gaps(*, name: str = "fill_gaps") -> FillGaps:
     -------
     Stage
         A grid restoration stage.
-
-    Examples
-    --------
-    >>> stage = fill_gaps()
     """
     return FillGaps(name)
 
@@ -119,9 +115,5 @@ def impute(
     -------
     Stage
         An imputation stage.
-
-    Examples
-    --------
-    >>> stage = impute("forward", on="price")
     """
     return Impute(name, method, on, value)

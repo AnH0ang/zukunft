@@ -50,15 +50,6 @@ class Fitted:
     -------
     Fitted
         Use Forecaster.fit to construct a fitted object.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> f.predict().height
-    2
     """
 
     spec: Forecaster
@@ -310,16 +301,5 @@ def load(path: str | Path) -> Fitted:
     -------
     Fitted
         Restored models with their trained state.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> fc = zk.Forecaster({"last": zk.models.Naive()})
-    >>> f = fc.fit(d.train, 2)
-    >>> from tempfile import TemporaryDirectory
-    >>> with TemporaryDirectory() as path:
-    ...     f.save(path)
-    ...     assert zk.load(path).predict().equals(f.predict())
     """
     return persistence.restore(Path(path))

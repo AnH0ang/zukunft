@@ -129,17 +129,6 @@ def tune(
     -------
     Result
         Study, trials and rebuilt forecasters.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> def build(trial):
-    ...     window = trial.suggest_int("w", 2, 4)
-    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=window)})
-    >>> result = zk.tune(build, d.panel, zk.splits.holdout(2), zk.metrics.mae(), n_trials=2)
-    >>> result.trials.height
-    2
     """
     import optuna
 

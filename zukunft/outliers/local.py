@@ -88,10 +88,6 @@ def hampel(window: Length = 7, sigmas: float = 3) -> Hampel:
     -------
     Detector
         A robust local detector.
-
-    Examples
-    --------
-    >>> detector = hampel(28, 4)
     """
     return Hampel(sigmas, window)
 
@@ -118,10 +114,6 @@ def zscore(window: Length = 7, sigmas: float = 3) -> ZScore:
     -------
     Detector
         A local z-score detector.
-
-    Examples
-    --------
-    >>> detector = zscore(28, 3)
     """
     return ZScore(sigmas, window)
 
@@ -163,9 +155,5 @@ def stl(season: Length, sigmas: float = 3) -> STL:
     -------
     Detector
         A seasonal detector.
-
-    Examples
-    --------
-    >>> detector = stl(7)
     """
     return STL(sigmas, season)

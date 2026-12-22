@@ -28,11 +28,6 @@ class TSB(Statistical):
     -------
     TSB
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.TSB(alpha_d=0.2, alpha_p=0.1)
     """
 
     alpha_d: float = field(default=0.1, validator=smoothing_weight)

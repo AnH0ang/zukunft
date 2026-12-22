@@ -19,17 +19,6 @@ class Transform(Protocol):
 
     Give each stage a unique `name` to identify the state frame returned by
     `fit`. Both `apply` and `invert` receive that frame.
-
-    Examples
-    --------
-    >>> class Identity:
-    ...     name = "identity"
-    ...     def fit(self, panel):
-    ...         return pl.LazyFrame({"constant": [0]})
-    ...     def apply(self, frame, state):
-    ...         return frame
-    ...     def invert(self, frame, state):
-    ...         return frame
     """
 
     name: str
@@ -109,11 +98,6 @@ def custom(
     -------
     Stage
         A transform of the column named by apply.
-
-    Examples
-    --------
-    >>> stage = custom([pl.col("y").median().alias("m")],
-    ...                pl.col("y") - pl.col("m"), pl.col("y") + pl.col("m"))
     """
     return CustomTransform(
         name,

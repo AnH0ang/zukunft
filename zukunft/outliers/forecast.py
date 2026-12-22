@@ -68,10 +68,5 @@ def model(fc: Procedure, quantiles: Sequence[float] = (0.025, 0.975)) -> ModelDe
     -------
     Detector
         A backtest-based detector.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> detector = model(zk.Forecaster({"last": zk.models.Naive()}))
     """
     return ModelDetector(fc, quantiles)

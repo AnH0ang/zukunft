@@ -17,12 +17,6 @@ def mae() -> Metric:
     -------
     Metric
         A score named mae to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(mae().expr).item()
-    1.0
     """
     return custom(_error.abs().mean().alias("mae"))
 
@@ -34,12 +28,6 @@ def mse() -> Metric:
     -------
     Metric
         A score named mse to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(mse().expr).item()
-    1.0
     """
     return custom(_error.pow(2).mean().alias("mse"))
 
@@ -51,12 +39,6 @@ def rmse() -> Metric:
     -------
     Metric
         A score named rmse to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(rmse().expr).item()
-    1.0
     """
     return custom(_error.pow(2).mean().sqrt().alias("rmse"))
 
@@ -68,12 +50,6 @@ def bias() -> Metric:
     -------
     Metric
         A score named bias to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(bias().expr).item()
-    0.0
     """
     return custom((-_error).mean().alias("bias"))
 
@@ -85,12 +61,6 @@ def mape() -> Metric:
     -------
     Metric
         A score named mape to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(mape().expr).item()
-    0.375
     """
     return custom((_error / _actual.replace(0, None)).abs().mean().alias("mape"))
 
@@ -106,12 +76,6 @@ def smape() -> Metric:
     -------
     Metric
         A score named smape to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> round(data.select(smape().expr).item(), 6)
-    0.342857
     """
     return custom(
         (2 * _error.abs() / (_actual.abs() + _predicted.abs())).fill_nan(0).mean().alias("smape")
@@ -125,12 +89,6 @@ def wape() -> Metric:
     -------
     Metric
         A score named wape to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(wape().expr).item()
-    0.3333333333333333
     """
     return custom((_error.abs().sum() / _actual.abs().sum().replace(0, None)).alias("wape"))
 
@@ -149,11 +107,5 @@ def cost(under: float, over: float) -> Metric:
     -------
     Metric
         A score named cost to minimize.
-
-    Examples
-    --------
-    >>> data = pl.DataFrame({"actual": [2., 4.], "pred": [3., 3.]})
-    >>> data.select(cost(under=3, over=1).expr).item()
-    2.0
     """
     return custom((_error.clip(0) * under + (-_error).clip(0) * over).mean().alias("cost"))

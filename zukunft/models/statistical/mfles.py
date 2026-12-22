@@ -25,11 +25,6 @@ class MFLES(Statistical):
     -------
     MFLES
         An immutable model specification for a Forecaster.
-
-    Examples
-    --------
-    >>> from zukunft import models
-    >>> model = models.MFLES(season=[7, 30], max_rounds=20)
     """
 
     max_rounds: int = field(default=50, validator=positive_integer)

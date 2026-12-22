@@ -36,13 +36,6 @@ class Hierarchy:
     -------
     Hierarchy
         Grouping specification for aggregation and reconciliation.
-
-    Examples
-    --------
-    >>> import zukunft as zk
-    >>> d = zk.datasets.air_passengers()
-    >>> zk.Hierarchy([], ['id']).matrix(d.panel).height
-    2
     """
 
     levels: tuple[tuple[str, ...], ...]
@@ -69,12 +62,6 @@ class Hierarchy:
         -------
         Hierarchy
             A new specification with validated levels.
-
-        Examples
-        --------
-        >>> hierarchy = Hierarchy([], ["store"])
-        >>> hierarchy.replace(levels=[[], ["region"], ["store"]]).dimensions
-        ('store', 'region')
         """
         return Hierarchy(*levels)
 
@@ -113,13 +100,6 @@ class Hierarchy:
         pl.DataFrame
             Each row links a node to one bottom series. The bottom keys use the
             prefix ``bottom_``. Missing node dimensions are null.
-
-        Examples
-        --------
-        >>> import zukunft as zk
-        >>> panel = zk.datasets.synthetic(n_series=3).panel
-        >>> Hierarchy([], ["id"]).matrix(panel).height
-        6
         """
         frame = panel.frame
         if panel._hierarchy is not None:

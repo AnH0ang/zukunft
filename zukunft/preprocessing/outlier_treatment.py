@@ -61,10 +61,5 @@ def outliers(detector: Detector, method: str = "clip", *, name: str = "outliers"
     -------
     Stage
         An outlier treatment stage.
-
-    Examples
-    --------
-    >>> from zukunft.outliers import hampel
-    >>> stage = outliers(hampel(7), method="clip")
     """
     return Outliers(name, detector, method)

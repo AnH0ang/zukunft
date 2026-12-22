@@ -81,11 +81,6 @@ class Roles:
     -------
     Roles
         A description of the columns in a panel or batch.
-
-    Examples
-    --------
-    >>> Roles(("store",), "day", "sales").target
-    'sales'
     """
 
     keys: tuple[str, ...]
