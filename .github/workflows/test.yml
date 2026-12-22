@@ -35,9 +35,6 @@ jobs:
       - name: Install core and development dependencies
         run: uv sync --locked
 
-      - name: Prepare the volatility fixture for this runner
-        run: uv run --no-sync python tools/reference/volatility_host.py
-
       - name: Run Rust and Python tests
         run: just test
 

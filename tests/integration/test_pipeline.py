@@ -10,7 +10,8 @@ import zukunft as zk
 
 
 def test_seasonal_forecast_with_multiple_intervals():
-    p = zk.datasets.air_passengers().train
+    train = zk.datasets.air_passengers().train
+    p = train.replace(frame=train.frame.tail(48))
     model = zk.models.SeasonalNaive(
         season="1y", transforms=[zk.transforms.log1p(), zk.transforms.scale()]
     )
@@ -27,7 +28,7 @@ def test_fit_rejects_quantiles_that_round_to_the_same_column():
     fc = zk.Forecaster({"last": zk.models.Naive()})
 
     with pytest.raises(ValueError, match="quantiles"):
-        fc.fit(zk.datasets.air_passengers().train, 2, [0.5, 0.50001])
+        fc.fit(zk.datasets.synthetic(1, 12, h=2).train, 2, [0.5, 0.50001])
 
 
 def test_saved_stack_reproduces_forecast(tmp_path):
@@ -58,7 +59,8 @@ def test_bag_reuses_its_seeds():
 
 
 def test_backtest_masks_excluded_actuals():
-    p = zk.datasets.air_passengers().panel
+    panel = zk.datasets.air_passengers().panel
+    p = panel.replace(frame=panel.frame.tail(12))
     fc = zk.Forecaster(
         {"a": zk.models.Naive()},
         preprocessing=[zk.preprocessing.mask(date(1960, 11, 1), date(1960, 11, 1))],

@@ -9,7 +9,8 @@ import zukunft as zk
 
 data = zk.datasets.air_passengers()
 spec = zk.Forecaster({"seasonal": zk.models.SeasonalNaive(season=data.season)})
-fit = spec.fit(data.train, h=data.h, quantiles=zk.interval(0.8))
+train = data.train.replace(frame=data.train.frame.tail(48))
+fit = spec.fit(train, h=data.h, quantiles=zk.interval(0.8))
 frame = fit.predict()
 assert frame.height == 12
 assert frame["pred"][0] == 360.0

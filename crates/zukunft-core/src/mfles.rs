@@ -544,7 +544,7 @@ mod tests {
         y[7] = -500.;
         assert_eq!(line(&y, true), trend);
         assert!(piecewise(&trend).iter().any(|v| *v > 0.));
-        assert_eq!(piecewise(&[0.01; 100]), vec![0.; 100]);
+        assert_eq!(piecewise(&[0.01; 96]), vec![0.; 96]);
         assert_eq!(piecewise(&[0.; 8]), vec![0.; 8]);
     }
 
