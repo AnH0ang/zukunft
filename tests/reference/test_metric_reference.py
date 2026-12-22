@@ -1,63 +1,75 @@
-"""Parity of point, scaled, interval and decision metrics against utilsforecast."""
+"""Point, scaled, interval and decision metrics against utilsforecast 0.2.17."""
 
-from __future__ import annotations
-
-import json
-from pathlib import Path
-
+import numpy as np
 import polars as pl
-from polars.testing import assert_frame_equal
 
 import zukunft as zk
-from zukunft import metrics as m
-
-DATA = Path(__file__).with_name("data")
-
-
-def reference_metrics(season: int) -> list[zk.Metric]:
-    return [
-        m.mae(),
-        m.mse(),
-        m.rmse(),
-        m.bias(),
-        m.smape(),
-        m.wape(),
-        m.mape(),
-        m.mase(season),
-        m.rmsse(season),
-        m.coverage(0.1, 0.9),
-        m.winkler(0.1, 0.9),
-        m.skill("baseline"),
-        m.pinball(),
-        m.crps(),
-        m.cost(under=3, over=1),
-    ]
 
 
 def test_score_vectors() -> None:
-    config = json.loads((DATA / "metrics_manifest.json").read_text())
-    panel = pl.read_parquet(DATA / "metrics_inputs.parquet")
-    expected = pl.read_parquet(DATA / "metrics.parquet")
-    cutoff = config["cutoff"]
-    history = zk.Panel(
-        panel.select("unique_id", "ds", "y"), keys="unique_id", time="ds", target="y", freq="1i"
+    # Each series has six training points and four holdouts. Include a joint
+    # zero, negative actuals and forecasts exactly on both interval boundaries.
+    panel = pl.DataFrame(
+        {
+            "unique_id": [0] * 10 + [1] * 10,
+            "ds": list(range(10)) * 2,
+            "y": [2, 3, 4, 2, 6, 6, 0, 5, 7, 10, -1, -4, -1, -5, -4, -2, -1, -4, 4, 2],
+        }
+    )
+    history = zk.Panel(panel, keys="unique_id", time="ds", target="y", freq="1i")
+    test = (
+        panel.filter(pl.col("ds") > 5)
+        .rename({"y": "actual"})
+        .with_columns(
+            pred=pl.Series([0, 4, 9, 7, -2, -3, 1, 6], dtype=pl.Float64),
+            baseline=pl.Series([6, 6, 6, 6, -4, -2, -4, -2], dtype=pl.Float64),
+        )
+        .with_columns(
+            (pl.col("pred") - 1).alias("q0.1"),
+            pl.col("pred").alias("q0.5"),
+            (pl.col("pred") + 1).alias("q0.9"),
+        )
     )
     rows = (
-        panel.filter(pl.col("ds") > cutoff)
-        .rename({"y": "actual"})
-        .unpivot(
+        test.unpivot(
             ["pred", "baseline"],
             index=pl.exclude("pred", "baseline"),
             variable_name="model",
             value_name="forecast",
         )
         .rename({"forecast": "pred"})
-        .with_columns(cutoff=pl.lit(cutoff, dtype=pl.Int64))
+        .with_columns(cutoff=pl.lit(5, dtype=pl.Int64))
     )
 
-    scores = zk.evaluate(
-        rows, reference_metrics(config["season"]), by=["unique_id", "model"], panel=history
+    # utilsforecast.losses in series order. Exclude zero actuals for MAPE,
+    # use twice SMAPE and MQLoss for M4 SMAPE and CRPS, and 1 - rmae for skill.
+    m = zk.metrics
+    scores = [
+        (m.mae(), [1.5, 2.25]),
+        (m.mse(), [3.5, 6.75]),
+        (m.rmse(), [1.8708286933869707, 2.598076211353316]),
+        (m.bias(), [-0.5, 0.25]),
+        (m.mape(), [0.2619047619047619, 1.0]),
+        (m.smape(), [0.2062908496732026, 0.7880952380952381]),
+        (m.wape(), [0.2727272727272727, 0.8181818181818182]),
+        (m.mase(2), [0.6666666666666666, 1.2857142857142858]),
+        (m.rmsse(2), [0.7483314773547883, 1.1920791213585393]),
+        (m.coverage(0.1, 0.9), [0.5, 0.5]),
+        (m.winkler(0.1, 0.9), [9.5, 14.5]),
+        (m.skill("baseline"), [0.5, 0.47058823529411764]),
+        (m.pinball(), [0.5666666666666668, 0.8583333333333334]),
+        (m.crps(), [1.1333333333333335, 1.7166666666666668]),
+        (m.cost(under=3, over=1), [3.5, 4.25]),
+    ]
+    result = zk.evaluate(
+        rows,
+        [score for score, _ in scores],
+        by=["unique_id", "model"],
+        panel=history,
     )
-    actual = scores.filter(model="pred").drop("model").sort("unique_id")
-
-    assert_frame_equal(actual, expected, rel_tol=1e-12, abs_tol=0.0)
+    actual = result.filter(model="pred").sort("unique_id")
+    assert actual["unique_id"].to_list() == [0, 1]
+    for score, expected in scores:
+        np.testing.assert_allclose(
+            actual[score.name], expected, rtol=1e-12, atol=0.0, err_msg=score.name
+        )

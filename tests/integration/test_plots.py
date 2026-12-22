@@ -71,7 +71,7 @@ def test_series_rejects_plain_lists():
 def test_series_requires_altair(monkeypatch):
     monkeypatch.setitem(sys.modules, "altair", None)
     with pytest.raises(ImportError, match=r"zukunft\[plots\]"):
-        plots.series(zk.datasets.air_passengers().panel)
+        plots.series(zk.datasets.synthetic(1, 12, h=2).panel)
 
 
 def test_single_date_keeps_the_calendar_day_and_a_visible_point():

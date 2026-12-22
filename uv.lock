@@ -5402,7 +5402,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-sugar" },
     { name = "ruff" },
-    { name = "threadpoolctl" },
     { name = "validate-pyproject" },
 ]
 docs = [
@@ -5457,7 +5456,6 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-sugar", specifier = ">=1.1.1" },
     { name = "ruff" },
-    { name = "threadpoolctl", specifier = ">=3.8" },
     { name = "validate-pyproject" },
 ]
 docs = [

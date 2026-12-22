@@ -129,7 +129,7 @@ def test_sink_cleans_failed_partial_runs(tmp_path):
 
 @pytest.mark.parametrize("write", [True, False])
 def test_backtest_rejects_empty_cutoffs_without_writing_files(tmp_path, write):
-    p = zk.datasets.air_passengers().panel
+    p = zk.datasets.synthetic(1, 12, h=2).panel
     fc = zk.Forecaster({"last": zk.models.Naive()})
     cuts = pl.DataFrame(schema={"fold": pl.UInt32, "cutoff": pl.Date})
 
