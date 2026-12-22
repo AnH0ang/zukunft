@@ -4,6 +4,7 @@ site_url = "https://anh0ang.github.io/zukunft/"
 repo_url = "https://github.com/AnH0ang/zukunft"
 site_description = "Forecast panels of regular time series with Polars."
 docs_dir = "docs"
+extra_css = ["stylesheets/plots.css"]
 nav = [
   { "Home" = "index.md" },
   { "First forecast" = "getting-started/first-forecast.ipynb" },
