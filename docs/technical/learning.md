@@ -88,10 +88,17 @@ using a short lookback in production.
 ### Estimator state and validation
 
 `Tabular.fit` materializes an ordered grid when several horizon fits
-can share it. The model retains the estimator sets, category maps,
-feature names, horizon plan and any merged groups. It can reuse selected
-future feature rows for an unchanged panel. Updating the panel rebuilds
-the relevant inputs. The first call to `insample()` reconstructs the
+can share it. For `Direct`, put independent calendar features and
+long-lag calculations before scoped reductions. With a 14-step horizon,
+for example, lag 28 and its rolling mean stay the same for every block.
+The model can compute those columns once and reuse them during fitting.
+Rolling target scaling changes the divisor with each block, so the model
+recomputes even long lags in that case.
+
+The model retains the estimator sets, category maps, feature names,
+horizon plan and any merged groups. It can reuse selected future feature
+rows for an unchanged panel and horizon. Updating the panel rebuilds the
+relevant inputs. The first call to `insample()` reconstructs the
 training matrix for the earliest estimator and caches its predictions.
 
 | Option | Effect on the matrix or fitting loop |

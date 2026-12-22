@@ -10,6 +10,7 @@ from zukunft.panel import Panel
 
 from .base import Stage
 from .custom_transform import Transform
+from .scaling import Scale
 
 TransformStage = Stage | Transform
 
@@ -69,13 +70,18 @@ def invert_transforms(
     if not stages:
         return pred
     frame = pred.lazy().with_row_index("_zk_row")
+    original_times = True
     for i in reversed(range(len(stages))):
         stage = stages[i]
         params = state[stage.name].lazy()
         if isinstance(stage, Stage):
+            if isinstance(stage, Scale) and original_times:
+                stage = stage.for_inverse(panel, pred)
             p = apply_transforms(stages[:i], panel, state) if stage.needs_history else panel
             frame = stage.invert(p, frame, params)
         else:
+            # A frame protocol can change timestamps during inversion.
+            original_times = False
             frame = stage.invert(frame, params)
     return frame.sort("_zk_row").drop("_zk_row").collect()
 

@@ -36,5 +36,19 @@ can vary with runner load.
 - **NHITS** trains on 10 series for 20 CPU updates with a 28-day context
   and 32 windows per batch.
 
+## Tabular performance across commits
+
+Run `just benchmark -k tabular` to measure the following zukunft workloads.
+
+- **Feature plans** compute three rolling windows, combine feature scopes,
+  or scale eight lags on 10 and 1,000 series.
+- **Tabular forecasts** use a dummy regressor to isolate the cost of Direct,
+  Recursive and MultiOutput on the same panel sizes. Separate LightGBM runs
+  fit 100 trees on 100 series with rolling features and scaling. Direct uses
+  two seven-day blocks.
+- **Inverse transforms** restore 28 days of forecasts for 1,000 series after
+  rolling scaling or seasonal differencing. The in-sample case reverses
+  weekly differencing over the full panel of 256 series.
+
 [Run the benchmarks locally](https://github.com/AnH0ang/zukunft/tree/main/tests/benchmarks)
 to measure elapsed time on your hardware with pytest-benchmark.

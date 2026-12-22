@@ -13,6 +13,21 @@ from .lagging import lag_frame, lag_names
 from .scopes import Feature, Scope, iter_features
 
 
+def reusable_expr(expr: pl.Expr) -> bool:
+    """Avoid reusing random expressions, Python callbacks and volatile plugins."""
+    return not re.search(
+        r'"(?:Random|AnonymousFunction)"|"is_deterministic"\s*:\s*false',
+        expr.meta.serialize(format="json"),
+    )
+
+
+def series_expr(expr: pl.Expr, panel: Panel, *, ordered: bool = True) -> pl.Expr:
+    """Group only expressions that need other rows of the same series."""
+    if expr.meta.is_row_separable() and expr.meta.is_length_preserving():
+        return expr
+    return expr.over(panel.keys, order_by=None if ordered else panel.time)
+
+
 def featurize(
     panel: Panel,
     features: Sequence[Feature],
@@ -20,6 +35,7 @@ def featurize(
     observed_step: Length | None = None,
     *,
     ordered: bool = False,
+    shared: pl.DataFrame | None = None,
 ) -> pl.LazyFrame:
     """Build features in declaration order, optionally on a sorted prediction grid."""
     horizon = steps(step, panel.freq)
@@ -27,7 +43,11 @@ def featurize(
     if not min(horizon, observed):
         raise ValueError("Feature step must be positive.")
     roots = lag_names(features)
-    frame, ordered = lag_frame(panel, roots, horizon, observed, ordered)
+    needed = roots if shared is None else {k: v for k, v in roots.items() if k not in shared}
+    frame, ordered = lag_frame(panel, needed, horizon, observed, ordered)
+    if shared is not None:
+        # Direct blocks reuse columns evaluated on this same ordered grid.
+        frame = frame.with_columns(shared.get_columns())
 
     taken = set(panel.frame.collect_schema().names())
     visible = {*panel.keys, panel.time, *panel.static, *panel.known, *roots}
@@ -58,15 +78,8 @@ def featurize(
         if scope is not None:
             if scope is not previous:
                 frame = scope.reduce(frame, panel)
-                ordered = False
-        elif not raw_lag:
-            # Sorted contiguous groups need no scatter back to row positions.
-            # Scalar reductions still need broadcasting across the group.
-            if ordered and expr.meta.is_length_preserving():
-                value = expr.over(panel.keys, mapping_strategy="explode")
-            else:
-                value = expr.over(panel.keys, order_by=panel.time)
-            frame = frame.with_columns(value)
+        elif not raw_lag and (shared is None or name not in shared):
+            frame = frame.with_columns(series_expr(expr, panel, ordered=ordered))
         previous = scope
         taken.add(name)
         visible.add(name)

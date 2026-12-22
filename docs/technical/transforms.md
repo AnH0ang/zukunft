@@ -124,7 +124,8 @@ series. For a training row at step `s`, the rolling mean uses at most
 `n` values ending `s` steps before that row. The tabular feature plan
 uses the same divisor for the row and its target lags. In-sample
 inversion uses the corresponding one-step divisor. Future inversion
-uses the stored divisor.
+uses the stored divisor. For a fixed cutoff and predictions strictly
+after it, the engine can skip calculating historical divisors entirely.
 
 `log1p` maps `y` to `log(1 + y)`. With `bias="smearing"`, the engine
 estimates a correction from the model's one-step predictions. It takes
@@ -163,7 +164,8 @@ levels.
 | 3 | 11 | 3 | 14 |
 | 4 | 22 | 4 | 26 |
 
-The inverse groups cumulative sums by series and phase. A sample,
+The inverse keeps a single anchor per series and phase from the last
+observed cycle. It groups cumulative sums by series and phase. A sample,
 scenario, model, or fold identifier keeps its path separate when present.
 Higher orders repeat the restoration in reverse order. A skipped step
 would leave later levels without a required difference. This is why

@@ -80,7 +80,7 @@ look forward. Choose operations that use only the permitted history.
 | Scope | Rows that enter an expression | How the result aligns |
 | --- | --- | --- |
 | Ordinary expression | Each series ordered by time | One output per row. A scalar reduction broadcasts across the series. |
-| `zk.window(expr, n)` | At most the last `n` rows through the current row | The engine rolls over a per-series integer row index and joins by keys and index. Omitting `n` gives an expanding window. |
+| `zk.window(expr, n)` | At most the last `n` rows through the current row | Polars rolls over integer row positions within each time-ordered series and maps results back to the input rows. Omitting `n` gives an expanding window. |
 | `zk.history(expr)` | The ordered rows through the series cutoff | One reduction per series joins to all its rows, including future rows. |
 | `zk.across(expr, by=...)` | Rows at the same timestamp, optionally grouped by keys, static columns, or known inputs | Each matching row receives the group result. |
 
@@ -129,10 +129,39 @@ the feature builder.
 - `MultiOutput` uses one feature row with several shifted target columns.
   Rows without the full target sequence drop out of training.
 
-For a contiguous recursive grid with ordinary target lags, the engine
-can write a prediction at step `s` directly into the lag-`k` input for
-step `s + k`. Scoped expressions, observed lags, and rolling target scales
-use the general feature plan. If you set `lookback`, training compares the
+## Writing efficient feature plans
+
+Use native Polars expressions for arithmetic, calendar fields and rolling
+statistics. Give a reused calculation an alias and reference it with
+`pl.col`. The engine evaluates row-wise arithmetic without grouping.
+For example, the following features use one rolling mean for both the
+level and the deviation.
+
+```python
+import polars as pl
+import zukunft as zk
+
+lag = zk.lag("y", 1)
+features = [
+    lag,
+    lag.rolling_mean(7, min_samples=1).alias("week"),
+    (lag - pl.col("week")).alias("deviation"),
+]
+```
+
+Choose `min_samples` explicitly when you need partial windows. For a
+reduction without a dedicated rolling method, use `zk.window`. Group
+independent reductions with the same window length in one call.
+
+On a contiguous recursive grid, a prediction at step `s` supplies the
+lag-`k` input at step `s + k`. If only row-wise operations depend on lags,
+the engine gathers just the forecast rows, including held observations.
+Without a lookback limit it can also compute fixed calendar inputs once.
+Rolling features that depend on predictions still need earlier rows.
+History scopes, rolling target scales and moving windows over held
+observations use the general feature plan.
+
+If you set `lookback`, training compares the
 last feature row computed with that tail to the full-history result.
 A difference raises an error. This check covers the last training row.
 Longer seasonal dependencies may still matter at later steps.

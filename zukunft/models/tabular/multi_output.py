@@ -13,7 +13,7 @@ from zukunft.panel import Panel
 
 from .base import Tabular
 from .fitted import FittedTabular
-from .frames import partition_groups, validate_finite
+from .frames import partition_groups, training_grid, validate_finite
 
 
 @frozen(kw_only=True, slots=False)
@@ -85,22 +85,19 @@ class MultiOutput(Tabular):
         ids = [*panel.keys, panel.time]
         names = fitted.prediction_columns(panel)
         parts = []
-        index = panel.indexed()
-        future = index.filter(pl.col("__step").is_between(1, h))
-        bounded = panel.replace(frame=index.filter(pl.col("__step") <= h).drop("cutoff", "__step"))
+        # Features preserve grid order, so the first future row can be
+        # gathered by position without joining the history back to itself.
+        grid = training_grid(panel, h)
+        first = (grid["__step"] == 1).arg_true()
+        bounded = panel.replace(frame=grid.drop("__step"))
         frame = (
             featurize(bounded, self.features, ordered=True)
             .select(names)
-            .join(
-                future.filter(pl.col("__step") == 1).select(ids),
-                on=ids,
-                how="semi",
-                nulls_equal=True,
-            )
-            .collect()
+            .gather(first)
+            .collect(engine="in-memory")
         )
         validate_finite(frame, fitted.names)
-        times = future.select(*ids, "__step").collect()
+        times = grid.select(*ids, "__step").filter(pl.col("__step") > 0)
         for group, df in partition_groups(frame, self.by, fitted.merged).items():
             if (1, group) not in fitted.models:
                 raise ValueError(f"No fitted estimator for group {group}, refit the model")
@@ -115,8 +112,7 @@ class MultiOutput(Tabular):
                 pl.Series("pred", values).arr.to_list(),
                 pl.int_ranges(1, h + 1).alias("__step"),
             )
-            long = wide.explode("pred", "__step")
-            parts.append(
-                times.join(long, on=[*panel.keys, "__step"], nulls_equal=True).drop("__step")
-            )
-        return fitted.combine_predictions(panel, parts)
+            parts.append(wide)
+        long = pl.concat(parts).explode("pred", "__step")
+        forecast = times.join(long, on=[*panel.keys, "__step"], nulls_equal=True).drop("__step")
+        return fitted.combine_predictions(panel, [forecast])

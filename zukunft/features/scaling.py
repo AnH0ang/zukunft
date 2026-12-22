@@ -15,14 +15,16 @@ def rolling_source(panel: Panel) -> tuple[str, int] | None:
     return None
 
 
-def rolling_scale(panel: Panel, source: str, n: int, step: int) -> pl.Expr:
+def rolling_scale(
+    panel: Panel, source: str, n: int, step: int, *, ordered: bool = False
+) -> pl.Expr:
     """Use the mean absolute value at each origin, falling back to one if empty or zero."""
     avg = (
         pl.col(source)
         .abs()
         .shift(step)
         .rolling_mean(n, min_samples=1)
-        .over(panel.keys, order_by=panel.time)
+        .over(panel.keys, order_by=None if ordered else panel.time)
     )
     return pl.when(avg > 0).then(avg).otherwise(1.0)
 

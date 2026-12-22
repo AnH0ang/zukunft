@@ -78,18 +78,24 @@ class Difference(Stage):
         frame = frame.with_columns(step.alias("_zk_step"), (step % period).alias("_zk_phase"))
         prior = pl.col(p.target).shift(period.first()).over(p.keys, order_by=p.time)
         future = pl.col("_zk_step") > 0
-        # Index backward into the last observed cycle for the matching forecast phase.
-        anchor = pl.col("_zk_anchor_history").list.get(
-            ((pl.col("_zk_step") - 1) % period) - period, null_on_oob=True
-        )
+        # Count back from the final row, even when a series ends before its
+        # cutoff. Only the last cycle contributes one scalar anchor per phase.
+        offset = pl.int_range(1 - pl.len().cast(pl.Int64), 1).over(p.keys, order_by=p.time)
         for i in reversed(range(self.max_diffs)):
             base = self.apply_frame(p, source, i)
             lags = base.select(*ids, prior.alias("_zk_prev"))
-            last = base.group_by(p.keys).agg(
-                pl.col(p.target).sort_by(p.time).alias("_zk_anchor_history")
+            last = (
+                base.select(
+                    *p.keys,
+                    period,
+                    offset.alias("_zk_offset"),
+                    pl.col(p.target).alias("_zk_anchor"),
+                )
+                .filter(pl.col("_zk_offset") > -period)
+                .select(*p.keys, (pl.col("_zk_offset") % period).alias("_zk_phase"), "_zk_anchor")
             )
             frame = frame.join(lags, on=ids, how="left", nulls_equal=True).join(
-                last, on=p.keys, how="left", nulls_equal=True
+                last, on=[*p.keys, "_zk_phase"], how="left", nulls_equal=True
             )
             updates = []
             for value in values:
@@ -101,11 +107,15 @@ class Difference(Stage):
                     .cum_sum()
                     .over([*path, "_zk_phase"], order_by=p.time)
                 )
-                restored = pl.when(future).then(anchor + acc).otherwise(pl.col("_zk_prev") + x)
+                restored = (
+                    pl.when(future)
+                    .then(pl.col("_zk_anchor") + acc)
+                    .otherwise(pl.col("_zk_prev") + x)
+                )
                 updates.append(
                     pl.when(pl.col("_zk_order") > i).then(restored).otherwise(x).alias(value)
                 )
-            frame = frame.with_columns(updates).drop("_zk_prev", "_zk_anchor_history")
+            frame = frame.with_columns(updates).drop("_zk_prev", "_zk_anchor")
         return frame
 
 

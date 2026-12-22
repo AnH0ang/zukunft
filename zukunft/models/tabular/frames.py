@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Hashable, Sequence
+from collections.abc import Hashable, Mapping, Sequence
 
 import numpy as np
 import polars as pl
 
+from zukunft.features import Feature, featurize, iter_features, lag_names, rolling_source
+from zukunft.features.plan import reusable_expr
 from zukunft.panel import Panel, steps
 
 type GroupKey = tuple[Hashable, ...]
@@ -67,19 +69,62 @@ def training_grid(panel: Panel, h: int) -> pl.DataFrame:
     return grid.sort(*panel.keys, panel.time)
 
 
+def forecast_positions(grid: pl.DataFrame, plan: Mapping[int, list[int]]) -> dict[int, pl.Series]:
+    """Scan history once, then select rows for each contiguous Direct block."""
+    steps = grid["__step"]
+    future = (steps > 0).arg_true()
+    offsets = steps.gather(future)
+    return {
+        clamp: future.filter(offsets == clamp if len(block) == 1 else offsets.is_in(block))
+        for clamp, block in plan.items()
+    }
+
+
+def shared_features(
+    panel: Panel, features: Sequence[Feature], names: tuple[str, ...], plan: Mapping[int, list[int]]
+) -> pl.DataFrame | None:
+    """Evaluate the columns that stay fixed across Direct blocks on this grid."""
+    if len(plan) < 2 or rolling_source(panel) is not None:
+        return None
+
+    # A lag can be shared only if even the last block reads its original
+    # distance. Derived features can then depend on any earlier fixed column.
+    last = max(plan)
+    fixed = {
+        name: pl.col(name)
+        for name, (column, k) in lag_names(features).items()
+        if k >= last + panel.delay.get(column, 0)
+    }
+    available = {*panel.keys, panel.time, *panel.known, *panel.static, *fixed}
+    for expr, scope in iter_features(features):
+        if scope is not None:
+            break
+        if expr.meta.is_column() or not available.issuperset(expr.meta.root_names()):
+            continue
+        if not reusable_expr(expr):
+            continue
+        fixed[expr.meta.output_name()] = expr
+        available.add(expr.meta.output_name())
+    # Keep only estimator inputs. Polars can prune unneeded source lags and
+    # excluded expressions, as it does for a single-block training matrix.
+    outputs = [name for name in names if name in fixed]
+    if not outputs:
+        return None
+    matrix = featurize(panel, tuple(fixed.values()), ordered=True).select(outputs)
+    return matrix.collect(engine="in-memory")
+
+
 def validate_finite(frame: pl.DataFrame, names: Sequence[str]) -> None:
     """Reject NaN and infinite floating-point inputs while preserving nulls."""
-    for name in names:
-        col = frame[name]
-        if not col.dtype.is_float():
-            continue
-        # A dense estimator column can be checked directly through its
-        # zero-copy array. Polars handles validity masks and chunk boundaries.
-        if col.null_count() or col.n_chunks() > 1:
-            valid = col.is_finite().all()
-        else:
-            valid = np.isfinite(col.to_numpy()).all()
-        if not valid:
-            raise ValueError(
-                "A feature or target is not finite, check transforms and feature expressions"
-            )
+    columns = [col for name in names if (col := frame[name]).dtype.is_float()]
+    if any(col.null_count() or col.n_chunks() > 1 for col in columns):
+        # Check all chunks and validity masks in one parallel reduction.
+        floats = pl.col([col.name for col in columns])
+        valid = all(frame.select(floats.is_finite().all()).row(0))
+    else:
+        # Dense columns already have a zero-copy NumPy view.
+        valid = all(np.isfinite(col.to_numpy()).all() for col in columns)
+    if not valid:
+        raise ValueError(
+            "A feature or target is not finite, check transforms and feature expressions"
+        )

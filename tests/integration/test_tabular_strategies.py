@@ -189,6 +189,32 @@ def test_direct_updates_leave_original_known_values_intact(events, direct):
     assert original.select("t", "pred").rows() == [(6, 9), (8, 9)] * 2
 
 
+def test_direct_reuses_complete_transformed_grid_only_for_the_fitted_panel(panel, direct):
+    model = direct.replace(transforms=[zk.transforms.scale(by="s")])
+    original = panel.as_of(6)
+    fitted = zk.Forecaster({"a": model}).fit(original, h=3)
+
+    result = fitted.predict()
+    updated = panel.replace(frame=panel.frame.with_columns(y=pl.col("y") + 10)).as_of(6)
+    changed = fitted.predict(data=updated)
+
+    assert result["pred"].to_list() == pytest.approx([8] * 6)
+    assert changed["pred"].to_list() == pytest.approx([18] * 6)
+    assert_frame_equal(fitted.predict(h=2), result.filter(pl.col("step") <= 2))
+    assert_frame_equal(fitted.predict(), result)
+
+
+@pytest.mark.parametrize("timestamps", [[14], [12, 15]], ids=["partial", "off-grid"])
+def test_direct_fills_missing_times_even_when_cached_steps_match(direct, timestamps):
+    times = [0, 2, 4, 6, 8, 10, *timestamps]
+    rows = pl.DataFrame({"id": 0, "t": times, "y": times})
+    panel = zk.Panel(rows, keys="id", time="t", target="y", freq="2i", cutoff=10)
+
+    result = zk.Forecaster({"a": direct}).forecast(panel, h=2)
+
+    assert result.select("t", "pred").rows() == [(12, 11.0), (14, 11.0)]
+
+
 def test_recursive_training_only_sees_known_history(events, recursive):
     model = recursive.replace(features=[PEAK])
     frame = model.training_frame(events, h=3).collect()
