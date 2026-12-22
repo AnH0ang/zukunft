@@ -37,14 +37,14 @@ def test_fresh_excludes_constant_features(label):
 
     from zukunft.features import select_relevant
 
-    vals = np.arange(128)
+    vals = np.arange(64)
     df = pl.DataFrame(
         {
             "x": vals,
-            "b": vals >= 64,
+            "b": vals >= 32,
             "flat": np.ones(len(vals)),
             "real": 2 * vals,
-            "binary": vals >= 64,
+            "binary": vals >= 32,
         }
     )
     candidates = [zk.ts.relevant([pl.col("x"), pl.col("b"), pl.col("flat")])]

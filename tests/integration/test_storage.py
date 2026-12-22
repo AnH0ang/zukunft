@@ -35,7 +35,7 @@ def test_nested_snapshot(tmp_path):
     ],
 )
 def test_load_rejects_incompatible_versions(tmp_path, key, value, error):
-    fit = zk.Forecaster({"last": zk.models.Naive()}).fit(zk.datasets.air_passengers().train, 2)
+    fit = zk.Forecaster({"last": zk.models.Naive()}).fit(zk.datasets.synthetic(1, 24, h=2).train, 2)
     fit.save(tmp_path)
     versions = tmp_path / "versions.json"
     stamp = json.loads(versions.read_text())
@@ -70,7 +70,7 @@ def test_saved_ensemble_preserves_metric(tmp_path):
     fc = zk.Forecaster(
         {"last": zk.models.Naive(), "blend": zk.models.Ensemble("last", metric=metric)}
     )
-    fit = fc.fit(zk.datasets.air_passengers().train, 2)
+    fit = fc.fit(zk.datasets.synthetic(1, 24, h=2).train, 2)
 
     fit.save(tmp_path)
     restored = zk.load(tmp_path).spec.models["blend"].metric

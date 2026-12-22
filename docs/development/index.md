@@ -31,7 +31,7 @@ then builds the site and executes the notebooks with Zensical.
 | Change | Evidence |
 | --- | --- |
 | Source or API | Formatting, linting, type checks, import boundaries and generated API entries |
-| Data or model behavior | Unit, property, integration and golden reference tests |
+| Data or model behavior | Unit, property, integration and inline reference tests |
 | Optional dependency | Isolated tests for its extra and combined Python line coverage |
 | Numerical kernel | Rust tests and coverage from both direct calls and the instrumented Polars plugin |
 | Forecast performance | ASV comparisons with the release extension on the same machine |
@@ -42,24 +42,17 @@ memory across libraries and commits. Follow the
 to record new results.
 
 The **Tests** workflow runs the core Python and Rust suites once on
-Linux with Python 3.13. The nightly **Reference parity** workflow runs
-the reference tests on the same platform with current upstream packages
-and stable Polars. It refreshes the Linux volatility, neural, tabular,
-metric, feature and hierarchy fixtures in the checkout.
-The other statistical checks use the saved forecasts from Apple Silicon
-to preserve the numerical backend used for the published comparisons.
+Linux with Python 3.13. Run `uv run --locked python -m pytest -q tests/reference`
+to check the inline references. Add `--extra gbm --extra torch` before
+`python` to include the optional models. The nightly **Reference parity**
+workflow runs those tests and smoke-tests the benchmark comparisons.
 
-The statistical comparisons start from 60 synthetic histories and ten
-fixed competition series. Each competition sample contains the last 72
-training values (or the entire history if shorter), the seasonal period
-and the official holdout. To refresh the published statistical fixtures,
-run `generate.py`, `tbats.py` and `mfles.py` from `tools/reference/` in
-that order on the benchmark machine with the `reference` group installed.
-The generators read `tests/reference/data/competition_inputs.json`.
-To reconstruct the inputs from the published archives,
-run `uv run python tools/reference/competition_inputs.py` with an empty
-`ZUKUNFT_CACHE` directory. The loader checks each archive against its
-SHA-256 digest.
+Keep the input and expected values together in the test. Each history
+and its forecast horizon must fit within 99 points. For a new numerical
+case, use an independent implementation from the `reference` dependency
+group to check the result, then record its version and the expected values
+inline. Review any changes to the numbers against that implementation.
+Running the tests requires no reference libraries or fixture preparation.
 
 ## Distribution
 

@@ -40,7 +40,6 @@ dev = [
     "maturin==1.16.0",
     "pytest>=8",
     "pytest-cov",
-    "threadpoolctl>=3.8",
     "ruff",
     "pyrefly",
     "import-linter",
@@ -74,10 +73,7 @@ include = [
     { path = "CONTRIBUTING.md", format = "sdist" },
     { path = "rust-toolchain.toml", format = "sdist" },
     { path = "tests/**/*.py", format = "sdist" },
-    { path = "tests/reference/data/*", format = "sdist" },
     { path = "tools/smoke.py", format = "sdist" },
-    { path = "tools/reference/neural_fixture.py", format = "sdist" },
-    { path = "tools/reference/volatility*.py", format = "sdist" },
 ]
 
 [tool.pytest.ini_options]

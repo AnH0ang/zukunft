@@ -176,7 +176,7 @@ def test_cache_rejects_paths_as_group_names(tmp_path):
 
 
 def test_bundle_requires_history_and_a_positive_horizon():
-    history = ds.air_passengers().panel.frame
+    history = ds.synthetic(1, 24, h=2, freq="1mo").panel.frame
     with pytest.raises(ValueError, match="positive"):
         make_bundle(history, "sample", 0, 12, "1mo")
     with pytest.raises(ValueError, match="no usable series"):

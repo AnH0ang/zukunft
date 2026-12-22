@@ -83,15 +83,11 @@ and loading a fitted forecaster.
   value after the cutoff.
 - Use Polars expressions for data movement and Rust for statistical recursions.
   Keep optional libraries out of core imports.
-- Add a small regression case for a numerical correction. Reproduce the
-  discrepancy before changing the algorithm. Run reference generators in
-  the reference dependency group and store the golden values and versions.
-  Run `uv run --no-sync python tools/reference/volatility_host.py` before
-  the first test run on a platform without a checked-in volatility fixture.
-  It runs StatsForecast in an isolated environment with the host's SciPy
-  and NumPy versions. For SciPy 1.16 and later on Linux x86-64, use
-  the same OpenBLAS kernel for generation and testing. The filename
-  records the kernel loaded by SciPy.
+- Reproduce numerical discrepancies before changing the algorithm. Keep
+  each test series under 100 points, including the forecast horizon.
+  Put expected values directly in the test and name the independent
+  implementation and version that produced them. Use tolerances appropriate
+  to the quantity being checked. See [reference tests](docs/development/index.md#verification).
 - Run `just bench` to try the benchmarks on the current commit. The
   [ASV guide](benchmarks/README.md) covers comparing commits and
   updating the results in the documentation.
