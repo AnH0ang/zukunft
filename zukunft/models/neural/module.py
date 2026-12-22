@@ -179,10 +179,6 @@ class ForecastModule(L.LightningModule):
             )
         return self.loss(batch)
 
-    def validation_step(self, batch: tuple[Tensor, Tensor, Tensor], batch_idx: int) -> None:
-        """Log the loss on held-out windows for checkpoint selection."""
-        self.log("validation", self.loss(batch), batch_size=len(batch[0]))
-
     def decode(self, output: Tensor, qs: Sequence[float], draw: bool = False) -> Tensor:
         """Return a draw or the point forecast and requested quantiles."""
         loss = self.spec.loss
@@ -201,3 +197,11 @@ class ForecastModule(L.LightningModule):
         if hasattr(self, "project"):
             result = torch.einsum("ij,bjhq->bihq", self.project, result)
         return result
+
+
+class HoldoutModule(ForecastModule):
+    """Enable Lightning's validation loop only for training with a holdout."""
+
+    def validation_step(self, batch: tuple[Tensor, Tensor, Tensor], batch_idx: int) -> None:
+        """Log the loss on held-out windows for checkpoint selection."""
+        self.log("validation", self.loss(batch), batch_size=len(batch[0]))

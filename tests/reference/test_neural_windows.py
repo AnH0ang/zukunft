@@ -10,6 +10,8 @@ from zukunft.models import neural
 pytest.importorskip("torch")
 pytest.importorskip("lightning")
 
+pytestmark = pytest.mark.usefixtures("lightning_warnings")
+
 # One four-step forecast per series, sorted by unique_id.
 FORECASTS = {
     "MLP": [
