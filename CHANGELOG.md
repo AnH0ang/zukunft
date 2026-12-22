@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.0
+
+- **Breaking change.** Forecasting types now use attrs. The shared `Spec`
+  base class was removed. Loading saved models requires format 2. If you
+  saved a model with 0.1.0, refit and save it again with 0.2.0.
+- **Breaking change.** Removed the FlowState, Moirai, TimeGPT, TiRex,
+  Toto and TTM integrations and their installation extras. Chronos and
+  TimesFM remain available.
+- Fixed forecast plots that combined series sharing a color. Single-step
+  forecasts now show intervals and actuals for each model, and calibration
+  plots show the full reference line even for a single quantile.
+- Added interactive forecast plots to the guides and tutorials and
+  generated the API reference from the package's public exports.
+
 ## 0.1.0
 
 - Requires Python 3.13 or newer. The native extension uses the CPython 3.13
