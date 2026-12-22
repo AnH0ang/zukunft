@@ -113,30 +113,38 @@ impl Model for Spec {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{arima, Spec, State};
+
     #[test]
-    fn seasonal_paths_do_not_share_state() {
-        let spec = Spec {
+    fn seasonal_accumulation_restarts_at_each_path_boundary() {
+        let model = Spec {
             kind: "SeasonalNaive".into(),
             periods: vec![2],
             horizon: 4,
             ..Default::default()
         };
-        let mut e = [1., 2., 3., 4., 5., 6., 7., 8.];
-        spec.propagate(&State::default(), &mut e).unwrap();
-        assert_eq!(e, [1., 2., 4., 6., 5., 6., 12., 14.]);
+        let mut draws = [1., 2., 3., 4., 5., 6., 7., 8.];
+
+        model.propagate(&State::default(), &mut draws).unwrap();
+
+        let (first, second) = draws.split_at(model.horizon);
+        assert_eq!(first, [1., 2., 4., 6.]);
+        assert_eq!(second, [5., 6., 12., 14.]);
     }
 
     #[test]
-    fn arma_pulse() {
+    fn arma_impulse_decays_by_the_ar_coefficient_after_lag_one() {
         let state = State {
             params: vec![0.4, 0.2, 0.],
             levels: vec![1., 0., 1., 0., 0., 0.],
             ..Default::default()
         };
-        let mut e = [1., 0., 0.];
-        arima::propagate(&mut e, &state, 1);
-        assert!((e[1] - 0.6).abs() < 1e-14);
-        assert!((e[2] - 0.24).abs() < 1e-14);
+        let mut response = [1., 0., 0.];
+
+        arima::propagate(&mut response, &state, 1);
+
+        for (actual, expected) in response.into_iter().zip([1., 0.6, 0.24]) {
+            assert!((actual - expected).abs() < 1e-14, "{actual} != {expected}");
+        }
     }
 }

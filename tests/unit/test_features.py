@@ -1,61 +1,70 @@
-"""Safety boundaries, clamps and reductions."""
-
 import sys
 from datetime import date
 
 import polars as pl
 import pytest
-from polars.testing import assert_frame_equal, assert_series_equal
+from polars.testing import assert_frame_equal
 
-from zukunft import recency
+from zukunft import Panel, recency
 from zukunft.features import across, fourier, history, holidays, lag, lags, window
-from zukunft.panel import Panel
 
 
 @pytest.fixture
-def panel():
+def sales():
+    data = pl.DataFrame(
+        {
+            "store": ["a"] * 6 + ["b"] * 6,
+            "t": list(range(6)) * 2,
+            "y": range(12),
+            "price": range(12, 24),
+            "traffic": range(100, 112),
+            "region": ["north"] * 12,
+            "secret": [100] * 12,
+        }
+    )
     return Panel(
-        pl.DataFrame(
-            {
-                "k": ["a"] * 6 + ["b"] * 6,
-                "t": list(range(6)) * 2,
-                "y": range(12),
-                "x": range(12, 24),
-                "o": range(12),
-                "s": ["A"] * 12,
-                "secret": [100] * 12,
-            }
-        ).sample(fraction=1, shuffle=True, seed=12),
-        keys="k",
+        data.sample(fraction=1, shuffle=True, seed=12),
+        keys="store",
         time="t",
         freq="1i",
         target="y",
-        known="x",
-        static="s",
-        observed="o",
-        delay={"o": 1},
+        known="price",
+        static="region",
+        observed="traffic",
+        delay={"traffic": 1},
     )
 
 
-def test_lags_respect_horizon_and_observation_delay(panel):
+def test_lags_respect_horizon_and_reporting_delay(sales):
+    features = [lags("y", 1, 3), lag("traffic", 1)]
+
+    result = sales.featurize(features, step=2).collect()
+
+    expected = pl.DataFrame(
+        {
+            "y_lag1": [None, None, 0, 1, 2, 3, None, None, 6, 7, 8, 9],
+            "y_lag3": [None, None, None, 0, 1, 2, None, None, None, 6, 7, 8],
+            "traffic_lag1": [None, None, None, 100, 101, 102, None, None, None, 106, 107, 108],
+        }
+    )
+    assert {"y", "traffic", "secret"}.isdisjoint(result.columns)
+    assert_frame_equal(result.select(expected.columns), expected)
+
+
+def test_features_can_use_earlier_results_within_each_store(sales):
     features = [
-        lags("y", 1, 3),
-        lag("o", 1),
-        lag("y", 1).rolling_mean(2).alias("ma"),
-        (pl.col("ma") * 2).alias("double"),
+        lag("y", 1).rolling_mean(2).alias("mean"),
+        (pl.col("mean") * 2).alias("double"),
         pl.int_range(pl.len()).alias("age"),
     ]
 
-    frame = panel.featurize(features, step=2).collect()
+    result = sales.featurize(features, step=2).collect()
 
-    assert frame["y_lag1"].to_list() == [None, None, 0, 1, 2, 3, None, None, 6, 7, 8, 9]
-    assert_series_equal(frame["y_lag3"], frame["o_lag1"], check_names=False)
-    assert frame["double"].head(6).to_list() == [None, None, None, 1, 3, 5]
-    assert frame["age"].to_list() == list(range(6)) * 2
-    assert not set(frame.columns) & {"y", "o", "secret"}
+    assert result["age"].to_list() == list(range(6)) * 2
+    assert result["double"].to_list() == [None, None, None, 1, 3, 5, None, None, None, 13, 15, 17]
 
 
-def test_uneven_series_order_preserves_scalar_and_rolling_alignment():
+def test_rolling_and_scalar_features_align_for_uneven_series():
     rows = pl.DataFrame(
         {
             "store": [2, 1, 2, 1, 1, 1, 1],
@@ -64,31 +73,36 @@ def test_uneven_series_order_preserves_scalar_and_rolling_alignment():
             "y": [10, 4, 9, 0, 1, 2, 3],
         }
     )
-    panel = Panel(rows, keys=["store", "item"], time="t", freq="1i", target="y").as_of(2)
+    panel = Panel(rows, keys=["store", "item"], time="t", freq="1i", target="y")
+    previous = lag("y", 1)
     features = [
-        lag("y", 1).mean().alias("mean"),
-        lag("y", 1).rolling_mean(2).alias("rolling"),
+        previous.mean().alias("mean"),
+        previous.rolling_mean(2).alias("rolling"),
         (pl.col("rolling") - pl.col("mean")).alias("diff"),
     ]
 
-    result = panel.featurize(features).select("mean", "rolling", "diff").collect()
+    result = panel.as_of(2).featurize(features).collect()
 
     expected = pl.DataFrame(
         {
+            "item": ["b", "c", "c", "c", "c", "a", "a"],
             "mean": [None, 2.0, 2.0, 2.0, 2.0, 9.0, 9.0],
             "rolling": [None, None, None, 1.5, 2.5, None, None],
             "diff": [None, None, None, -0.5, 0.5, None, None],
         }
     )
-    assert_frame_equal(result, expected, check_exact=True)
+    assert_frame_equal(result.select(expected.columns), expected, check_exact=True)
 
 
-def test_lazy_lags_cross_chunks_but_stop_at_key_changes():
+@pytest.mark.parametrize("ordered", [False, True], ids=["shuffled", "sorted"])
+def test_lazy_lags_cross_chunks_but_stop_at_key_changes(ordered):
     rows = pl.DataFrame(
         {"id": [None] * 4 + ["a", "a"], "t": [2, 1, 4, 3, 2, 1], "y": [2, 1, 4, 3, 6, 5]}
     )
-    lazy = pl.concat([rows[:2].lazy(), rows[2:].lazy()], rechunk=False)
-    panel = Panel(lazy, keys="id", time="t", freq="1i", target="y")
+    if ordered:
+        rows = rows.sort("id", "t")
+    chunks = pl.concat([rows[:2].lazy(), rows[2:].lazy()], rechunk=False)
+    panel = Panel(chunks, keys="id", time="t", freq="1i", target="y")
 
     result = panel.featurize([lags("y", 1, 3)]).select("y_lag1", "y_lag3").collect()
 
@@ -98,79 +112,51 @@ def test_lazy_lags_cross_chunks_but_stop_at_key_changes():
     assert_frame_equal(result, expected)
 
 
-@pytest.mark.parametrize(
-    "expr, error",
-    [
-        pytest.param(pl.col("x").mean().over("k").alias("mean"), "Use across", id="over"),
-        pytest.param(pl.col("y").alias("unlagged"), "cannot read", id="raw-target"),
-        pytest.param(lag("x", 1), "target or observed", id="known-lag"),
-        pytest.param([lag("y", 1), lag("y", 1)], "duplicates", id="duplicate-lag"),
-        pytest.param(
-            across(lag("y", 1).sum().alias("m"), by="y"), "across by=", id="group-by-target"
-        ),
-        pytest.param(pl.all(), "single name", id="wildcard"),
-    ],
-)
-def test_invalid_features(panel, expr, error):
-    with pytest.raises(ValueError, match=error):
-        panel.featurize([expr])
-
-
-def test_feature_scopes_respect_cutoff(panel):
+def test_reductions_use_only_history_available_at_cutoff(sales):
+    previous = lag("y", 1)
     features = [
-        across(lag("y", 1).mean().alias("m"), by="s"),
-        window(lag("y", 1).sum().alias("w"), 2),
-        window(lag("y", 1).sum().alias("total"), None),
-        history(pl.col("x").mean().alias("avg")),
+        across(previous.mean().alias("regional"), by="region"),
+        window(previous.sum().alias("rolling"), 2),
+        window(previous.sum().alias("expanding"), None),
+        history(pl.col("price").mean().alias("historical")),
     ]
 
-    frame = panel.as_of(3).featurize(features).collect()
+    result = sales.as_of(3).featurize(features).collect()
 
-    assert frame["m"].to_list() == [None, 3, 4, 5, 6, None] * 2
-    assert frame["w"].head(6).to_list() == [0, 0, 1, 3, 5, 3]
-    assert frame["total"].head(6).to_list() == [0, 0, 1, 3, 6, 6]
-    assert frame["avg"].to_list() == [13.5] * 6 + [19.5] * 6
-
-
-@pytest.fixture
-def rolling_stats():
-    return window([pl.col("x").sum().alias("total"), pl.col("x").mean().alias("avg")], 2)
-
-
-def test_replacing_window_length_preserves_expressions(panel, rolling_stats):
-    longer = rolling_stats.replace(n=3)
-
-    assert panel.featurize([longer]).select("total", "avg").collect().row(2) == (39, 13.0)
-    assert panel.featurize([rolling_stats]).select("total", "avg").collect().row(2) == (27, 13.5)
-
-
-def test_replacing_window_length_rejects_zero(rolling_stats):
-    with pytest.raises(ValueError, match="positive"):
-        rolling_stats.replace(n=0)
-
-
-def test_holiday_distance():
-    pytest.importorskip("holidays")
-    panel = Panel(
-        pl.DataFrame({"k": [1, 1], "t": [date(2024, 1, 1), date(2024, 1, 2)], "y": [1, 2]}),
-        keys="k",
-        time="t",
-        freq="1d",
-        target="y",
+    expected = pl.DataFrame(
+        {
+            "regional": [None, 3.0, 4.0, 5.0, 6.0, None] * 2,
+            "rolling": [0, 0, 1, 3, 5, 3, 0, 6, 13, 15, 17, 9],
+            "expanding": [0, 0, 1, 3, 6, 6, 0, 6, 13, 21, 30, 30],
+            "historical": [13.5] * 6 + [19.5] * 6,
+        }
     )
-    frame = panel.featurize(holidays("t", "DE", distance=True)).collect()
-    assert frame["is_holiday"].to_list() == [True, False]
-    assert frame["since_holiday"].to_list() == [0, 1]
+    assert_frame_equal(result.select(expected.columns), expected)
 
 
-def test_lag_rejects_zero():
-    with pytest.raises(ValueError, match="positive"):
-        lag("y", 0)
+def test_replacing_window_length_keeps_both_reductions(sales):
+    price = pl.col("price")
+    original = window([price.sum().alias("total"), price.mean().alias("avg")], 2)
+    longer = original.replace(n=3)
+
+    def third_row(scope):
+        return sales.featurize([scope]).select("total", "avg").collect().row(2)
+
+    assert third_row(longer) == (39, 13.0)
+    assert third_row(original) == (27, 13.5)
 
 
-def test_featurize_rejects_zero_step(panel):
-    with pytest.raises(ValueError, match="positive"):
-        panel.featurize([lag("y", 1)], step=0)
+@pytest.mark.parametrize(
+    "half_life, expected",
+    [(1, [1 / 16, 1 / 4, 1]), (2, [1 / 4, 1 / 2, 1])],
+    ids=["one-step", "two-steps"],
+)
+def test_recency_weights_are_relative_to_the_cutoff(sales, half_life, expected):
+    history = sales.as_of(4).indexed().filter(pl.col("t").is_in([0, 2, 4]))
+
+    weights = history.select(weight=recency(half_life)).collect()
+
+    assert weights["weight"].to_list() == expected * 2
 
 
 @pytest.mark.parametrize(
@@ -181,9 +167,9 @@ def test_featurize_rejects_zero_step(panel):
         pytest.param("1h", pl.datetime(2024, 1, 1) + pl.duration(hours=pl.col("t")), id="datetime"),
     ],
 )
-def test_fourier_starts_at_phase_zero_for_each_series(panel, freq, time):
-    rows = panel.frame.filter((pl.col("k") == "a") | (pl.col("t") >= 2))
-    staggered = panel.replace(frame=rows.with_columns(t=time), freq=freq)
+def test_fourier_harmonics_start_at_zero_in_each_store(sales, freq, time):
+    rows = sales.frame.filter((pl.col("store") == "a") | (pl.col("t") >= 2))
+    staggered = sales.replace(frame=rows.with_columns(t=time), freq=freq)
 
     result = staggered.featurize(fourier("t", season=4, order=2)).collect()
 
@@ -205,25 +191,57 @@ def test_fourier_rejects_invalid_harmonics(season, order):
         fourier("time", season, order=order)
 
 
-@pytest.mark.parametrize(
-    "half_life, expected",
-    [(1, [1 / 16, 1 / 4, 1]), (2, [1 / 4, 1 / 2, 1])],
-    ids=["one-step", "two-steps"],
-)
-def test_recency_weights_are_relative_to_the_cutoff(panel, half_life, expected):
-    rows = panel.as_of(4).indexed().filter(pl.col("t").is_in([0, 2, 4]))
+def test_days_since_new_year():
+    pytest.importorskip("holidays")
+    days = [date(2024, 1, 1), date(2024, 1, 2)]
+    frame = pl.DataFrame({"id": [1, 1], "day": days, "y": [1, 2]})
+    panel = Panel(frame, keys="id", time="day", freq="1d", target="y")
 
-    weights = rows.select(recency(half_life)).collect().to_series()
+    result = panel.featurize(holidays("day", "DE", distance=True)).collect()
 
-    assert weights.to_list() == expected * 2
+    assert result.select("is_holiday", "since_holiday").rows() == [(True, 0), (False, 1)]
 
 
-def test_feature_names_must_be_expressions(panel):
-    with pytest.raises(TypeError, match="Polars expressions"):
-        panel.featurize(["y"])
-
-
-def test_holidays_dependency_error(monkeypatch):
+def test_holidays_explains_missing_dependency(monkeypatch):
     monkeypatch.setitem(sys.modules, "holidays", None)
     with pytest.raises(ImportError, match="zukunft"):
         holidays("t", "US")
+
+
+@pytest.mark.parametrize(
+    "feature, error",
+    [
+        (pl.col("price").mean().over("store").alias("mean"), "over"),
+        (pl.col("y").alias("unlagged"), "cannot read"),
+        (lag("price", 1), "target or observed"),
+        (lags("y", 1, 1), "duplicates"),
+        (across(lag("y", 1).sum().alias("total"), by="y"), "across by"),
+        (pl.all(), "single name"),
+    ],
+    ids=["explicit-window", "target", "known-lag", "duplicate-lag", "group-by-target", "wildcard"],
+)
+def test_invalid_feature(sales, feature, error):
+    with pytest.raises(ValueError, match=error):
+        sales.featurize([feature])
+
+
+def test_feature_must_be_an_expression(sales):
+    with pytest.raises(TypeError, match="Polars expressions"):
+        sales.featurize(["y"])
+
+
+def test_step_must_be_positive(sales):
+    with pytest.raises(ValueError, match="positive"):
+        sales.featurize([lag("y", 1)], step=0)
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        pytest.param(lambda: lag("y", 0), id="lag"),
+        pytest.param(lambda: window(pl.col("price").mean(), 2).replace(n=0), id="window"),
+    ],
+)
+def test_feature_length_must_be_positive(build):
+    with pytest.raises(ValueError, match="positive"):
+        build()

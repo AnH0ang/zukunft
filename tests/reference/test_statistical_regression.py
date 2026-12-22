@@ -4,19 +4,27 @@ import numpy as np
 import polars as pl
 import pytest
 
-import zukunft as zk
-from zukunft import models
+from zukunft import Forecaster, Panel, interval, models
+
+KNOWN = ["price", "promo"]
+HORIZON = 8
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def calendar():
     """72 observations and eight future dates with known prices and promotions."""
     rng = np.random.default_rng(42)
     price = rng.normal(size=80)
     promo = rng.integers(0, 2, size=80).astype(float)
-    y = 10 + np.arange(72) * 0.04 + 2 * price[:72] - 3 * promo[:72] + rng.normal(size=72)
+    sales = 10 + np.arange(72) * 0.04 + 2 * price[:72] - 3 * promo[:72] + rng.normal(size=72)
     return pl.DataFrame(
-        {"id": 1, "t": range(80), "price": price, "promo": promo, "y": y.tolist() + [None] * 8}
+        {
+            "id": 1,
+            "t": range(80),
+            "price": price,
+            "promo": promo,
+            "y": sales.tolist() + [None] * HORIZON,
+        }
     )
 
 
@@ -25,7 +33,7 @@ def calendar():
     "model, expected",
     [
         (
-            models.AutoRegressive(lags=[1, 4], known=["price", "promo"]),
+            models.AutoRegressive(lags=[1, 4], known=KNOWN),
             [
                 [6.37270126, 4.72459194, 8.02081057],
                 [11.7578408, 10.0792678, 13.4364138],
@@ -38,7 +46,7 @@ def calendar():
             ],
         ),
         (
-            models.AutoARIMA(season=4, known=["price", "promo"]),
+            models.AutoARIMA(season=4, known=KNOWN),
             [
                 [7.41752345, 6.17237269, 8.66267421],
                 [12.9174543, 11.3696369, 14.4652717],
@@ -51,47 +59,49 @@ def calendar():
             ],
         ),
     ],
-    ids=["autoregressive", "auto-arima"],
+    ids=["sparse-ar", "auto-arima"],
 )
-def test_joint_regression(calendar, model, expected):
-    state = model.fit_frame(calendar.head(72), ["id"], "t", "y")
-    future = calendar.tail(8).drop("y").reverse()
+def test_joint_regression_orders_future_prices_and_promotions(calendar, model, expected):
+    history = calendar.head(-HORIZON)
+    future = calendar.tail(HORIZON).drop("y").reverse()
+    state = model.fit_frame(history, ["id"], "t", "y")
 
-    result = model.predict_frame(state, future, ["id"], "t", [0.1, 0.9])
+    forecast = model.predict_frame(state, future, ["id"], "t", [0.1, 0.9])
 
-    expected = np.asarray(expected)
-    np.testing.assert_allclose(result["pred"], expected[:, 0], rtol=1e-4)
-    np.testing.assert_allclose(result.select("q0.1", "q0.9"), expected[:, 1:], rtol=1e-3)
+    assert forecast["t"].to_list() == list(range(72, 80))
+    mean, lower, upper = np.asarray(expected).T
+    np.testing.assert_allclose(forecast["pred"], mean, rtol=1e-4)
+    np.testing.assert_allclose(forecast["q0.1"], lower, rtol=1e-3)
+    np.testing.assert_allclose(forecast["q0.9"], upper, rtol=1e-3)
 
 
 @pytest.fixture
 def auto_arima(calendar):
-    known = ["price", "promo"]
-    panel = zk.Panel(calendar, keys="id", time="t", target="y", freq="1i", known=known)
-    fc = zk.Forecaster({"auto": models.AutoARIMA(season=4, known=known)})
-    return fc.fit(panel, 8, zk.interval(0.8)), panel
+    panel = Panel(calendar, keys="id", time="t", target="y", freq="1i", known=KNOWN)
+    forecaster = Forecaster({"auto": models.AutoARIMA(season=4, known=KNOWN)})
+    fitted = forecaster.fit(panel, HORIZON, interval(0.8))
+    return panel, fitted, fitted.predict()
 
 
-def test_autoarima_price_change_shifts_the_entire_interval(auto_arima) -> None:
-    fitted, panel = auto_arima
-    baseline = fitted.predict()
-    price = pl.col("price")
-    delta = pl.when(pl.col("y").is_null()).then(price + 1).otherwise(price)
-    changed = panel.replace(frame=panel.frame.with_columns(price=delta))
+def test_price_change_shifts_the_entire_interval(auto_arima):
+    panel, fitted, baseline = auto_arima
+    price = pl.when(pl.col("y").is_null()).then(pl.col("price") + 1).otherwise("price")
+    changed = panel.replace(frame=panel.frame.with_columns(price=price))
 
     scenario = fitted.predict(data=changed)
 
-    interval = ["pred", "q0.1", "q0.9"]
-    shift = scenario.select(interval) - baseline.select(interval)
+    columns = ["pred", "q0.1", "q0.9"]
+    shift = scenario.select(columns) - baseline.select(columns)
     np.testing.assert_allclose(shift, 1.96688502, rtol=1e-4, atol=0)
 
 
-def test_autoarima_observing_the_predicted_value_preserves_later_forecasts(auto_arima) -> None:
-    fitted, panel = auto_arima
-    baseline = fitted.predict()
-    updated = pl.when(pl.col("t") == 72).then(baseline["pred"][0]).otherwise("y")
-    observed = panel.replace(frame=panel.frame.with_columns(y=updated))
+def test_observing_the_prediction_preserves_later_forecasts(auto_arima):
+    panel, fitted, baseline = auto_arima
+    first = pl.col("t") == baseline["t"][0]
+    sales = pl.when(first).then(baseline["pred"][0]).otherwise("y")
+    observed = panel.replace(frame=panel.frame.with_columns(y=sales))
 
-    next_forecast = fitted.predict(h=len(baseline) - 1, data=observed)
+    forecast = fitted.predict(h=HORIZON - 1, data=observed)
 
-    np.testing.assert_allclose(next_forecast["pred"], baseline["pred"][1:], rtol=1e-10, atol=0)
+    assert forecast["t"].to_list() == baseline["t"][1:].to_list()
+    np.testing.assert_allclose(forecast["pred"], baseline["pred"][1:], rtol=1e-10, atol=0)

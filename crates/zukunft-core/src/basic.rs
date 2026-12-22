@@ -255,41 +255,51 @@ pub(super) fn propagate(spec: &Spec, s: &State, paths: std::slice::ChunksMut<'_,
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use crate::Model;
+    use crate::{Model, Spec};
+
     #[test]
-    fn cyclic_windows() {
-        let m = Spec {
+    fn seasonal_windows_roll_forward_one_phase_at_a_time() {
+        let model = Spec {
             kind: "SeasonalWindowAverage".into(),
             periods: vec![2],
             window: 2,
             ..Default::default()
         };
-        let fit = m.fit(&[1., 2., 3., 4., 5.], &[], None).unwrap();
+        let history = [1., 2., 3., 4., 5.];
+
+        let fit = model.fit(&history, &[], None).unwrap();
+        let forecast = model.predict(&fit.state, 3, &[]).unwrap();
+
+        // Before the last observation the odd phase contains 1 and 3.
         assert_eq!(fit.fitted[4], 2.);
-        assert_eq!(m.predict(&fit.state, 3, &[]).unwrap().point, [3., 4., 3.]);
+        assert_eq!(forecast.point, [3., 4., 3.]);
     }
 
     #[test]
-    fn exponential_recursion() {
-        let m = Spec {
+    fn exponential_smoothing_updates_the_level_after_each_prediction() {
+        let model = Spec {
             kind: "SimpleExponentialSmoothing".into(),
             alpha: Some(0.5),
             ..Default::default()
         };
-        let fit = m.fit(&[2., 4., 6.], &[], None).unwrap();
-        assert_eq!(fit.fitted[2], 3.);
+
+        let fit = model.fit(&[2., 4., 6.], &[], None).unwrap();
+
+        assert_eq!(fit.fitted[1..], [2., 3.]);
         assert_eq!(fit.state.levels, [4.5]);
     }
 
     #[test]
-    fn demand_with_zeros() {
-        let m = Spec {
+    fn croston_smooths_positive_sizes_and_intervals_separately() {
+        let model = Spec {
             kind: "Croston".into(),
             ..Default::default()
         };
-        let fit = m.fit(&[0., 0., 4., 0., 2.], &[], None).unwrap();
-        assert_eq!(fit.fitted[3], 4. / 3.);
+
+        let fit = model.fit(&[0., 0., 4., 0., 2.], &[], None).unwrap();
+
+        assert_eq!(fit.fitted[3..], [4. / 3.; 2]);
+        // A weight of 0.1 moves the size from 4 to 3.8 and the gap from 3 to 2.9.
         assert!((fit.state.levels[0] - 3.8 / 2.9).abs() < 1e-12);
     }
 }

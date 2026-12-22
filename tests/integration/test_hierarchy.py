@@ -1,4 +1,4 @@
-"""Aggregation and reconciliation across forecasting models."""
+"""Aggregation and reconciliation for two stores selling two categories each."""
 
 import numpy as np
 import polars as pl
@@ -7,104 +7,133 @@ from polars.testing import assert_frame_equal
 
 import zukunft as zk
 
-STORES = zk.Hierarchy([], ["store"], ["store", "category"])
-CROSSED = zk.Hierarchy([], ["region"], ["category"], ["store", "category"])
+LEAVES = ["store", "category"]
+STORES = zk.Hierarchy([], ["store"], LEAVES)
+CROSSED = zk.Hierarchy([], ["region"], ["category"], LEAVES)
 
 
 @pytest.fixture
-def panel():
-    df = pl.DataFrame(
-        {
-            "store": ["A"] * 26 + ["B"] * 26,
-            "category": (["x"] * 13 + ["y"] * 13) * 2,
-            "region": ["north"] * 26 + ["south"] * 26,
-            "t": list(range(13)) * 4,
-            "y": [i * i / 100 + 1 for i in range(52)],
-            "price": [2.0, 3.0, 5.0, 4.0] * 13,
-            "visits": list(range(52)),
-        }
+def sales():
+    stores = pl.DataFrame({"store": ["A", "B"], "region": ["north", "south"]})
+    categories = pl.DataFrame({"category": ["x", "y"]})
+    dates = pl.DataFrame({"t": range(13)})
+    frame = (
+        stores.join(categories, how="cross")
+        .join(dates, how="cross")
+        .with_columns(
+            y=pl.Series([i**2 / 100 + 1 for i in range(52)]),
+            price=pl.Series([2.0, 3.0, 5.0, 4.0] * 13),
+            visits=pl.int_range(pl.len()),
+        )
     )
-    return zk.Panel(
-        df,
-        keys=["store", "category"],
+    panel = zk.Panel(
+        frame,
+        keys=LEAVES,
         time="t",
         target="y",
         freq="1i",
-        static=["region"],
-        known=["price"],
-        observed=["visits"],
-    ).as_of(10)
+        static="region",
+        known="price",
+        observed="visits",
+    )
+    return panel.as_of(10)
 
 
 @pytest.fixture
-def levels(panel):
-    return panel.aggregate(STORES, covariates={"price": "mean"})
+def by_store(sales):
+    return sales.aggregate(STORES, covariates={"price": "mean"})
 
 
-def test_crossed_dimensions_include_static_columns(panel):
-    grouped = panel.aggregate(CROSSED, covariates={"price": "mean", "visits": pl.max("visits")})
-
-    total = grouped.frame.filter(t=2, level="total").collect()
-    assert total.select("price", "visits", "region").row(0) == (3.5, 41, None)
-    assert grouped.static == ()
-    assert_frame_equal(CROSSED.matrix(grouped), CROSSED.matrix(panel), check_exact=True)
+@pytest.fixture
+def crossed(sales):
+    return sales.aggregate(CROSSED, covariates={"price": "mean", "visits": pl.max("visits")})
 
 
-def test_unaggregated_covariates_are_only_required_at_the_bottom(panel):
-    grouped = panel.aggregate(STORES)
-    spec = zk.Forecaster({"x": zk.models.ARIMA(known=["price"])})
-
-    roles = spec.inputs(grouped)
-
-    assert roles.filter(column="price")["bottom_only"].item() is True
+def test_crossed_groups_promote_static_columns_to_keys(sales, crossed):
+    assert crossed.static == ()
+    assert_frame_equal(CROSSED.matrix(crossed), CROSSED.matrix(sales), check_exact=True)
 
 
-def test_missing_prices_are_reported_only_for_bottom_series(panel, naive_forecaster):
-    frame = panel.frame.with_columns(price=pl.when(pl.col("t") != 12).then("price"))
-    grouped = panel.replace(frame=frame).aggregate(STORES)
-    fitted = naive_forecaster.fit(grouped, 2)
+def test_grand_total_uses_each_covariate_reduction(crossed):
+    total = crossed.frame.filter(t=2, level="total").collect()
 
-    missing = fitted.missing()
-
-    assert missing["level"].to_list() == ["store/category"] * 4
+    assert total.select("price", "visits", "region").rows() == [(3.5, 41, None)]
 
 
-def test_total_quantile_comes_from_reconciled_paths(levels):
-    spec = zk.Forecaster(
-        {"a": zk.models.Naive()},
+def test_weights_sum_across_all_leaves(sales):
+    weighted = sales.replace(frame=sales.frame.with_columns(w=pl.lit(2.5)), weight="w")
+
+    grouped = weighted.aggregate(STORES, covariates={"w": "sum"})
+
+    assert grouped.weight == "w"
+    assert grouped.frame.filter(level="total").collect()["w"].to_list() == [10.0] * 13
+
+
+def test_unaggregated_prices_are_bottom_only(sales):
+    forecaster = zk.Forecaster({"arima": zk.models.ARIMA(known=["price"])})
+
+    inputs = forecaster.inputs(sales.aggregate(STORES))
+
+    assert inputs.filter(column="price")["bottom_only"].item() is True
+
+
+def test_missing_prices_are_reported_only_for_leaves(naive, sales):
+    frame = sales.frame.with_columns(price=pl.when(pl.col("t") != 12).then("price"))
+    grouped = sales.replace(frame=frame).aggregate(STORES)
+
+    missing = naive.fit(grouped, 2).missing()
+
+    assert missing.select("level", "t", "column").rows() == [("store/category", 12, "price")] * 4
+
+
+def test_total_quantile_is_computed_from_reconciled_draws(naive, by_store):
+    forecaster = naive.replace(
         adjustments=[zk.adjustments.reconcile(STORES)],
         uncertainty=zk.uncertainty.native().replace(n=20),
     )
-    fit = spec.fit(levels, h=1, quantiles=[0.9])
-    totals = fit.sample(20).filter(level="total")["pred"]
+    fitted = forecaster.fit(by_store, h=1, quantiles=[0.9])
+    totals = fitted.sample(20).filter(level="total")["pred"]
 
-    forecast = fit.predict().filter(level="total")
+    result = fitted.predict().filter(level="total")
 
-    assert forecast["q0.9"].item() == pytest.approx(totals.quantile(0.9, interpolation="linear"))
+    assert result["q0.9"].item() == pytest.approx(totals.quantile(0.9, interpolation="linear"))
+
+
+def test_independent_conformal_draws_sum_to_each_total(naive, sales):
+    hierarchy = zk.Hierarchy([], ["region"], LEAVES)
+    grouped = sales.aggregate(hierarchy, covariates={"price": "mean"})
+    forecaster = naive.replace(
+        adjustments=[zk.adjustments.reconcile(hierarchy, "ols")],
+        uncertainty=zk.uncertainty.conformal(cv=2),
+    )
+    fitted = forecaster.fit(grouped, h=2, quantiles=[0.2, 0.8])
+
+    paths = fitted.sample(15, dependence="independent")
+
+    sums = paths.pivot(
+        on="level", index=["sample", "step"], values="pred", aggregate_function="sum"
+    )
+    assert sums.height == 15 * 2
+    for level in ("region", "store/category"):
+        np.testing.assert_allclose(sums[level], sums["total"], atol=1e-10, rtol=0)
 
 
 @pytest.mark.parametrize("method", ["bottom_up", "ols"])
-def test_nonnegative_reconciliation_keeps_models_separate(levels, method):
-    spec = zk.Forecaster({"a": zk.models.Constant(-2), "b": zk.models.Constant(1)})
-    pred = spec.forecast(levels, 2)
-    stage = zk.adjustments.reconcile(STORES, method, nonnegative=True)
+def test_nonnegative_reconciliation_keeps_models_separate(by_store, method):
+    models = {"negative": zk.models.Constant(-2), "positive": zk.models.Constant(1)}
+    forecasts = zk.Forecaster(models).forecast(by_store, 2)
+    reconcile = zk.adjustments.reconcile(STORES, method, nonnegative=True)
 
-    result = stage.apply(pred)
+    result = reconcile.apply(forecasts)
 
-    assert_frame_equal(result, stage.apply(pred.lazy()).collect(), check_exact=True)
-    assert (result.filter(model="a")["pred"] == 0).all()
-    assert result.filter(model="b")["pred"].min() > 0
-
-
-def test_missing_forecast_level_is_rejected(levels, naive_forecaster):
-    pred = naive_forecaster.forecast(levels, 2)
-    incomplete = pred.filter(pl.col("level") != "total")
-    with pytest.raises(ValueError, match="every series"):
-        zk.adjustments.reconcile(STORES).apply(incomplete)
+    assert_frame_equal(result, reconcile.apply(forecasts.lazy()).collect(), check_exact=True)
+    assert (result.filter(model="negative")["pred"] == 0).all()
+    assert result.filter(model="positive")["pred"].min() > 0
 
 
-def test_projection_keeps_shuffled_models_and_scenarios_independent():
-    # OLS splits the discrepancy of six equally across the total and both leaves.
+@pytest.fixture
+def shuffled_forecasts():
+    # OLS splits a discrepancy of six equally across the total and its two leaves.
     nodes = pl.DataFrame(
         {
             "id": [None, 1, 2],
@@ -119,94 +148,131 @@ def test_projection_keeps_shuffled_models_and_scenarios_independent():
     rows = (
         nodes.join(groups, how="cross")
         .with_columns(pl.col("pred", "expected") * pl.col("scale"))
+        .drop("scale")
         .sample(fraction=1, shuffle=True, seed=3)
     )
-    pred = rows.drop("scale", "expected")
-    stage = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]), method="ols")
-
-    result = stage.apply(pred)
-
-    assert_frame_equal(result.drop("pred"), pred.drop("pred"), check_exact=True)
-    assert result["pred"].to_list() == pytest.approx(rows["expected"].to_list())
-    assert_frame_equal(result, stage.apply(pred.lazy()).collect(), check_exact=True)
+    return rows.drop("expected"), rows.drop("pred").rename({"expected": "pred"})
 
 
-def test_independent_conformal_paths_stay_coherent(panel):
-    hier = zk.Hierarchy([], ["region"], panel.keys)
-    grouped = panel.aggregate(hier, covariates={"price": "mean"})
-    spec = zk.Forecaster(
-        {"a": zk.models.Naive()},
-        adjustments=[zk.adjustments.reconcile(hier, "ols")],
-        uncertainty=zk.uncertainty.conformal(cv=2),
+def test_ols_preserves_row_order_and_separates_scenarios(shuffled_forecasts):
+    forecasts, expected = shuffled_forecasts
+    ols = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]), method="ols")
+
+    result = ols.apply(forecasts)
+
+    assert_frame_equal(result, expected, check_column_order=False, rel_tol=1e-6, abs_tol=1e-12)
+    assert_frame_equal(result, ols.apply(forecasts.lazy()).collect(), check_exact=True)
+
+
+@pytest.mark.parametrize("n", [0, 2], ids=["empty", "two-series"])
+def test_single_level_projection_is_identity(n):
+    frame = pl.DataFrame({"id": [1, 2], "level": ["id", "id"], "pred": [7.0, 8.0]}).head(n)
+    ols = zk.adjustments.reconcile(zk.Hierarchy(["id"]), "ols")
+
+    assert_frame_equal(ols.apply(frame), frame, check_exact=True)
+
+
+@pytest.fixture
+def single_store():
+    frame = pl.DataFrame(
+        {"store": 1, "category": [1, 1, 2, 2], "t": [0, 1] * 2, "y": [1.0, 2.0] * 2}
     )
-    fit = spec.fit(grouped, h=2, quantiles=[0.2, 0.8])
-
-    paths = fit.sample(15, dependence="independent")
-
-    totals = paths.pivot(
-        on="level", index=["sample", "step"], values="pred", aggregate_function="sum"
-    )
-    np.testing.assert_allclose(totals["region"], totals["total"], atol=1e-10, rtol=0)
-    np.testing.assert_allclose(totals["store/category"], totals["total"], atol=1e-10, rtol=0)
+    return zk.Panel(frame, keys=LEAVES, time="t", target="y", freq="1i").aggregate(STORES)
 
 
-@pytest.mark.parametrize(
-    "groups, message",
-    [
-        pytest.param((["id"], ["id"]), "unique levels", id="duplicate-level"),
-        pytest.param(([], ["total"], ["id"]), "level labels", id="reserved-label"),
-        pytest.param((["id", "id"],), "Duplicate column", id="duplicate-column"),
-    ],
-)
-def test_invalid_hierarchy(groups, message):
-    with pytest.raises(ValueError, match=message):
-        zk.Hierarchy(*groups)
+@pytest.fixture
+def mint():
+    return zk.adjustments.reconcile(STORES, "mint_shrink")
 
 
-def test_weighted_aggregates(panel):
-    weighted = panel.replace(frame=panel.frame.with_columns(w=pl.lit(2.5)), weight="w")
+def test_mint_handles_singular_covariance(single_store, mint):
+    # With one store, its total and the grand total have identical errors.
+    forecaster = zk.Forecaster({"one": zk.models.Constant(1)}, adjustments=[mint])
 
-    grouped = weighted.aggregate(STORES, covariates={"w": "sum"})
+    result = forecaster.forecast(single_store, 1)
 
-    assert grouped.weight == "w"
-    assert grouped.frame.filter(level="total").collect()["w"].to_list() == [10.0] * 13
+    sums = result.group_by("level").agg(pl.sum("pred"))
+    assert sums["pred"].to_list() == [2.0] * 3
 
 
-def test_matrix_requires_the_original_hierarchy(levels):
-    different = STORES.replace(levels=[[], ["store", "category"]])
+def test_mint_needs_multiple_aligned_errors(naive, single_store, mint):
+    with pytest.raises(ValueError, match="two aligned residuals"):
+        naive.replace(adjustments=[mint]).forecast(single_store, 1)
+
+
+def test_matrix_requires_the_original_hierarchy(by_store):
+    different = STORES.replace(levels=[[], LEAVES])
+
     with pytest.raises(ValueError, match="created the aggregate"):
-        different.matrix(levels)
+        different.matrix(by_store)
+
+
+def test_reconciliation_requires_the_total(naive, by_store):
+    forecasts = naive.forecast(by_store, 2).filter(pl.col("level") != "total")
+
+    with pytest.raises(ValueError, match="every series"):
+        zk.adjustments.reconcile(STORES).apply(forecasts)
+
+
+@pytest.mark.parametrize("method", ["bottom_up", "ols"])
+def test_reconciliation_rejects_an_orphan_even_with_correct_node_count(method):
+    hierarchy = zk.Hierarchy([], ["store"], ["store", "item"])
+    forecasts = pl.DataFrame(
+        {
+            "store": [None, "other", "A"],
+            "item": [None, None, "x"],
+            "level": ["total", "store", "store/item"],
+            "pred": [1.0, 2.0, 3.0],
+        }
+    )
+
+    with pytest.raises(ValueError, match="every series"):
+        zk.adjustments.reconcile(hierarchy, method).apply(forecasts)
 
 
 @pytest.mark.parametrize(
-    "hier, covariates, error",
+    "levels, error",
+    [
+        ((["id"], ["id"]), "unique levels"),
+        (([], ["total"], ["id"]), "level labels"),
+        ((["id", "id"],), "Duplicate column"),
+    ],
+    ids=["repeated-level", "reserved-label", "repeated-column"],
+)
+def test_invalid_hierarchy(levels, error):
+    with pytest.raises(ValueError, match=error):
+        zk.Hierarchy(*levels)
+
+
+@pytest.mark.parametrize(
+    "hierarchy, covariates, error",
     [
         (STORES, {"price": "bogus"}, "Unknown aggregation"),
         (STORES, {"store": "first"}, "non-grouping"),
-        (zk.Hierarchy([], ["store"]), {}, "panel.keys"),
+        (zk.Hierarchy([], ["store"]), {}, r"panel\.keys"),
     ],
-    ids=["unknown-function", "grouping-column", "missing-bottom-key"],
+    ids=["unknown-reduction", "grouping-column", "missing-leaf-key"],
 )
-def test_invalid_aggregation(panel, hier, covariates, error):
+def test_invalid_aggregation(sales, hierarchy, covariates, error):
     with pytest.raises(ValueError, match=error):
-        panel.aggregate(hier, covariates=covariates)
+        sales.aggregate(hierarchy, covariates=covariates)
 
 
 @pytest.mark.parametrize(
-    "hier, method, options, error",
+    "hierarchy, method, options, error",
     [
         (STORES, "missing", {}, "Unknown reconciliation"),
         (STORES, "top_down", {"shares": "missing"}, "shares"),
         (STORES, "middle_out", {"level": ["category"]}, "intermediate"),
         (CROSSED, "top_down", {}, "nested"),
     ],
-    ids=["unknown-method", "invalid-shares", "missing-middle-level", "crossed-top-down"],
+    ids=["unknown-method", "unknown-shares", "unknown-level", "crossed-top-down"],
 )
-def test_invalid_reconciliation(hier, method, options, error):
-    stage = zk.adjustments.reconcile(hier)
+def test_invalid_reconciliation(hierarchy, method, options, error):
+    reconcile = zk.adjustments.reconcile(hierarchy)
 
     with pytest.raises(ValueError, match=error):
-        stage.replace(method=method, **options)
+        reconcile.replace(method=method, **options)
 
 
 @pytest.mark.parametrize(
@@ -216,59 +282,11 @@ def test_invalid_reconciliation(hier, method, options, error):
         ("bottom_up", {"q0.1": [0.5]}, "sample paths"),
         ("bottom_up", {}, "level column"),
     ],
-    ids=["missing-history", "quantiles-without-paths", "missing-level"],
+    ids=["no-history", "quantiles", "no-level"],
 )
-def test_reconciliation_requires_valid_forecast_data(method, columns, error):
-    frame = pl.DataFrame({"id": [1], "pred": [1.0], **columns})
-    stage = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]), method)
+def test_invalid_forecast_input(method, columns, error):
+    forecasts = pl.DataFrame({"id": [1], "pred": [1.0], **columns})
+    reconcile = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]), method)
+
     with pytest.raises(ValueError, match=error):
-        stage.apply(frame)
-
-
-def test_single_level_projection_is_identity():
-    frame = pl.DataFrame({"id": [1, 2], "level": ["id", "id"], "pred": [7.0, 8.0]})
-    stage = zk.adjustments.reconcile(zk.Hierarchy(["id"]), "ols")
-
-    assert_frame_equal(stage.apply(frame), frame, check_exact=True)
-    assert_frame_equal(stage.apply(frame.clear()), frame.clear(), check_exact=True)
-
-
-@pytest.mark.parametrize("method", ["bottom_up", "ols"])
-def test_reject_orphaned_aggregate_with_same_node_count(method):
-    hier = zk.Hierarchy([], ["store"], ["store", "item"])
-    frame = pl.DataFrame(
-        {
-            "store": [None, "other", "A"],
-            "item": [None, None, "x"],
-            "level": ["total", "store", "store/item"],
-            "pred": [1.0, 2.0, 3.0],
-        }
-    )
-    with pytest.raises(ValueError, match="every series"):
-        zk.adjustments.reconcile(hier, method).apply(frame)
-
-
-@pytest.fixture
-def single_store():
-    rows = pl.DataFrame(
-        {"store": 1, "category": [1, 1, 2, 2], "t": [0, 1] * 2, "y": [1.0, 2.0] * 2}
-    )
-    panel = zk.Panel(rows, keys=["store", "category"], time="t", target="y", freq="1i")
-    return panel.aggregate(STORES)
-
-
-def test_mint_handles_singular_covariance(single_store):
-    # The only store is also the grand total, so both constraint errors move together.
-    stage = zk.adjustments.reconcile(STORES, "mint_shrink")
-    spec = zk.Forecaster({"m": zk.models.Constant(1)}, adjustments=[stage])
-
-    pred = spec.forecast(single_store, 1)
-
-    assert pred.group_by("level").agg(pl.sum("pred"))["pred"].to_list() == [2.0] * 3
-
-
-def test_mint_rejects_a_single_aligned_error(single_store):
-    stage = zk.adjustments.reconcile(STORES, "mint_shrink")
-    spec = zk.Forecaster({"m": zk.models.Naive()}, adjustments=[stage])
-    with pytest.raises(ValueError, match="two aligned residuals"):
-        spec.forecast(single_store, 1)
+        reconcile.apply(forecasts)

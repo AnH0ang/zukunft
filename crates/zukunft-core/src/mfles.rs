@@ -518,66 +518,88 @@ pub(super) fn predict(state: &State, h: usize) -> Result<Forecast> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::{fit, line, piecewise, predict, Fourier, Spec, TAU};
 
-    #[test]
-    fn short_and_constant_series_use_last_value() {
-        let spec = Spec {
+    fn auto_mfles(periods: &[usize]) -> Spec {
+        Spec {
             kind: "AutoMFLES".into(),
-            periods: vec![1],
+            periods: periods.to_vec(),
             max_rounds: 50,
             ..Default::default()
-        };
-        for y in [&[0., -1., 3.][..], &[5.; 8], &[0.; 8]] {
-            let fitted = fit(&spec, y, None).unwrap();
-            assert!(fitted.state.params.is_empty());
-            let forecast = predict(&fitted.state, 10).unwrap();
-            assert_eq!(forecast.point, vec![y[y.len() - 1]; 10]);
-            assert_eq!(forecast.seasonal, vec![0.; 10]);
         }
     }
 
     #[test]
-    fn robust_line_and_shrinkage() {
-        let mut y: Vec<f64> = (0..21).map(|i| (3 * i + 2) as f64).collect();
-        let trend = y.clone();
-        y[7] = -500.;
-        assert_eq!(line(&y, true), trend);
-        assert!(piecewise(&trend).iter().any(|v| *v > 0.));
-        assert_eq!(piecewise(&[0.01; 96]), vec![0.; 96]);
-        assert_eq!(piecewise(&[0.; 8]), vec![0.; 8]);
+    fn short_or_constant_histories_skip_search_and_repeat_the_last_value() {
+        let model = auto_mfles(&[1]);
+        for (history, expected) in [(&[0., -1., 3.][..], 3.), (&[5.; 8], 5.), (&[0.; 8], 0.)] {
+            let fitted = fit(&model, history, None).unwrap();
+            let forecast = predict(&fitted.state, 10).unwrap();
+
+            assert!(fitted.state.params.is_empty());
+            assert_eq!(forecast.point, [expected; 10], "{history:?}");
+            assert_eq!(forecast.seasonal, [0.; 10], "{history:?}");
+        }
+    }
+
+    fn linear_trend() -> Vec<f64> {
+        (0..21).map(|i| (3 * i + 2) as f64).collect()
     }
 
     #[test]
-    fn weighted_and_unweighted_constant_harmonic() {
-        let y = [0., 0., 0., 10.];
-        for (weighted, avg) in [(true, 4.), (false, 2.5)] {
-            let projection = Fourier::new(y.len(), 1, weighted).unwrap();
-            let component = projection.estimate(&y);
-            for v in component {
-                assert!((v - 0.9 * avg).abs() < 1e-14);
+    fn robust_fit_recovers_the_line_despite_an_outlier() {
+        let expected = linear_trend();
+        let mut history = expected.clone();
+        history[7] = -500.;
+
+        assert_eq!(line(&history, true), expected);
+    }
+
+    #[test]
+    fn shrinkage_removes_small_residuals_and_preserves_a_trend() {
+        let trend = piecewise(&linear_trend());
+
+        assert!(trend.iter().any(|&value| value > 0.));
+        assert_eq!(piecewise(&[0.01; 96]), [0.; 96]);
+        assert_eq!(piecewise(&[0.; 8]), [0.; 8]);
+    }
+
+    #[test]
+    fn constant_harmonic_retains_ninety_percent_of_the_mean() {
+        let history = [0., 0., 0., 10.];
+        for (weighted, mean) in [(true, 4.), (false, 2.5)] {
+            let projection = Fourier::new(history.len(), 1, weighted).unwrap();
+
+            let component = projection.estimate(&history);
+
+            assert_eq!(component.len(), history.len());
+            for value in component {
+                assert!(
+                    (value - 0.9 * mean).abs() < 1e-14,
+                    "weighted={weighted}: {value}"
+                );
             }
         }
     }
 
     #[test]
-    fn multiple_seasons_and_moving_average_search() {
-        let spec = Spec {
-            kind: "AutoMFLES".into(),
-            periods: vec![4, 12],
+    fn automatic_search_recovers_both_seasonal_cycles() {
+        let model = Spec {
             horizon: 6,
-            max_rounds: 50,
-            ..Default::default()
+            ..auto_mfles(&[4, 12])
         };
-        let y: Vec<_> = (0..60)
-            .map(|i| (i % 4) as f64 - (i as f64 * TAU / 12.).cos())
+        let cycle: Vec<_> = (0..12)
+            .map(|t| (t % 4) as f64 - (t as f64 * TAU / 12.).cos())
             .collect();
-        let fitted = fit(&spec, &y, None).unwrap();
+
+        let fitted = fit(&model, &cycle.repeat(5), None).unwrap();
+        let forecast = predict(&fitted.state, cycle.len()).unwrap();
+
         assert_eq!(fitted.state.params.len(), 1);
         assert!(fitted.state.params[0].is_finite());
-        let points = predict(&fitted.state, 12).unwrap().point;
-        for (actual, expected) in points.iter().zip(&y) {
-            assert!((actual - expected).abs() < 0.01);
+        assert_eq!(forecast.point.len(), cycle.len());
+        for (actual, expected) in forecast.point.iter().zip(cycle) {
+            assert!((actual - expected).abs() < 0.01, "{actual} != {expected}");
         }
     }
 }

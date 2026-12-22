@@ -1,7 +1,6 @@
 """Forecasts, intervals and model selection from StatsForecast 2.1.1."""
 
 import numpy as np
-import polars as pl
 import pytest
 
 from zukunft import models
@@ -18,30 +17,37 @@ DEMAND = [1, 0, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 2, 0, 1, 0]
 INTERMITTENT = [0, 0, 4, 0, 2, 0, 0, 7, 0, 1]
 
 
-def fit_and_predict(model, values, h=8, quantiles=(0.1, 0.9)):
-    history = pl.DataFrame({"t": range(len(values)), "y": values}).with_columns(id=pl.lit(1))
-    future = pl.DataFrame({"t": range(len(values), len(values) + h)}).with_columns(id=pl.lit(1))
-    state = model.fit_frame(history, ["id"], "t", "y")
-    forecast = model.predict_frame(state, future, ["id"], "t", list(quantiles))
-    return state, future, forecast
-
-
-def information_criterion(fit: dict, n: int) -> float:
-    k = round(fit["aic"] / 2 + fit["loglik"])
-    return fit["aic"] + 2 * k * (k + 1) / (n - k - 1)
-
-
 # Point forecasts and central 50%, 80% and 95% limits at steps 1, 4 and 8.
+QUANTILES = [0.25, 0.75, 0.1, 0.9, 0.025, 0.975]
+OPTIMIZED_THETA_SALES = [
+    [113.4916, 112.9234, 114.1149, 112.3311, 114.6909, 111.7201, 115.0726],
+    [110.0661, 109.2037, 110.6735, 108.7168, 111.1645, 108.1888, 111.7403],
+    [111.8974, 110.9692, 112.4231, 110.3398, 112.9722, 109.7176, 113.5322],
+]
+HOLT_WINTERS_SALES = [
+    [113.4911, 112.6805, 114.3017, 111.9509, 115.0313, 111.1355, 115.8467],
+    [110.3046, 109.494, 111.1152, 108.7644, 111.8448, 107.949, 112.6602],
+    [112.2021, 111.3914, 113.0127, 110.6618, 113.7423, 109.8465, 114.5576],
+]
+
+
+@pytest.fixture
+def optimized_forecast(series_frames, model, values):
+    history, future = series_frames(values)
+    state = model.fit_frame(history, ["id"], "t", "y")
+    forecast = model.predict_frame(state, future, ["id"], "t", QUANTILES)
+    columns = ["pred", *(f"q{q}" for q in QUANTILES)]
+    return state.row(0, named=True), forecast[[0, 3, 7]].select(columns)
+
+
 @pytest.mark.parametrize(
-    "model, values, selected, mse, loglik, aicc, expected",
+    "model, values, selected, mse, expected",
     [
         pytest.param(
             models.Theta(method="standard", season=4),
             SALES,
             "STM",
             0.19690422777,
-            None,
-            None,
             [
                 [113.3254, 112.6622, 114.0528, 111.9709, 114.7251, 111.2578, 115.1706],
                 [109.2376, 108.0899, 110.2698, 107.2532, 111.0574, 106.3577, 111.7417],
@@ -54,13 +60,7 @@ def information_criterion(fit: dict, n: int) -> float:
             SALES,
             "OTM",
             0.12521780043,
-            None,
-            None,
-            [
-                [113.4916, 112.9234, 114.1149, 112.3311, 114.6909, 111.7201, 115.0726],
-                [110.0661, 109.2037, 110.6735, 108.7168, 111.1645, 108.1888, 111.7403],
-                [111.8974, 110.9692, 112.4231, 110.3398, 112.9722, 109.7176, 113.5322],
-            ],
+            OPTIMIZED_THETA_SALES,
             id="optimized-theta",
         ),
         pytest.param(
@@ -68,8 +68,6 @@ def information_criterion(fit: dict, n: int) -> float:
             SALES,
             "DSTM",
             0.23027303523,
-            None,
-            None,
             [
                 [113.4197, 112.7081, 114.2, 111.9666, 114.9212, 111.2016, 115.3992],
                 [109.312, 107.9881, 110.6392, 106.9905, 111.3629, 106.002, 112.1586],
@@ -82,8 +80,6 @@ def information_criterion(fit: dict, n: int) -> float:
             SALES,
             "DOTM",
             0.21048115672,
-            None,
-            None,
             [
                 [113.6625, 112.9515, 114.4424, 112.2104, 115.1631, 111.4459, 115.6408],
                 [110.1042, 108.9028, 111.1677, 108.0635, 111.9867, 107.1614, 112.7063],
@@ -96,20 +92,51 @@ def information_criterion(fit: dict, n: int) -> float:
             SALES,
             "OTM",
             0.12521780043,
-            None,
-            None,
-            [
-                [113.4916, 112.9234, 114.1149, 112.3311, 114.6909, 111.7201, 115.0726],
-                [110.0661, 109.2037, 110.6735, 108.7168, 111.1645, 108.1888, 111.7403],
-                [111.8974, 110.9692, 112.4231, 110.3398, 112.9722, 109.7176, 113.5322],
-            ],
+            OPTIMIZED_THETA_SALES,
             id="auto-theta-sales",
         ),
+        pytest.param(
+            models.AutoTheta(season=4),
+            DEMAND,
+            "STM",
+            12.462651662,
+            [
+                [0.5598819, 0.1549722, 1.003974, -0.2670479, 1.414389, -0.702396, 1.68639],
+                [0.5598819, 0.03077601, 1.057477, -0.3443104, 1.420528, -0.7165225, 1.937214],
+                [0.5598819, 0.1180501, 1.111658, -0.3608693, 1.470848, -0.65544, 1.75292],
+            ],
+            id="auto-theta-demand",
+        ),
+        pytest.param(
+            models.AutoTheta(season=4),
+            INTERMITTENT,
+            "OTM",
+            30.600882746,
+            [
+                [1.891066, 0.2189879, 3.724949, -1.523749, 5.419764, -3.321523, 6.542992],
+                [2.209883, -0.3342518, 4.433402, -1.906336, 5.906964, -3.69807, 7.731998],
+                [2.634971, -0.2130438, 4.674428, -2.320148, 6.664285, -4.542752, 8.611192],
+            ],
+            id="auto-theta-intermittent",
+        ),
+    ],
+)
+def test_theta_matches_statsforecast(optimized_forecast, selected, mse, expected):
+    fit, forecast = optimized_forecast
+
+    assert fit["selected"] == selected
+    # Theta minimizes scaled squared error.
+    assert fit["levels"][4] == pytest.approx(mse, rel=1e-6)
+    np.testing.assert_allclose(forecast, expected, rtol=1e-3)
+
+
+@pytest.mark.parametrize(
+    "model, values, selected, loglik, aicc, expected",
+    [
         pytest.param(
             models.AutoCES(season=4),
             SALES,
             "P",
-            None,
             -30.921565607,
             72.50979788,
             [
@@ -123,7 +150,6 @@ def information_criterion(fit: dict, n: int) -> float:
             models.Holt(season=4),
             SALES,
             "ETS(A,A,N)",
-            None,
             -48.977174425,
             112.24006314,
             [
@@ -137,49 +163,24 @@ def information_criterion(fit: dict, n: int) -> float:
             models.HoltWinters(season=4),
             SALES,
             "ETS(A,A,A)",
-            None,
             -26.703046599,
             89.406093198,
-            [
-                [113.4911, 112.6805, 114.3017, 111.9509, 115.0313, 111.1355, 115.8467],
-                [110.3046, 109.494, 111.1152, 108.7644, 111.8448, 107.949, 112.6602],
-                [112.2021, 111.3914, 113.0127, 110.6618, 113.7423, 109.8465, 114.5576],
-            ],
+            HOLT_WINTERS_SALES,
             id="holt-winters-sales",
         ),
         pytest.param(
             models.AutoETS(season=4),
             SALES,
             "ETS(A,A,A)",
-            None,
             -26.703046599,
             89.406093198,
-            [
-                [113.4911, 112.6805, 114.3017, 111.9509, 115.0313, 111.1355, 115.8467],
-                [110.3046, 109.494, 111.1152, 108.7644, 111.8448, 107.949, 112.6602],
-                [112.2021, 111.3914, 113.0127, 110.6618, 113.7423, 109.8465, 114.5576],
-            ],
+            HOLT_WINTERS_SALES,
             id="auto-ets-sales",
-        ),
-        pytest.param(
-            models.AutoTheta(season=4),
-            DEMAND,
-            "STM",
-            12.462651662,
-            None,
-            None,
-            [
-                [0.5598819, 0.1549722, 1.003974, -0.2670479, 1.414389, -0.702396, 1.68639],
-                [0.5598819, 0.03077601, 1.057477, -0.3443104, 1.420528, -0.7165225, 1.937214],
-                [0.5598819, 0.1180501, 1.111658, -0.3608693, 1.470848, -0.65544, 1.75292],
-            ],
-            id="auto-theta-demand",
         ),
         pytest.param(
             models.AutoCES(season=4),
             DEMAND,
             "F",
-            None,
             -8.0196221241,
             30.039244248,
             [
@@ -193,7 +194,6 @@ def information_criterion(fit: dict, n: int) -> float:
             models.AutoETS(season=4),
             DEMAND,
             "ETS(A,N,N)",
-            None,
             -20.645237981,
             48.702240667,
             [
@@ -204,24 +204,9 @@ def information_criterion(fit: dict, n: int) -> float:
             id="auto-ets-demand",
         ),
         pytest.param(
-            models.AutoTheta(season=4),
-            INTERMITTENT,
-            "OTM",
-            30.600882746,
-            None,
-            None,
-            [
-                [1.891066, 0.2189879, 3.724949, -1.523749, 5.419764, -3.321523, 6.542992],
-                [2.209883, -0.3342518, 4.433402, -1.906336, 5.906964, -3.69807, 7.731998],
-                [2.634971, -0.2130438, 4.674428, -2.320148, 6.664285, -4.542752, 8.611192],
-            ],
-            id="auto-theta-intermittent",
-        ),
-        pytest.param(
             models.AutoCES(season=4),
             INTERMITTENT,
             "S",
-            None,
             -8.3305074004,
             26.661014801,
             [
@@ -235,7 +220,6 @@ def information_criterion(fit: dict, n: int) -> float:
             models.AutoETS(season=4),
             INTERMITTENT,
             "ETS(A,N,N)",
-            None,
             -19.600455864,
             49.200911727,
             [
@@ -247,19 +231,17 @@ def information_criterion(fit: dict, n: int) -> float:
         ),
     ],
 )
-def test_statsforecast_optimized(model, values, selected, mse, loglik, aicc, expected):
-    quantiles = [0.25, 0.75, 0.1, 0.9, 0.025, 0.975]
-    state, _, result = fit_and_predict(model, values, quantiles=quantiles)
-    columns = ["pred", *(f"q{q}" for q in quantiles)]
-    np.testing.assert_allclose(result[[0, 3, 7]].select(columns), expected, rtol=1e-3)
-    fit = state.row(0, named=True)
+def test_exponential_smoothing_matches_statsforecast(
+    optimized_forecast, values, selected, loglik, aicc, expected
+):
+    fit, forecast = optimized_forecast
+    k = round(fit["aic"] / 2 + fit["loglik"])
+    corrected_aic = fit["aic"] + 2 * k * (k + 1) / (len(values) - k - 1)
+
     assert fit["selected"] == selected
-    if mse is not None:
-        # Theta minimizes scaled squared error.
-        assert fit["levels"][4] == pytest.approx(mse, rel=1e-6)
-    else:
-        assert fit["loglik"] >= loglik - abs(loglik) * 1e-6
-        assert information_criterion(fit, len(values)) <= aicc + abs(aicc) * 1e-6
+    assert fit["loglik"] >= loglik - abs(loglik) * 1e-6
+    assert corrected_aic <= aicc + abs(aicc) * 1e-6
+    np.testing.assert_allclose(forecast, expected, rtol=1e-3)
 
 
 @pytest.mark.parametrize(
@@ -292,20 +274,24 @@ def test_statsforecast_optimized(model, values, selected, mse, loglik, aicc, exp
             ],
         ),
     ],
-    ids=["season-4", "seasons-4-7"],
+    ids=["season-4", "seasons-4-and-7"],
 )
-def test_mstl_components(periods, expected):
+def test_mstl_decomposition_and_interval(series_frames, periods, expected):
+    history, future = series_frames(SALES)
     model = models.MSTL(season=periods)
-    state, future, forecast = fit_and_predict(model, SALES)
-    parts = model.predict_frame(state, future, ["id"], "t", components=True)
-    actual = parts.select("trend", "seasonal").hstack(forecast.select("pred", "q0.1", "q0.9"))
-    np.testing.assert_allclose(actual, expected, rtol=1e-3)
+    state = model.fit_frame(history, ["id"], "t", "y")
+
+    forecast = model.predict_frame(state, future, ["id"], "t", [0.1, 0.9])
+    components = model.predict_frame(state, future, ["id"], "t", components=True)
+
+    result = components.select("trend", "seasonal").hstack(forecast.select("pred", "q0.1", "q0.9"))
+    np.testing.assert_allclose(result, expected, rtol=1e-3)
 
 
 @pytest.mark.parametrize(
     "values, order, constant, aic, expected",
     [
-        (
+        pytest.param(
             SALES,
             [0, 0, 0, 0, 1, 1],
             True,
@@ -315,8 +301,9 @@ def test_mstl_components(periods, expected):
                 [109.82644, 108.33345, 111.31942],
                 [111.55657, 110.05449, 113.05866],
             ],
+            id="sales",
         ),
-        (
+        pytest.param(
             DEMAND,
             [1, 0, 0, 0, 0, 0],
             True,
@@ -326,8 +313,9 @@ def test_mstl_components(periods, expected):
                 [0.33153975, -0.36702617, 1.0301057],
                 [0.47178376, -0.28671083, 1.2302783],
             ],
+            id="demand",
         ),
-        (
+        pytest.param(
             INTERMITTENT,
             [0, 0, 1, 0, 0, 0],
             True,
@@ -337,19 +325,17 @@ def test_mstl_components(periods, expected):
                 [1.5181818, -1.6511419, 4.6875055],
                 [1.5181818, -1.6511419, 4.6875055],
             ],
+            id="intermittent",
         ),
-        (
+        pytest.param(
             [2, 1, 3, 7, 6],
             [0, 0, 0, 0, 0, 0],
             False,
             31.117795021,
-            [
-                [0, -5.7025445, 5.7025445],
-                [0, -5.7025445, 5.7025445],
-                [0, -5.7025445, 5.7025445],
-            ],
+            [[0, -5.7025445, 5.7025445]] * 3,
+            id="short",
         ),
-        (
+        pytest.param(
             -np.arange(1, 25),
             [0, 1, 0, 0, 0, 0],
             True,
@@ -359,29 +345,33 @@ def test_mstl_components(periods, expected):
                 [-28, -28, -28],
                 [-32, -32, -32],
             ],
+            id="downward-trend",
         ),
-        (
+        pytest.param(
             [7] * 16,
             [0, 0, 0, 0, 0, 0],
             True,
             np.nan,
-            [
-                [7, 7, 7],
-                [7, 7, 7],
-                [7, 7, 7],
-            ],
+            [[7, 7, 7]] * 3,
+            id="constant",
         ),
     ],
-    ids=["sales", "demand", "intermittent", "short", "decreasing", "constant"],
 )
-def test_auto_arima_orders(values, order, constant, aic, expected):
-    state, _, result = fit_and_predict(models.AutoARIMA(season=4), values)
+def test_auto_arima_selects_order_and_constant(
+    series_frames, values, order, constant, aic, expected
+):
+    history, future = series_frames(values)
+    model = models.AutoARIMA(season=4)
+
+    state = model.fit_frame(history, ["id"], "t", "y")
+    forecast = model.predict_frame(state, future, ["id"], "t", [0.1, 0.9])
+
     fit = state.row(0, named=True)
-    assert fit["levels"][:6] == order
     p, _, q, sp, _, sq = order
-    assert (len(fit["params"]) > p + q + sp + sq) == constant
+    assert fit["levels"][:6] == order
+    assert len(fit["params"]) == p + q + sp + sq + int(constant)
     if np.isfinite(aic):
         assert fit["aic"] == pytest.approx(aic, rel=1e-6)
     np.testing.assert_allclose(
-        result[[0, 3, 7]].select("pred", "q0.1", "q0.9"), expected, rtol=1e-3
+        forecast[[0, 3, 7]].select("pred", "q0.1", "q0.9"), expected, rtol=1e-3
     )
