@@ -7,34 +7,17 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from .. import metrics as mt
-from ..base.frames import F, Names, collect, name_tuple
-from ..metrics.inputs import MetricInputs
+from zukunft import metrics as mt
+from zukunft.frames import Frame, Names, collect, name_tuple
+from zukunft.metrics.inputs import MetricInputs
+
+from .joins import with_static
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
-def with_static(frame: F, panel: Panel, by: Sequence[str]) -> F:
-    """Attach requested group labels for the duration of a grouped operation."""
-    columns = [c for c in by if c in panel.static and c not in frame.collect_schema()]
-    if not columns:
-        return frame
-    labels = (
-        panel.with_cutoff()
-        .filter(pl.col(panel.time) <= pl.col("cutoff"))
-        .group_by(panel.keys)
-        .agg(pl.col(c).drop_nulls().first() for c in columns)
-    )
-    return collect(
-        frame,
-        frame.lazy().join(
-            labels, on=panel.keys, how="left", nulls_equal=True, maintain_order="left"
-        ),
-    )
-
-
-def evaluate(
+def evaluate[F: Frame](
     bt: F,
     metrics: Sequence[mt.Metric | pl.Expr] | mt.Metric | pl.Expr,
     by: Names = "model",
@@ -97,7 +80,7 @@ def evaluate(
     return collect(bt, result.sort(group) if group else result)
 
 
-def select(scores: F, metric: mt.Metric, by: Names = None) -> F:
+def select[F: Frame](scores: F, metric: mt.Metric, by: Names = None) -> F:
     """Select the winning model in each group, breaking ties by name.
 
     Parameters
@@ -135,7 +118,7 @@ def select(scores: F, metric: mt.Metric, by: Names = None) -> F:
     )
 
 
-def weights(
+def weights[F: Frame](
     bt: F,
     metric: mt.Metric,
     by: Names = None,

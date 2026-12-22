@@ -176,8 +176,11 @@ def c3(x: Column, lag: int) -> pl.Expr:
     15.0
     """
     y = input_expr(x)
-    return ((y * y.shift(lag) * y.shift(2 * lag)).mean().fill_null(0.0)).alias(
-        feature_alias(x, "c3", lag=lag)
+    return (
+        (y * y.shift(lag) * y.shift(2 * lag))
+        .mean()
+        .fill_null(0.0)
+        .alias(feature_alias(x, "c3", lag=lag))
     )
 
 
@@ -243,6 +246,9 @@ def time_reversal_asymmetry_statistic(x: Column, lag: int) -> pl.Expr:
     26.0
     """
     y = input_expr(x)
-    return ((y.shift(lag) * (y.pow(2) - y.shift(2 * lag).pow(2))).mean().fill_null(0.0)).alias(
-        feature_alias(x, "time_reversal_asymmetry_statistic", lag=lag)
+    return (
+        (y.shift(lag) * (y.pow(2) - y.shift(2 * lag).pow(2)))
+        .mean()
+        .fill_null(0.0)
+        .alias(feature_alias(x, "time_reversal_asymmetry_statistic", lag=lag))
     )

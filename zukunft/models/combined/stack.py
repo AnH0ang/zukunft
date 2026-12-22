@@ -8,11 +8,12 @@ import numpy as np
 import polars as pl
 from attrs import frozen
 
-from ...base.frames import identity, qcols
-from ...evaluation import with_actual
-from ...panel import Panel
-from ...splits import Split
-from ..tabular.adapter import Estimator, Predictor
+from zukunft.evaluation import with_actual
+from zukunft.frames import identity, qcols
+from zukunft.models.tabular.adapter import Estimator, Predictor
+from zukunft.panel import Panel
+from zukunft.splits import Split
+
 from .base import BaseNamedModel
 
 

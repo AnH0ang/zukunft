@@ -31,7 +31,7 @@ def absolute_sum_of_changes(x: Column) -> pl.Expr:
     4.0
     """
     y = input_expr(x)
-    return (y.diff().abs().sum()).alias(feature_alias(x, "absolute_sum_of_changes"))
+    return y.diff().abs().sum().alias(feature_alias(x, "absolute_sum_of_changes"))
 
 
 def change_quantiles(x: Column, ql: float, qh: float, isabs: bool, f_agg: str) -> pl.Expr:
@@ -114,7 +114,7 @@ def mean_abs_change(x: Column) -> pl.Expr:
     1.0
     """
     y = input_expr(x)
-    return (y.diff().abs().mean()).alias(feature_alias(x, "mean_abs_change"))
+    return y.diff().abs().mean().alias(feature_alias(x, "mean_abs_change"))
 
 
 def mean_change(x: Column) -> pl.Expr:
@@ -142,7 +142,7 @@ def mean_change(x: Column) -> pl.Expr:
     1.0
     """
     y = input_expr(x)
-    return (y.diff().mean()).alias(feature_alias(x, "mean_change"))
+    return y.diff().mean().alias(feature_alias(x, "mean_change"))
 
 
 def mean_second_derivative_central(x: Column) -> pl.Expr:

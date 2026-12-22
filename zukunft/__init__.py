@@ -18,12 +18,15 @@ from . import (
     ts,
     uncertainty,
 )
-from .base import Batch, Capabilities, GlobalModel, LocalModel, recency
+from . import base as base
 from .evaluation import backtest, combine, evaluate, override, select, weights, with_actual
 from .features import across, fourier, history, holidays, lag, lags, window
+from .features.weights import recency
 from .forecaster import Fitted, Forecaster, explain, load
 from .hierarchy import Hierarchy
 from .metrics import Metric
+from .models.capabilities import Capabilities
+from .models.contracts import Batch, GlobalModel, LocalModel
 from .panel import Panel, Roles
 from .tuning import Routed, Tuned, objective, tune
 from .uncertainty import interval

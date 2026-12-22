@@ -1,5 +1,7 @@
 """Model extensions at the boundaries between fitting, prediction and calibration."""
 
+from types import SimpleNamespace
+
 import numpy as np
 import polars as pl
 import pytest
@@ -95,6 +97,32 @@ def test_quantile_requests_must_be_trained():
     f = fc.fit(panel(), 2, [0.5])
     with pytest.raises(ValueError, match="fit the requested"):
         f.predict(quantiles=[0.2, 0.8])
+
+
+def test_inputs_resolve_extension_roles_and_ensemble_members_in_training_order():
+    class Extension:
+        capabilities = SimpleNamespace(local=True, static=False, known=True, observed=False)
+
+    fc = zk.Forecaster(
+        {
+            "blend": zk.models.Ensemble("last", "custom"),
+            "custom": Extension(),
+            "last": zk.models.Naive(),
+        }
+    )
+    p = panel()
+    p = p.replace(
+        frame=p.frame.with_columns(shop=pl.lit(1), stock=pl.col("y")),
+        static="shop",
+        observed="stock",
+    )
+    assert fc.inputs(p).rows() == [
+        ("last", "y", "target"),
+        ("custom", "y", "target"),
+        ("custom", "price", "known"),
+        ("blend", "last", "model"),
+        ("blend", "custom", "model"),
+    ]
 
 
 def test_scenario_checks_dependencies_of_ensembles():

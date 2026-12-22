@@ -1,9 +1,9 @@
 # Contributing to zukunft
 
-Use Python 3.13 or later, Rust from `rust-toolchain.toml`, uv and just.
-Run `just setup` from the repository root to install all extras and dependency
-groups from the lockfile. For just the core and development dependencies,
-run `just install`.
+Use Rust from `rust-toolchain.toml`, uv and just. Run `just setup` from the
+repository root. uv reads the Python version from `.python-version`, creates
+`.venv` and installs all extras and dependency groups from the lockfile.
+For just the core and development dependencies, run `just install`.
 Run `just build` after editing Rust. The extension and the installed Polars
 runtime must use compatible plugin interfaces.
 
@@ -24,11 +24,21 @@ include a specific integration before running `just test`.
 
 The package root in `zukunft/` exposes the main forecasting concepts.
 Keep supporting code with the operation it serves.
+Use single-dot imports for siblings, such as `from .kernels import kernel_expr`.
+Use absolute imports across packages, such as `from zukunft.panel import Panel`.
+Ruff's `TID252` rule rejects imports that start with two or more dots.
 
 | Package | Where to start |
 | --- | --- |
-| `base/` | `contracts.py` defines model interfaces. `batches.py` reads complete series, `expressions.py` builds Polars expressions and `frames.py` handles forecast columns and output. |
-| `forecaster/` | `procedure.py` defines `Forecaster` and `fitted.py` defines `Fitted`. Follow `engine.py` for model execution, `planning.py` for validation plans and `persistence.py` for saved fits. |
+| `panel/` | `core.py` defines `Panel`. See `roles.py` for column roles, `frequency.py` for durations, `grid.py` for forecast rows and `validation.py` for checks. |
+| `preprocessing/`, `outliers/` | `preprocessing/pipeline.py` applies history corrections. Each correction lives with its constructor. Outlier detectors live in `outliers/`. |
+| `models/` | `capabilities.py` selects supported inputs, `contracts.py` defines extension interfaces, `expressions.py` defines expression models and `dispatch.py` identifies fitting interfaces. The old `base/` imports remain available for extensions and saved fits. |
+| `forecaster/` | Start at `procedure.py` for `Forecaster` or `fitted.py` for `Fitted`. Follow `planning.py` for dependencies, `training.py` for fallbacks and calibration, `engine.py` for one model and `prediction.py` for output assembly. |
+| `uncertainty/` | Find interval strategies in `model_intervals.py`, `conformal_intervals.py` and `bootstrap_intervals.py`. `paths.py` coordinates simulation across models and `sampling.py` draws errors for one model. |
+| `hierarchy/`, `scenarios/` | Follow `hierarchy/aggregation.py` from input rows to totals and `hierarchy/reconciliation.py` for forecast adjustments. Scenario edits and comparisons live in `scenarios/edits.py` and `scenarios/comparison.py`. |
+| `evaluation/`, `tuning/` | `evaluation/backtesting.py` runs folds and `evaluation/scores.py` scores forecasts. `tuning/objectives.py` defines objectives, `study.py` searches parameters and `routing.py` assigns models to series. |
+| `frames/` | `batches.py` reads complete series, `output.py` writes batches and `plugins.py` calls shared numerical kernels. |
+| Saved fits | `forecaster/persistence.py` writes and restores the snapshot. `models/serialization.py` handles native estimator formats and neural network weights. |
 | `datasets/` | Loaders are grouped by dataset family. `sources.py` lists the archives and checksums, `archives.py` manages the cache and `bundle.py` builds the train and test splits. |
 
 Each public forecasting model has a module under `zukunft/models/`.
@@ -41,8 +51,8 @@ and add an example to the family's notebook.
 
 | Family | What belongs in the model module | Shared code |
 | --- | --- | --- |
-| `statistical/` | Parameters, validation and kernel settings | `base.py` binds periods and builds Polars expressions. In `crates/zukunft-core/src/`, `model.rs` selects the family for fitting, prediction and simulation. Keep the corresponding numerical routines together in the family module. |
-| `tabular/` | Strategy-specific training rules and prediction | `Tabular.fit` in `base.py` trains groups and `fitted.py` stores fitted state. Register each estimator adapter in `estimators.py` and keep its options, early stopping and refit rules together, as in `lightgbm.py`. |
+| `statistical/` | Parameters, validation and kernel settings | `parameters.py` validates common settings, `kernels.py` builds Polars expressions and `simulation.py` propagates innovations. The Rust entry point is `crates/zukunft-core/src/model.rs`. |
+| `tabular/` | Strategy-specific training rules and prediction | `training.py` trains groups and `fitted.py` stores fitted state. Register each estimator adapter in `estimators.py` and keep its options, early stopping and refit rules together, as in `lightgbm.py`. |
 | `neural/` | Architecture settings, network construction and the optional tuning function exported by `zukunft.spaces` | `windows.py` prepares inputs. `module.py` implements Lightning training steps and `distributions.py` converts distribution outputs. |
 | `pretrained/` | Checkpoint loading, input capabilities and inference | `base.py` manages context and fitted state. `outputs.py` converts predictions and interpolates quantiles. |
 | `combined/` | Member selection, model-specific fitting and aggregation | `base.py` defines how named and nested models work with `forecaster/engine.py` and `forecaster/procedure.py`. |

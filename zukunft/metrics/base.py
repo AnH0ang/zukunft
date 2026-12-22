@@ -9,7 +9,8 @@ import polars as pl
 from attrs import Attribute, evolve, field, fields, frozen
 from cattrs import unstructure
 
-from ..base.frames import expr_eq
+from zukunft.frames import expr_eq
+
 from .inputs import MetricInputs
 
 

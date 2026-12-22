@@ -6,15 +6,16 @@ from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
-from ..base.frames import Frame
-from ..panel import Panel
+from zukunft.frames import Frame
+from zukunft.panel import Panel
+
 from .charts import PALETTE, altair, axis, bars, chart, line, time_tooltip
 from .data import PlotOptions, plot_data, require
 
 if TYPE_CHECKING:
     from altair import Chart, TopLevelMixin
 
-    from ..outliers import Detector
+    from zukunft.outliers import Detector
 
 
 def demand_classes(data: Panel | Frame, **options: Unpack[PlotOptions]) -> TopLevelMixin:
@@ -180,7 +181,7 @@ def outliers(
     ...     chart = outliers(panel)
     """
     if isinstance(data, Panel):
-        from ..outliers import detect, hampel
+        from zukunft.outliers import detect, hampel
 
         options.setdefault("keys", data.keys)
         options.setdefault("time", data.time)

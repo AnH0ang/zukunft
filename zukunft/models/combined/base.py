@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING, ClassVar, Self
 import polars as pl
 from attrs import asdict, evolve, frozen
 
-from ... import uncertainty
-from ...base.frames import qcols
-from ...panel import Panel
-from ...splits import Split, cv_split
+from zukunft import uncertainty
+from zukunft.frames import qcols
+from zukunft.panel import Panel
+from zukunft.splits import Split, cv_split
 
 if TYPE_CHECKING:
-    from ...forecaster import Fitted, Forecaster
+    from zukunft.forecaster import Fitted, Forecaster
 
 
 @frozen(init=False)

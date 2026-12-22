@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
-from ...base.frames import qname
+from zukunft.frames import qname
 
 if TYPE_CHECKING:
     from numpy.typing import ArrayLike

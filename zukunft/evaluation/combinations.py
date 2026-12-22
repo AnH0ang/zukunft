@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import polars as pl
 
-from ..base.frames import F, Frame, collect, identity, qcols
+from zukunft.frames import Frame, collect, identity, qcols
 
 
-def combine(pred: F, weights: Frame, name: str = "blend") -> F:
+def combine[F: Frame](pred: F, weights: Frame, name: str = "blend") -> F:
     """Apply member weights to points and each quantile on the original scale.
 
     Parameters
@@ -45,7 +45,7 @@ def combine(pred: F, weights: Frame, name: str = "blend") -> F:
     return collect(pred, result.select(pred.collect_schema().names()).sort(by))
 
 
-def override(pred: F, frame: Frame, name: str = "override") -> F:
+def override[F: Frame](pred: F, frame: Frame, name: str = "override") -> F:
     """Append manually supplied point predictions as an additional model.
 
     Parameters

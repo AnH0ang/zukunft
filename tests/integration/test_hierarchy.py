@@ -102,6 +102,32 @@ def test_missing_forecast_level_is_rejected(levels):
         zk.adjustments.reconcile(STORES).apply(incomplete)
 
 
+def test_projection_keeps_shuffled_models_and_scenarios_independent():
+    # OLS splits the discrepancy of six equally across the total and both leaves.
+    nodes = pl.DataFrame(
+        {
+            "id": [None, 1, 2],
+            "level": ["total", "id", "id"],
+            "pred": [9.0, 1.0, 2.0],
+            "expected": [7.0, 3.0, 4.0],
+        }
+    )
+    groups = pl.DataFrame(
+        {"model": ["a", "a", "b"], "scenario": ["base", "high", "base"], "scale": [1, 3, 2]}
+    )
+    rows = (
+        nodes.join(groups, how="cross")
+        .with_columns(pl.col("pred", "expected") * pl.col("scale"))
+        .sample(fraction=1, shuffle=True, seed=3)
+    )
+    pred = rows.drop("scale", "expected")
+    stage = zk.adjustments.reconcile(zk.Hierarchy([], ["id"]), method="ols")
+    result = stage.apply(pred)
+    assert result.drop("pred").equals(pred.drop("pred"))
+    assert result["pred"].to_list() == pytest.approx(rows["expected"].to_list())
+    assert result.equals(stage.apply(pred.lazy()).collect())
+
+
 def test_independent_conformal_paths_stay_coherent(panel):
     hier = zk.Hierarchy([], ["region"], panel.keys)
     grouped = panel.aggregate(hier, covariates={"price": "mean"})

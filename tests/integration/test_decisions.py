@@ -60,6 +60,23 @@ def test_invalid_scenarios():
         zk.scenarios.predict(fit, {"base": {}}, models=["unknown"])
 
 
+def test_scenario_support_for_nested_ensembles():
+    p = data()
+    p = p.replace(frame=p.frame.with_columns(promo=pl.lit("sale")), known=["price", "promo"])
+    fc = zk.Forecaster(
+        {
+            "combined": zk.models.Ensemble("blend", "last"),
+            "blend": zk.models.Ensemble("last", "price"),
+            "price": zk.models.Direct(Price()),
+            "last": zk.models.Naive(),
+        }
+    )
+    fitted = fc.fit(p.as_of(9), 2)
+    edits = {"base": {}, "update": {"price": pl.col("price") - 1, "promo": "special"}}
+    checks = zk.scenarios.check(fitted, edits, models=["combined"])
+    assert checks.rows() == [("update", "price", 0.5), ("update", "promo", 1.0)]
+
+
 def test_routed():
     a = zk.Forecaster({"a": zk.models.Constant(0)})
     b = zk.Forecaster({"b": zk.models.Naive()})
@@ -67,6 +84,18 @@ def test_routed():
     bt = zk.backtest(fc, data(), zk.splits.holdout(1))
     assert bt["model"].to_list() == ["a", "b"]
     assert bt["pred"].to_list() == [0, 10]
+
+
+def test_routes_keep_first_match_and_pass_nulls_to_the_next_rule():
+    first = zk.Forecaster({"first": zk.models.Constant(1)})
+    second = zk.Forecaster({"second": zk.models.Constant(2)})
+    default = zk.Forecaster({"default": zk.models.Constant(3)})
+    routed = zk.Routed(
+        (pl.when(pl.col("id") == "a").then(True), first),
+        (pl.lit(True), second),
+        default=default,
+    )
+    assert routed.forecast(data().as_of(9), 1)["model"].to_list() == ["first", "second"]
 
 
 def test_tuned_refits_the_winner_on_all_history():

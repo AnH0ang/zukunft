@@ -7,16 +7,17 @@ from typing import TYPE_CHECKING
 import polars as pl
 from attrs import field, frozen
 
-from ...base.batches import inputs
-from ...panel import Panel
+from zukunft.models.capabilities import inputs
+from zukunft.panel import Panel
+
 from .base import BaseNestedModel
 
 if TYPE_CHECKING:
-    from ...forecaster import Fitted
-    from ...transforms import TransformStage
-    from ..neural import Neural
-    from ..pretrained import Pretrained
-    from ..tabular import Tabular
+    from zukunft.forecaster import Fitted
+    from zukunft.models.neural import Neural
+    from zukunft.models.pretrained import Pretrained
+    from zukunft.models.tabular import Tabular
+    from zukunft.transforms import TransformStage
 
 
 @frozen
@@ -54,7 +55,7 @@ class Bag(BaseNestedModel):
 
     def fit_members(self, panel: Panel, h: int, q: tuple[float, ...]) -> tuple[Fitted, ...]:
         """Train independently seeded replicas on the same panel."""
-        from ...forecaster import Forecaster
+        from zukunft.forecaster import Forecaster
 
         seeds = range(self.seeds) if isinstance(self.seeds, int) else self.seeds
         if not seeds:

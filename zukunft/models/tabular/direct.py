@@ -7,8 +7,9 @@ from collections.abc import Iterator, Sequence
 import polars as pl
 from attrs import converters, field, frozen
 
-from ...features import rolling_source
-from ...panel import Panel
+from zukunft.features import rolling_source
+from zukunft.panel import Panel
+
 from .base import Tabular
 from .estimators import adapter
 from .fitted import FittedTabular

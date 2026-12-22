@@ -1,0 +1,87 @@
+"""Custom models defined by grouped Polars expressions."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING, Self, TypedDict, Unpack
+
+import polars as pl
+from attrs import evolve, field, frozen
+
+from .capabilities import Capabilities
+
+if TYPE_CHECKING:
+    from zukunft.panel import Panel
+    from zukunft.transforms import TransformStage
+
+FitExpr = Callable[[pl.Expr, list[pl.Expr] | None], pl.Expr]
+PredictExpr = Callable[[pl.Expr, int, list[pl.Expr] | None], pl.Expr]
+
+
+class KernelChanges(TypedDict, total=False):
+    """Operations and settings that can be replaced on a kernel."""
+
+    fit: FitExpr
+    predict: PredictExpr
+    capabilities: Capabilities
+    transforms: Sequence[TransformStage]
+
+
+@frozen
+class Kernel:
+    """Fit and predict one series per group using Polars expressions."""
+
+    fit: FitExpr
+    predict: PredictExpr
+    capabilities: Capabilities
+    transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
+
+    def replace(self, **changes: Unpack[KernelChanges]) -> Self:
+        """Return a kernel with the selected operations or settings changed."""
+        return evolve(self, **changes)
+
+    def fit_groups(self, data: pl.DataFrame, panel: Panel, cols: tuple[str, ...]) -> pl.DataFrame:
+        """Fit the expression kernel once per series."""
+        x = [pl.col(c) for c in cols if c != panel.target]
+        return data.group_by(panel.keys).agg(
+            self.fit(pl.col(panel.target), x or None).alias("state")
+        )
+
+    def predict_groups(
+        self, state: pl.DataFrame, future: pl.DataFrame, panel: Panel, cols: tuple[str, ...], h: int
+    ) -> pl.DataFrame:
+        """Apply the expression kernel to each series and its future inputs."""
+        x = [c for c in cols if c != panel.target]
+        by_series = future.group_by(panel.keys).agg(pl.col(c).sort_by(panel.time) for c in x)
+        state = state.join(by_series, on=panel.keys, nulls_equal=True)
+        expr = self.predict(pl.col("state"), h, [pl.col(c) for c in x] or None)
+        out = state.sort(panel.keys).select(expr.alias("pred")).explode("pred")
+        return future.select(*panel.keys, panel.time).hstack(out)
+
+
+def kernel(*, fit: FitExpr, predict: PredictExpr, capabilities: Capabilities) -> Kernel:
+    """Register grouped fit and list-valued prediction expressions.
+
+    Parameters
+    ----------
+    fit
+        Aggregation expression that learns one state per series.
+    predict
+        Expression that expands a state into a list of predictions.
+    capabilities
+        Declaration of supported inputs and outputs.
+
+    Returns
+    -------
+    Kernel
+        A model specification for the compiled expression path.
+
+    Examples
+    --------
+    >>> import zukunft as zk
+    >>> m = zk.models.kernel(fit=lambda y, x: y.last(),
+    ...     predict=lambda state, h, x: pl.concat_list([state] * h),
+    ...     capabilities=zk.Capabilities(local=True))
+    >>> zk.testing.check_model(m)
+    """
+    return Kernel(fit, predict, capabilities)

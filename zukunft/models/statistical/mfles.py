@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from attrs import field, frozen
 
-from .base import Statistical, positive_integer
+from .base import Statistical
+from .parameters import positive_integer
 
 
 @frozen

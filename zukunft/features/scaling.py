@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import polars as pl
 
-from ..panel import Panel
+from zukunft.panel import Panel
 
 
 def rolling_source(panel: Panel) -> tuple[str, int] | None:

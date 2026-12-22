@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from attrs import field, frozen
 
-from .base import Settings, positive_integer
+from .kernels import Settings
 from .mfles import MFLES
+from .parameters import positive_integer
 
 
 @frozen

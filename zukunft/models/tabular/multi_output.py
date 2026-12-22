@@ -8,8 +8,9 @@ import numpy as np
 import polars as pl
 from attrs import frozen
 
-from ...features import featurize
-from ...panel import Panel
+from zukunft.features import featurize
+from zukunft.panel import Panel
+
 from .base import Tabular
 from .fitted import FittedTabular
 from .frames import partition_groups, validate_finite

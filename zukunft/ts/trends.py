@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import json
-
 import polars as pl
 
-from ..base.expressions import numerical
-from .expressions import Column, Params, feature_alias, input_expr, kernel_expr
+from .expressions import Column, Params, calculate, kernel_expr
 
 
 def agg_linear_trend(
@@ -187,9 +184,4 @@ def max_langevin_fixed_point(x: Column, r: int, m: int) -> pl.Expr:
     >>> round(df.select(ts.max_langevin_fixed_point("value", r=4, m=1)).item(), 4)
     5.714
     """
-    y = input_expr(x)
-    return (
-        numerical(
-            y, "calculate", kind="max_langevin_fixed_point", params=json.dumps(dict(r=r, m=m))
-        )
-    ).alias(feature_alias(x, "max_langevin_fixed_point", r=r, m=m))
+    return calculate(x, "max_langevin_fixed_point", r=r, m=m)

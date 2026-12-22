@@ -7,7 +7,7 @@ from collections.abc import Hashable, Sequence
 import numpy as np
 import polars as pl
 
-from ...panel import Panel, steps
+from zukunft.panel import Panel, steps
 
 type GroupKey = tuple[Hashable, ...]
 
@@ -18,6 +18,14 @@ def positive_steps(value: int | str, freq: str) -> int:
     if n < 1:
         raise ValueError(f"{value!r} must span one or more steps")
     return n
+
+
+def pooled_groups(panel: Panel, by: Sequence[str], min_series: int) -> set[GroupKey]:
+    """Find groups with too few series to train their own estimator."""
+    if not by or min_series == 1:
+        return set()
+    counts = panel.frame.group_by(by).agg(pl.struct(panel.keys).n_unique().alias("_n"))
+    return set(counts.filter(pl.col("_n") < min_series).select(by).collect().iter_rows())
 
 
 def partition_groups(

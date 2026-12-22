@@ -7,7 +7,8 @@ from collections.abc import Sequence
 import polars as pl
 from attrs import define
 
-from ..panel import Panel
+from zukunft.panel import Panel
+
 from .lagging import lag_names, ordered_lag
 from .scaling import rolling_source
 from .scopes import Feature, feature_names, iter_features
