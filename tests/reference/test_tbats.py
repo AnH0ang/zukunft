@@ -10,7 +10,6 @@ from zukunft import models
 # The last six months of training in M3 monthly T1 are held back to exercise
 # a lower interval that crosses the boundary of the Box-Cox inverse.
 # Rows contain the mean and 80% interval, plus the seasonal component for TBATS.
-# fmt: off
 @pytest.mark.parametrize(
     "period, values, forecasts, selection, automatic",
     [
@@ -109,8 +108,7 @@ from zukunft import models
             id="sales_12",
         ),
     ],
-)
-# fmt: on
+)  # fmt: skip
 def test_tbats(period, values, forecasts, selection, automatic):
     n = len(values)
     history = pl.DataFrame({"id": 1, "t": range(n), "y": values}, strict=False)

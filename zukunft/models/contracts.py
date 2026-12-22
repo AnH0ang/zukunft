@@ -117,7 +117,8 @@ class GlobalModel[State = object](HasCapabilities, Protocol):
     ...         return pl.concat([b.frame[b.roles.target] for b in batches]).mean()
     ...     def predict(self, state, batch, *, h, quantiles):
     ...         r = batch.roles
-    ...         return batch.frame.group_by(r.keys).tail(h).select(*r.keys, r.time, pl.lit(state).alias('pred'))
+    ...         rows = batch.frame.group_by(r.keys).tail(h)
+    ...         return rows.select(*r.keys, r.time, pl.lit(state).alias('pred'))
     >>> zk.testing.check_model(Average())
     """
 

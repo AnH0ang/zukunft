@@ -52,7 +52,8 @@ def featurize(
         unknown = set(expr.meta.root_names()) - visible
         if unknown:
             raise ValueError(
-                f"Feature {name!r} cannot read {sorted(unknown)}. Use lag() for target and observed values."
+                f"Feature {name!r} cannot read {sorted(unknown)}. "
+                "Use lag() for target and observed values."
             )
         if scope is not None:
             if scope is not previous:

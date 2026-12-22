@@ -124,7 +124,7 @@ def custom(expr: pl.Expr, lower_is_better: bool = True) -> Metric:
     return Metric(expr.meta.output_name(), expr, lower_is_better)
 
 
-def metric_fields(_: type, attributes: list[Attribute]) -> list[Attribute]:
+def metric_fields[T](_: type, attributes: list[Attribute[T]]) -> list[Attribute[T]]:
     """Keep Metric's positional arguments when subclasses override defaults.
 
     Compute the expression after all inputs, including inferred quantiles.

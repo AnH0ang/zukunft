@@ -46,7 +46,7 @@ def test_direct_requires_a_quantile_method():
 def test_regressor_must_be_declared_as_known():
     fc = zk.Forecaster({"regression": zk.models.ARIMA(known=["absent"])})
 
-    with pytest.raises(ValueError, match="panel.known"):
+    with pytest.raises(ValueError, match=r"panel\.known"):
         fc.fit(panel(), 2)
 
 
@@ -136,7 +136,7 @@ def test_scenario_checks_dependencies_of_ensembles():
     f = fc.fit(panel(), 2)
     edit = {"cheaper": {"price": 1.0}}
     assert zk.scenarios.predict(f, edit, models=["blend"]).height == 4
-    with pytest.raises(ValueError, match="other.*price"):
+    with pytest.raises(ValueError, match=r"other.*price"):
         zk.scenarios.predict(f, edit)
 
 
@@ -185,7 +185,7 @@ def test_local_prediction_needs_one_row_per_step():
 def test_local_prediction_must_include_requested_quantiles():
     fc = zk.Forecaster({"last": Last()})
 
-    with pytest.raises(ValueError, match="q0.1"):
+    with pytest.raises(ValueError, match=r"q0\.1"):
         fc.forecast(panel(), 2, [0.1])
 
 

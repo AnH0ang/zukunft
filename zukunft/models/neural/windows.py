@@ -29,7 +29,7 @@ class Windows:
     rows: pl.DataFrame
     starts: Tensor
 
-    def loader(self, m: Neural, mask: Tensor, *, shuffle: bool) -> DataLoader:
+    def loader(self, m: Neural, mask: Tensor, *, shuffle: bool) -> DataLoader[Sequence[Tensor]]:
         """Batch the selected windows with a reproducible shuffle order."""
         return DataLoader(
             TensorDataset(self.past[mask], self.cov[mask], self.target[mask]),

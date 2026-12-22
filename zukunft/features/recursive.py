@@ -59,10 +59,10 @@ class RecursiveFeatures:
         first = (grid["__step"] == 1).arg_true()
         if not (first + h - 1).equals((grid["__step"] == h).arg_true()):
             return None
-        extra = []
+        extra: list[pl.Series] = []
         slot = "_zk_slot"
         distances = {name: k for name, (_, k) in roots.items()}
-        masks = []
+        masks: list[pl.Expr] = []
         slots = None
         keep = current = pl.lit(True)
         if lookback is not None:

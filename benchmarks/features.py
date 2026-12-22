@@ -4,8 +4,8 @@ import zukunft as zk
 
 
 class Features:
-    params = [[10, 1000], ["zukunft", "MLForecast"]]
-    param_names = ["series", "library"]
+    params = ((10, 1000), ("zukunft", "MLForecast"))
+    param_names = ("series", "library")
 
     def setup(self, series, library):
         panel = zk.datasets.synthetic(n_series=series, length=365, seed=82).panel
@@ -32,8 +32,8 @@ class Features:
 
 
 class Summaries:
-    params = [[10, 1000], ["zukunft", "tsfresh"]]
-    param_names = ["series", "library"]
+    params = ((10, 1000), ("zukunft", "tsfresh"))
+    param_names = ("series", "library")
 
     def setup(self, series, library):
         panel = zk.datasets.synthetic(n_series=series, length=365, seed=82).panel

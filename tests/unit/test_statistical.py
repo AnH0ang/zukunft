@@ -83,7 +83,7 @@ def test_batch_rejects_missing_training_targets() -> None:
 def test_training_requires_a_series_and_complete_history() -> None:
     with pytest.raises(ValueError, match="at least one series"):
         m.Naive().fit_batches(frame(0).lazy(), ["id"], "t", "y", size=3)
-    with pytest.raises(ValueError, match="SeasonalNaive fit failed.*need at least 7"):
+    with pytest.raises(ValueError, match=r"SeasonalNaive fit failed.*need at least 7"):
         m.SeasonalNaive(season=7).fit_frame(frame(3), ["id"], "t", "y")
 
 

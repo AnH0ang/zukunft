@@ -29,13 +29,15 @@ def resolve_lengths(value: Lengths, freq: str) -> int | tuple[int, ...]:
     return steps(value, freq)
 
 
-def positive_integer(_: object, attribute: Attribute[int], value: int) -> None:
+def positive_integer[T: Length](_: object, attribute: Attribute[T], value: int) -> None:
     """Require a positive integer order or count, excluding booleans."""
     if type(value) is not int or value < 1:
         raise ValueError(f"{attribute.name} requires a positive integer")
 
 
-def smoothing_weight(_: object, attribute: Attribute, value: float | None) -> None:
+def smoothing_weight[T: float | None](
+    _: object, attribute: Attribute[T], value: float | None
+) -> None:
     """Keep specified smoothing weights in the closed unit interval."""
     if value is not None and not 0 <= value <= 1:
         raise ValueError(f"{attribute.name} must be between 0 and 1")

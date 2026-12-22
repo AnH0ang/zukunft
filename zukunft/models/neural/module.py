@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from typing import TYPE_CHECKING, Self
 
 import lightning.pytorch as L
@@ -56,7 +56,7 @@ class ForecastModule(L.LightningModule):
         if (projection := getattr(m, "reconciliation", None)) is not None:
             self.register_buffer("project", torch.as_tensor(projection, dtype=torch.float32))
 
-    def __reduce__(self) -> tuple:
+    def __reduce__(self) -> tuple[Callable[..., Self], tuple[object, ...]]:
         """Save weights and settings so pickle can rebuild the model's local network class."""
         return self.from_weights, (
             self.spec,

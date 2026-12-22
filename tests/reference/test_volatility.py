@@ -11,7 +11,6 @@ DEMAND = [0, 2, 4, 0, 2, 2, 0, 1, 0, 1, 2, 0, 0, 1, 2, 1, 0, 1, 1, 0, 0, 2, 1, 0
 
 # These fits agree across both SciPy SLSQP implementations on arm64 and x86-64.
 # Include solutions both inside the constraints and at the 1e-8 coefficient floor.
-# fmt: off
 @pytest.mark.parametrize(
     "model, y, params, fitted, mean, lower, upper",
     [
@@ -66,8 +65,7 @@ DEMAND = [0, 2, 4, 0, 2, 2, 0, 1, 0, 1, 2, 0, 0, 1, 2, 1, 0, 1, 1, 0, 0, 2, 1, 0
         ),
     ],
     ids=["arch1", "arch2", "garch11", "garch12"],
-)
-# fmt: on
+)  # fmt: skip
 def test_volatility_path(model, y, params, fitted, mean, lower, upper) -> None:
     history = pl.DataFrame({"y": y}).with_row_index("t").with_columns(series=pl.lit(1))
     future = pl.DataFrame({"t": range(len(y), len(y) + len(mean))}).with_columns(series=pl.lit(1))

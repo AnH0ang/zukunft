@@ -14,7 +14,7 @@ from .engine import FittedModel
 from .reports import fit_report
 
 if TYPE_CHECKING:
-    from zukunft.models.dispatch import Trainable
+    from zukunft.models.dispatch import NamedModel, Trainable
 
     from .fitted import Fitted
 
@@ -46,7 +46,7 @@ def fit_models(result: Fitted, profile: pl.DataFrame, quantiles: tuple[float, ..
         result.state[stage.kind] = stage.fit(forecasts, history)
 
 
-def _fit_combination(result: Fitted, name: str, model: BaseNamedModel, keys: pl.DataFrame) -> None:
+def _fit_combination(result: Fitted, name: str, model: NamedModel, keys: pl.DataFrame) -> None:
     result._reports.append(fit_report(keys, name, model))
     if not model.learned:
         return
