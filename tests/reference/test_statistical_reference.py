@@ -109,9 +109,9 @@ STATSFORECAST = {
 # fmt: on
 
 
-@pytest.mark.parametrize("name", STATSFORECAST)
-def test_statsforecast(name: str) -> None:
-    model, mean, fitted, spike = STATSFORECAST[name]
+@pytest.fixture(scope="module")
+def demand_panel():
+    """Intermittent demand, constant sales, zero sales and a single spike."""
     histories = [DEMAND, [7] * 16, [0] * 24, [0] * 7 + [10] + [0] * 16]
     history = (
         pl.DataFrame({"series": range(4), "y": histories})
@@ -123,9 +123,18 @@ def test_statsforecast(name: str) -> None:
         .agg(pl.int_ranges(pl.len(), pl.len() + 8).alias("t"))
         .explode("t")
     )
-    state = model.fit_frame(history, ["series"], "t", "y")
+    return history, future
+
+
+@pytest.mark.parametrize("name", STATSFORECAST)
+def test_statsforecast(demand_panel, name: str) -> None:
+    history, future = demand_panel
+    model, mean, fitted, spike = STATSFORECAST[name]
     quantiles = [0.1, 0.9] if name in HALF_WIDTH else None
+
+    state = model.fit_frame(history, ["series"], "t", "y")
     pred = model.predict_frame(state, future, ["series"], "t", quantiles)
+
     constant = 6.65 if name == "CrostonSBA" else 7
     expected = mean + [constant] * 8 + [0] * 8 + spike
     np.testing.assert_allclose(pred["pred"], expected, rtol=1e-8, atol=0)
@@ -220,6 +229,18 @@ ARIMA_CASES = [
 # fmt: on
 
 
+@pytest.fixture(scope="module")
+def arima_data():
+    rng = np.random.default_rng(42)
+    x = rng.normal(size=72)
+    y = 10 + np.arange(72) * 0.04 + 2 * x + rng.normal(size=72)
+    history = pl.DataFrame({"y": y, "x": x}).with_row_index("t").with_columns(series=pl.lit(1))
+    future = (
+        pl.DataFrame({"x": x[:8]}).with_row_index("t", offset=len(y)).with_columns(series=pl.lit(1))
+    )
+    return history, future
+
+
 @pytest.mark.parametrize(
     "order, seasonal, method, params, coefficients, loglik, aic, mean, lower, upper",
     ARIMA_CASES,
@@ -229,12 +250,9 @@ ARIMA_CASES = [
     ],
 )
 def test_fixed_order_arima(
-    order, seasonal, method, params, coefficients, loglik, aic, mean, lower, upper
+    arima_data, order, seasonal, method, params, coefficients, loglik, aic, mean, lower, upper
 ) -> None:
-    rng = np.random.default_rng(42)
-    x = rng.normal(size=72)
-    y = 10 + np.arange(72) * 0.04 + 2 * x + rng.normal(size=72)
-    history = pl.DataFrame({"y": y, "x": x}).with_row_index("t").with_columns(series=pl.lit(1))
+    history, future = arima_data
     model = m.ARIMA(
         order=order,
         seasonal_order=seasonal or (0, 0, 0),
@@ -242,15 +260,14 @@ def test_fixed_order_arima(
         known=["x"] if coefficients else [],
         method=method,
     )
+
     state = model.fit_frame(history, ["series"], "t", "y")
+    pred = model.predict_frame(state, future, ["series"], "t", [0.1, 0.9])
+
     np.testing.assert_allclose(state["params"][0], params, rtol=1e-4)
     np.testing.assert_allclose(state["coefficients"][0], coefficients, rtol=1e-4)
     np.testing.assert_allclose(state["loglik"][0], loglik, rtol=1e-4)
     np.testing.assert_allclose(state["aic"][0], aic, rtol=1e-4)
-    future = (
-        pl.DataFrame({"x": x[:8]}).with_row_index("t", offset=len(y)).with_columns(series=pl.lit(1))
-    )
-    pred = model.predict_frame(state, future, ["series"], "t", [0.1, 0.9])
     np.testing.assert_allclose(pred["pred"], mean, rtol=1e-4)
     np.testing.assert_allclose(pred["q0.1"], lower, rtol=1e-3)
     np.testing.assert_allclose(pred["q0.9"], upper, rtol=1e-3)

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import numpy as np
 import polars as pl
 import pytest
+from polars.testing import assert_frame_equal
 
 import zukunft as zk
 
@@ -70,10 +71,8 @@ def long_format(table: pl.DataFrame, *columns: str) -> pl.DataFrame:
     )
 
 
-@pytest.mark.parametrize(
-    "crossed,name", [(False, n) for n in NESTED] + [(True, n) for n in CROSSED]
-)
-def test_reconciliation(crossed: bool, name: str) -> None:
+@pytest.fixture
+def reconciliation_data(layout, name):
     # Each row has base forecasts and correlated residuals with unequal variances.
     nodes = [
         (None, None, "total", [40, 54], [1, -2, 3, -4, 2, 1]),
@@ -81,9 +80,10 @@ def test_reconciliation(crossed: bool, name: str) -> None:
         ("b", None, "store", [25, 20], [2, -3, 4, -3, 1, 1]),
     ]
     levels = [[], ["store"]]
-    ax, ay, bx, by = np.array((CROSSED if crossed else NESTED)[name]).T
+    expected = CROSSED if layout == "crossed" else NESTED
+    ax, ay, bx, by = np.array(expected[name]).T
     totals = [ax + ay + bx + by, ax + ay, bx + by]
-    if crossed:
+    if layout == "crossed":
         levels.append(["item"])
         nodes.extend(
             [
@@ -124,13 +124,22 @@ def test_reconciliation(crossed: bool, name: str) -> None:
     fitted = SimpleNamespace(
         panel=panel, _history=panel, residuals=lambda: long_format(data, "residual")
     )
+    future = long_format(data, "pred", "expected").with_columns(t=pl.col("t") + 6, cutoff=pl.lit(5))
+    return hier, fitted, future.sample(fraction=1, shuffle=True, seed=30)
+
+
+@pytest.mark.parametrize(
+    "layout, name", [("nested", name) for name in NESTED] + [("crossed", name) for name in CROSSED]
+)
+def test_reconciliation(reconciliation_data, name) -> None:
+    hier, fitted, future = reconciliation_data
     method, shares = name, "historical"
     if name.startswith(("top_down", "middle_out")):
         method, shares = name.rsplit("_", 1)
     stage = zk.adjustments.reconcile(hier, method=method, shares=shares, level=["store"])
-    future = long_format(data, "pred", "expected").with_columns(t=pl.col("t") + 6, cutoff=pl.lit(5))
-    scrambled = future.sample(fraction=1, shuffle=True, seed=30)
-    pred = scrambled.drop("expected")
+    pred = future.drop("expected")
+
     result = stage.apply(pred, fitted=fitted)
-    assert result.drop("pred").equals(pred.drop("pred"))
-    np.testing.assert_allclose(result["pred"], scrambled["expected"], rtol=1e-8, atol=0.0)
+
+    assert_frame_equal(result.drop("pred"), pred.drop("pred"), check_exact=True)
+    np.testing.assert_allclose(result["pred"], future["expected"], rtol=1e-8, atol=0.0)

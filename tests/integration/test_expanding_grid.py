@@ -6,14 +6,13 @@ import pytest
 import zukunft as zk
 
 
-def test_expanding_folds_use_only_the_history_available_at_each_cutoff():
+def test_expanding_folds_use_only_the_history_available_at_each_cutoff(naive_forecaster):
     frame = pl.DataFrame(
         {"id": [1] * 6 + [2] * 4, "t": [0, 1, 2, 3, 4, 5, 2, 3, 4, 5], "y": range(10)}
     )
     panel = zk.Panel(frame, keys="id", time="t", target="y", freq="1i")
-    fc = zk.Forecaster({"last": zk.models.Naive()})
 
-    result = zk.backtest(fc, panel, zk.splits.expanding(h=1, folds=3))
+    result = zk.backtest(naive_forecaster, panel, zk.splits.expanding(h=1, folds=3))
 
     assert result.select("id", "cutoff", "pred").rows() == [
         (1, 2, 2),
@@ -25,11 +24,10 @@ def test_expanding_folds_use_only_the_history_available_at_each_cutoff():
     ]
 
 
-@pytest.mark.parametrize("times", [[0, 1, 1, 2, 3, 4], [0, 2, 3, 4]])
-def test_expanding_folds_reject_duplicates_and_gaps(times):
+@pytest.mark.parametrize("times", [[0, 1, 1, 2, 3, 4], [0, 2, 3, 4]], ids=["duplicate", "gap"])
+def test_expanding_folds_reject_irregular_series(naive_forecaster, times):
     frame = pl.DataFrame({"id": [1] * len(times), "t": times, "y": times})
     panel = zk.Panel(frame, keys="id", time="t", target="y", freq="1i")
-    fc = zk.Forecaster({"last": zk.models.Naive()})
 
     with pytest.raises(ValueError, match="regular grid"):
-        zk.backtest(fc, panel, zk.splits.expanding(h=1, folds=2))
+        zk.backtest(naive_forecaster, panel, zk.splits.expanding(h=1, folds=2))

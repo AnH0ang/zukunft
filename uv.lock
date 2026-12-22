@@ -5444,6 +5444,7 @@ dev = [
     { name = "maturin" },
     { name = "pyrefly" },
     { name = "pytest" },
+    { name = "pytest-codeblocks" },
     { name = "pytest-codspeed" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -5454,7 +5455,9 @@ docs = [
     { name = "ipykernel" },
     { name = "mkdocs-jupyter" },
     { name = "mkdocstrings", extra = ["python"] },
+    { name = "pytest" },
     { name = "pytest-codeblocks" },
+    { name = "pytest-codspeed" },
     { name = "zensical" },
 ]
 reference = [
@@ -5466,6 +5469,11 @@ reference = [
     { name = "supersmoother" },
     { name = "tsfresh" },
     { name = "utilsforecast" },
+]
+test = [
+    { name = "pytest" },
+    { name = "pytest-codeblocks" },
+    { name = "pytest-codspeed" },
 ]
 
 [package.metadata]
@@ -5499,6 +5507,7 @@ dev = [
     { name = "maturin", specifier = "==1.16.0" },
     { name = "pyrefly" },
     { name = "pytest", specifier = ">=8" },
+    { name = "pytest-codeblocks" },
     { name = "pytest-codspeed", specifier = ">=5.1" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -5509,7 +5518,9 @@ docs = [
     { name = "ipykernel" },
     { name = "mkdocs-jupyter" },
     { name = "mkdocstrings", extras = ["python"] },
+    { name = "pytest", specifier = ">=8" },
     { name = "pytest-codeblocks" },
+    { name = "pytest-codspeed", specifier = ">=5.1" },
     { name = "zensical", specifier = "==0.1.7" },
 ]
 reference = [
@@ -5521,4 +5532,9 @@ reference = [
     { name = "supersmoother", specifier = "==0.4" },
     { name = "tsfresh" },
     { name = "utilsforecast" },
+]
+test = [
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-codeblocks" },
+    { name = "pytest-codspeed", specifier = ">=5.1" },
 ]
