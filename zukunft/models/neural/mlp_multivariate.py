@@ -92,8 +92,8 @@ def mlpmultivariate(trial: BaseTrial) -> MLPMultivariate:
     >>> from importlib.util import find_spec
     >>> if find_spec("optuna"):
     ...     from optuna.trial import FixedTrial
-    ...     trial = FixedTrial({'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001})
-    ...     model = mlpmultivariate(trial)
+    ...     params = {'context': 24, 'hidden_size': 64, 'dropout': 0.1, 'learning_rate': 0.001}
+    ...     model = mlpmultivariate(FixedTrial(params))
     ...     assert type(model).__name__ == "MLPMultivariate"
     """
     return MLPMultivariate(

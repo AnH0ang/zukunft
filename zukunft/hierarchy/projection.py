@@ -56,6 +56,7 @@ def project_forecasts(
 
     constraints = rows(upper) - matrix[upper, :] @ rows(leaves)
     discrepancies = constraints @ values
+    corrections: np.ndarray
     if weights.ndim == 1:
         # Keep diagonal weight methods sparse, even with many bottom series.
         weighted = constraints.multiply(weights).tocsr()

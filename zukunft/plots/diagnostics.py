@@ -18,6 +18,8 @@ if TYPE_CHECKING:
 
     from zukunft.forecaster import Fitted
 
+_DEFAULT_METRIC = metrics.mae()
+
 
 def importance(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:
     """Rank feature importances across forecast steps.
@@ -85,7 +87,7 @@ def residuals(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:
 
 def accuracy(
     data: ForecastData,
-    metric: metrics.Metric = metrics.mae(),
+    metric: metrics.Metric = _DEFAULT_METRIC,
     *,
     by: Names = "model",
     **options: Unpack[Selection],
@@ -127,7 +129,7 @@ def accuracy(
 
 def leaderboard(
     data: ForecastData,
-    metric: metrics.Metric = metrics.mae(),
+    metric: metrics.Metric = _DEFAULT_METRIC,
     *,
     by: Names = "model",
     **options: Unpack[Selection],

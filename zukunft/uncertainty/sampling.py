@@ -134,7 +134,8 @@ class PathSampler:
         for key, part in base.sort(ids).partition_by(p.keys, as_dict=True).items():
             if key not in pools:
                 raise ValueError(
-                    f"{self.name} sample has no residuals for {key}. Use conformal transfer or refit"
+                    f"{self.name} sample has no residuals for {key}. "
+                    "Use conformal transfer or refit"
                 )
             udraw = self.common if self.joint else self.rng.random(self.common.shape)
             innovations = draw_errors(pools[key]["error"].to_numpy(), self.errors, udraw)

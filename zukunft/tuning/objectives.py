@@ -91,7 +91,8 @@ def objective(
     >>> import zukunft as zk
     >>> d = zk.datasets.air_passengers()
     >>> def build(trial):
-    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=trial.suggest_int("w", 2, 4))})
+    ...     window = trial.suggest_int("w", 2, 4)
+    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=window)})
     >>> zk.objective(build, d.panel, zk.splits.holdout(2), zk.metrics.mae()).direction
     'minimize'
     """

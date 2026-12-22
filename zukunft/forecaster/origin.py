@@ -26,7 +26,8 @@ def prepare(panel: Panel, stages: Sequence[Stage]) -> tuple[Panel, pl.DataFrame]
         cut = panel.cutoffs().collect()["cutoff"]
         if cut.n_unique() != 1 or cut.null_count():
             raise ValueError(
-                "Series end apart or have no target. Specify cutoff='latest', 'series', or a timestamp"
+                "Series end apart or have no target. "
+                "Specify cutoff='latest', 'series', or a timestamp"
             )
         cutoff = cut[0]
     p = preprocess(stages, panel.as_of(cutoff))
@@ -38,7 +39,8 @@ def prepare(panel: Panel, stages: Sequence[Stage]) -> tuple[Panel, pl.DataFrame]
     )
     if len(bad):
         raise ValueError(
-            f"fit requires a regular grid and constant static columns. Inspect validate() and use preprocessing.fill_gaps() for gaps.\n{bad}"
+            "fit requires a regular grid and constant static columns. "
+            f"Inspect validate() and use preprocessing.fill_gaps() for gaps.\n{bad}"
         )
     return p, report.select(*p.keys, "length")
 

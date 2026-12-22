@@ -54,7 +54,8 @@ class Tuned(BaseProcedure):
     --------
     >>> import zukunft as zk
     >>> def build(trial):
-    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=trial.suggest_int("w", 2, 4))})
+    ...     window = trial.suggest_int("w", 2, 4)
+    ...     return zk.Forecaster({"mean": zk.models.WindowAverage(window=window)})
     >>> zk.Tuned(build, cv=2, metric=zk.metrics.mae()).n_trials
     30
     """

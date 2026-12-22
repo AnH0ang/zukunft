@@ -18,9 +18,10 @@ if TYPE_CHECKING:
 
 # Each extension chooses its own state type. A forecaster can hold several at once.
 type LocalSpec = Statistical | Kernel | LocalModel[Any]
-type PanelModel = Tabular | Neural | Pretrained
+type PanelModel = Tabular | Neural | Pretrained[Any]
+type NamedModel = BaseNamedModel[Any]
 type Trainable = LocalSpec | GlobalModel[Any] | BaseNestedModel | PanelModel
-type Model = Trainable | BaseNamedModel
+type Model = Trainable | NamedModel
 
 
 def is_panel_model(model: PanelModel | GlobalModel[Any]) -> TypeIs[PanelModel]:

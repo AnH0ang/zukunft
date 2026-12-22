@@ -38,7 +38,7 @@ class AutoRegressive(BaseRegression):
     lags: Lengths = field(default=1, converter=normalize_lengths)
 
     @lags.validator
-    def _validate_lags(self, _: Attribute, lags: Lengths) -> None:
+    def _validate_lags(self, _: Attribute[Lengths], lags: Lengths) -> None:
         if isinstance(lags, str):
             period_size(lags)
         elif isinstance(lags, int):
