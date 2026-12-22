@@ -7,7 +7,8 @@ from itertools import product
 
 import polars as pl
 
-from ..features import Scope, history
+from zukunft.features import Scope, history
+
 from .changes import (
     absolute_sum_of_changes,
     change_quantiles,

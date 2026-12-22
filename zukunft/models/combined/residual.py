@@ -7,14 +7,15 @@ from typing import TYPE_CHECKING
 import polars as pl
 from attrs import field, frozen
 
-from ...panel import Panel
-from ..capabilities import inputs
+from zukunft.models.capabilities import inputs
+from zukunft.panel import Panel
+
 from .base import BaseNestedModel
 
 if TYPE_CHECKING:
-    from ...forecaster import Fitted
-    from ...transforms import TransformStage
-    from ..dispatch import Trainable
+    from zukunft.forecaster import Fitted
+    from zukunft.models.dispatch import Trainable
+    from zukunft.transforms import TransformStage
 
 
 @frozen
@@ -68,7 +69,7 @@ class Residual(BaseNestedModel):
 
     def fit_members(self, panel: Panel, h: int, q: tuple[float, ...]) -> tuple[Fitted, ...]:
         """Fit the base model and then train the correction on its residuals."""
-        from ...forecaster import Forecaster
+        from zukunft.forecaster import Forecaster
 
         base = Forecaster({"inner": self.base}).fit(panel, h, q)
         residuals = self.residual_panel(panel, base)

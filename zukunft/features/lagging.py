@@ -7,7 +7,8 @@ from collections.abc import Sequence
 
 import polars as pl
 
-from ..panel import Panel
+from zukunft.panel import Panel
+
 from .scaling import rolling_scale, rolling_source
 from .scopes import Feature, iter_features
 

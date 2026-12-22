@@ -10,10 +10,11 @@ import numpy as np
 import polars as pl
 from attrs import evolve, field, frozen, validators
 
-from ...features import feature_names, featurize, rebase
-from ...frames import expr_eq, name_tuple
-from ...panel import Panel
-from ..capabilities import Capabilities
+from zukunft.features import feature_names, featurize, rebase
+from zukunft.frames import expr_eq, name_tuple
+from zukunft.models.capabilities import Capabilities
+from zukunft.panel import Panel
+
 from .adapter import Configurable
 from .estimators import adapter
 from .fitted import FittedTabular
@@ -23,12 +24,13 @@ from .training import fit_groups
 if TYPE_CHECKING:
     from numpy.typing import DTypeLike
 
-    from ...features import Feature
-    from ...forecaster.engine import FittedModel
-    from ...panel import Roles
-    from ...splits import Split
-    from ...transforms import TransformStage
-    from ...uncertainty.sampling import PathSampler
+    from zukunft.features import Feature
+    from zukunft.forecaster.engine import FittedModel
+    from zukunft.panel import Roles
+    from zukunft.splits import Split
+    from zukunft.transforms import TransformStage
+    from zukunft.uncertainty.sampling import PathSampler
+
     from .adapter import Estimator
 
 
@@ -255,9 +257,9 @@ class Tabular:
         self, sampler: PathSampler, fit: FittedModel, base: pl.DataFrame
     ) -> pl.DataFrame:
         """Cache complete out-of-sample errors for each horizon and model."""
-        from ... import uncertainty
-        from ...evaluation import backtest
-        from ...splits import expanding
+        from zukunft import uncertainty
+        from zukunft.evaluation import backtest
+        from zukunft.splits import expanding
 
         f, name, p = sampler.fitted, sampler.name, sampler.panel
         label = f"{name}.paths"

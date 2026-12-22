@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..frames import Frame, collect
+from zukunft.frames import Frame, collect
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
 def with_actual[F: Frame](pred: F, panel: Panel) -> F:

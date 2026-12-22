@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING
 import polars as pl
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
+
     from . import Frame
 
 

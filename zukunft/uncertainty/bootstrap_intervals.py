@@ -9,7 +9,7 @@ from attrs import frozen
 from .base import Uncertainty
 
 if TYPE_CHECKING:
-    from ..models.dispatch import Trainable
+    from zukunft.models.dispatch import Trainable
 
 
 @frozen
@@ -26,8 +26,8 @@ class Bootstrap(Uncertainty):
 
     def check_model(self, name: str, model: Trainable) -> None:
         """Reject models without support for residual simulation."""
-        from ..models.dispatch import is_local
-        from ..models.tabular import Recursive
+        from zukunft.models.dispatch import is_local
+        from zukunft.models.tabular import Recursive
 
         if not (is_local(model) or isinstance(model, Recursive)):
             raise ValueError(f"{name} bootstrap requires a statistical or Recursive model")

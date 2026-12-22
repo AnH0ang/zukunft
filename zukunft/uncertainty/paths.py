@@ -8,14 +8,15 @@ from typing import TYPE_CHECKING, get_args
 import numpy as np
 import polars as pl
 
-from ..frames import identity, qname
-from ..frames.batches import series_batches
-from ..models.combined import BaseNamedModel
+from zukunft.frames import identity, qname
+from zukunft.frames.batches import series_batches
+from zukunft.models.combined import BaseNamedModel
+
 from .sampling import Dependence, ErrorDistribution, PathSampler
 
 if TYPE_CHECKING:
-    from ..forecaster import Fitted
-    from ..panel import Panel
+    from zukunft.forecaster import Fitted
+    from zukunft.panel import Panel
 
 
 def path_quantiles(pred: pl.DataFrame, paths: pl.DataFrame, q: tuple[float, ...]) -> pl.DataFrame:

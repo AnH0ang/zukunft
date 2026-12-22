@@ -9,8 +9,8 @@ from typing import ClassVar, Self
 import polars as pl
 from attrs import evolve, field, frozen
 
-from ..frames import name_tuple
-from ..panel import Length, Panel, steps
+from zukunft.frames import name_tuple
+from zukunft.panel import Length, Panel, steps
 
 
 def as_expressions(expr: pl.Expr | Sequence[pl.Expr]) -> tuple[pl.Expr, ...]:

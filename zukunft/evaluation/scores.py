@@ -7,13 +7,14 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from .. import metrics as mt
-from ..frames import Frame, Names, collect, name_tuple
-from ..metrics.inputs import MetricInputs
+from zukunft import metrics as mt
+from zukunft.frames import Frame, Names, collect, name_tuple
+from zukunft.metrics.inputs import MetricInputs
+
 from .joins import with_static
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
 def evaluate[F: Frame](

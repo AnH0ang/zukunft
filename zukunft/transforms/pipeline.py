@@ -6,7 +6,8 @@ from collections.abc import Mapping, Sequence
 
 import polars as pl
 
-from ..panel import Panel
+from zukunft.panel import Panel
+
 from .base import Stage
 from .custom_transform import Transform
 

@@ -12,7 +12,7 @@ from attrs import field, frozen
 from .capabilities import HasCapabilities
 
 if TYPE_CHECKING:
-    from ..panel import Roles
+    from zukunft.panel import Roles
 
 
 @frozen

@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, ClassVar, NamedTuple, Self
 
 from attrs import Attribute, evolve, field, frozen
 
-from ...panel import Panel, steps
-from ..capabilities import Capabilities, role_inputs
+from zukunft.models.capabilities import Capabilities, role_inputs
+from zukunft.panel import Panel, steps
 
 if TYPE_CHECKING:
-    from ...splits import Split
-    from ...transforms import TransformStage
+    from zukunft.splits import Split
+    from zukunft.transforms import TransformStage
+
     from .network import Network
     from .training import FittedNetwork
 

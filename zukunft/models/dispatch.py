@@ -6,7 +6,8 @@ import inspect
 from typing import TYPE_CHECKING, Any, TypeIs
 
 if TYPE_CHECKING:
-    from ..transforms import TransformStage
+    from zukunft.transforms import TransformStage
+
     from .combined import BaseNamedModel, BaseNestedModel
     from .contracts import GlobalModel, LocalModel
     from .expressions import Kernel

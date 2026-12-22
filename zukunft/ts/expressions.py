@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 
 import polars as pl
 
-from ..frames.plugins import numerical
+from zukunft.frames.plugins import numerical
 
 Column = str | pl.Expr
 ParamValue = float | str | Sequence[float] | None

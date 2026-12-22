@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING, Literal
 import polars as pl
 from polars.plugins import register_plugin_function
 
-from ...frames import qname
-from ...frames.plugins import PLUGIN_PATH
+from zukunft.frames import qname
+from zukunft.frames.plugins import PLUGIN_PATH
 
 if TYPE_CHECKING:
     from .base import Statistical

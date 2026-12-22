@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, Protocol
 import polars as pl
 from attrs import frozen
 
-from ...panel import Panel
-from ..capabilities import Capabilities
+from zukunft.models.capabilities import Capabilities
+from zukunft.panel import Panel
+
 from .base import _TARGET_ONLY, Pretrained, target_values
 from .outputs import ForecastArray, as_array, prediction_frame
 

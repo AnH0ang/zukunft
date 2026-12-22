@@ -6,11 +6,12 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..evaluation import with_actual
-from ..panel import offset
+from zukunft.evaluation import with_actual
+from zukunft.panel import offset
 
 if TYPE_CHECKING:
-    from ..models.dispatch import Model
+    from zukunft.models.dispatch import Model
+
     from .fitted import Fitted
 
 

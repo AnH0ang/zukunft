@@ -8,11 +8,12 @@ from typing import TypedDict, Unpack, overload
 
 import polars as pl
 
-from ..evaluation import with_actual
-from ..forecaster import Forecaster
-from ..frames import Frame, collect, identity
-from ..frames.output import finish
-from ..panel import Cutoff, Length, Panel
+from zukunft.evaluation import with_actual
+from zukunft.forecaster import Forecaster
+from zukunft.frames import Frame, collect, identity
+from zukunft.frames.output import finish
+from zukunft.panel import Cutoff, Length, Panel
+
 from .edits import Edits
 from .forecasts import predict
 

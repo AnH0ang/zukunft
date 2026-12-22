@@ -13,7 +13,7 @@ from . import Frame
 from .batches import series_batches
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
 @overload

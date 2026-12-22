@@ -5,8 +5,9 @@ from __future__ import annotations
 import polars as pl
 from attrs import field, frozen, validators
 
-from ..outliers import Detector
-from ..panel import Panel
+from zukunft.outliers import Detector
+from zukunft.panel import Panel
+
 from .pipeline import Stage
 
 __all__ = ["outliers"]

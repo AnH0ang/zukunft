@@ -7,7 +7,7 @@ from collections.abc import Hashable, Sequence
 import numpy as np
 import polars as pl
 
-from ...panel import Panel, steps
+from zukunft.panel import Panel, steps
 
 type GroupKey = tuple[Hashable, ...]
 

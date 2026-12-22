@@ -9,8 +9,9 @@ import numpy as np
 import polars as pl
 from attrs import frozen
 
-from ..frames import Frame, collect
-from ..panel import Panel
+from zukunft.frames import Frame, collect
+from zukunft.panel import Panel
+
 from .aggregation import Hierarchy, level_label
 
 if TYPE_CHECKING:

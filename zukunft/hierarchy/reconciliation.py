@@ -9,8 +9,9 @@ import numpy as np
 import polars as pl
 from attrs import evolve, field, frozen
 
-from ..frames import Frame, Names, collect, name_tuple, qcols
-from ..panel import Panel
+from zukunft.frames import Frame, Names, collect, name_tuple, qcols
+from zukunft.panel import Panel
+
 from .aggregation import Hierarchy
 from .forecasts import SummingMatrix, bottom_up, historical_totals
 from .projection import distribute, project_forecasts, shrink_covariance

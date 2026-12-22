@@ -9,28 +9,29 @@ from typing import TYPE_CHECKING, Self, TypedDict, Unpack, overload
 import polars as pl
 from attrs import evolve, field, frozen
 
-from .. import uncertainty as unc
-from ..features import has_across
-from ..frames import Frame
-from ..frames import quantiles as levels
-from ..frames.batches import subset
-from ..models.capabilities import inputs as model_inputs
-from ..models.combined import BaseNamedModel
-from ..models.dispatch import is_local, transforms
-from ..models.tabular import Tabular
-from ..panel import Length, Panel
-from ..preprocessing import Stage, preprocess
-from ..splits import Split, cv_split
-from ..transforms import plan_transforms
+from zukunft import uncertainty as unc
+from zukunft.features import has_across
+from zukunft.frames import Frame
+from zukunft.frames import quantiles as levels
+from zukunft.frames.batches import subset
+from zukunft.models.capabilities import inputs as model_inputs
+from zukunft.models.combined import BaseNamedModel
+from zukunft.models.dispatch import is_local, transforms
+from zukunft.models.tabular import Tabular
+from zukunft.panel import Length, Panel
+from zukunft.preprocessing import Stage, preprocess
+from zukunft.splits import Split, cv_split
+from zukunft.transforms import plan_transforms
+
 from .fitted import Fitted
 from .origin import horizon, prepare
 from .planning import Calibrated, FitPlan, inner_fits, order_models
 from .training import fit_models
 
 if TYPE_CHECKING:
-    from ..adjustments import Adjustment
-    from ..hierarchy import Reconciliation
-    from ..models.dispatch import Model, Trainable
+    from zukunft.adjustments import Adjustment
+    from zukunft.hierarchy import Reconciliation
+    from zukunft.models.dispatch import Model, Trainable
 
 
 class Settings(TypedDict, total=False):

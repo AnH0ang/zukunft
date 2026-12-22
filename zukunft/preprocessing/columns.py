@@ -5,7 +5,8 @@ from __future__ import annotations
 import polars as pl
 from attrs import field, frozen
 
-from ..panel import Panel
+from zukunft.panel import Panel
+
 from .pipeline import Stage
 
 __all__ = ["with_columns"]

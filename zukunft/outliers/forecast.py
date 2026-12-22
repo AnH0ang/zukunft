@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING
 import polars as pl
 from attrs import field, frozen
 
-from ..frames import qname
-from ..panel import Panel
+from zukunft.frames import qname
+from zukunft.panel import Panel
+
 from .detection import Detector
 
 if TYPE_CHECKING:
-    from ..tuning import Procedure
+    from zukunft.tuning import Procedure
 
 __all__ = ["model"]
 
@@ -29,8 +30,8 @@ class ModelDetector(Detector):
             raise ValueError("model detector requires two increasing quantiles in (0,1).")
 
     def bounds(self, panel: Panel) -> pl.LazyFrame:
-        from ..evaluation import backtest
-        from ..splits import expanding
+        from zukunft.evaluation import backtest
+        from zukunft.splits import expanding
 
         n = panel.profile()["length"].min()
         if not isinstance(n, int) or n < 3:

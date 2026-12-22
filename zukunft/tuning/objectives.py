@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 from attrs import frozen
 
-from ..evaluation import evaluate, iter_folds
-from ..forecaster import Forecaster
-from ..metrics import Metric
-from ..panel import Panel
-from ..splits import Split
+from zukunft.evaluation import evaluate, iter_folds
+from zukunft.forecaster import Forecaster
+from zukunft.metrics import Metric
+from zukunft.panel import Panel
+from zukunft.splits import Split
 
 if TYPE_CHECKING:
     from optuna.trial import BaseTrial

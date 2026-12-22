@@ -6,10 +6,10 @@ from collections.abc import Mapping, Sequence
 
 import polars as pl
 
-from ..forecaster import Fitted
-from ..models.capabilities import inputs as model_inputs
-from ..models.combined import BaseNamedModel
-from ..panel import Panel
+from zukunft.forecaster import Fitted
+from zukunft.models.capabilities import inputs as model_inputs
+from zukunft.models.combined import BaseNamedModel
+from zukunft.panel import Panel
 
 type Edits = Mapping[str, pl.Expr | float | int | str]
 type Scenarios = Mapping[str, Edits]

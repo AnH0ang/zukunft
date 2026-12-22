@@ -9,11 +9,11 @@ import numpy as np
 import polars as pl
 from attrs import define, field
 
-from ..panel import Panel
+from zukunft.panel import Panel
 
 if TYPE_CHECKING:
-    from ..forecaster import Fitted
-    from ..forecaster.engine import FittedModel
+    from zukunft.forecaster import Fitted
+    from zukunft.forecaster.engine import FittedModel
 
 
 Dependence = Literal["joint", "independent"]

@@ -5,8 +5,9 @@ from __future__ import annotations
 import polars as pl
 from attrs import frozen
 
-from ..panel import Names, Panel, resolve_names
-from ..panel.grid import add_rows
+from zukunft.panel import Names, Panel, resolve_names
+from zukunft.panel.grid import add_rows
+
 from .pipeline import Stage
 
 __all__ = ["fill_gaps", "impute"]

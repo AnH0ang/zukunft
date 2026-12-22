@@ -8,13 +8,15 @@ from typing import TYPE_CHECKING, ClassVar, Protocol, runtime_checkable
 
 import polars as pl
 
-from ..panel import Length, Panel, steps
-from ..splits import Split
+from zukunft.panel import Length, Panel, steps
+from zukunft.splits import Split
+
 from .origin import horizon
 
 if TYPE_CHECKING:
-    from ..models.dispatch import Model
-    from ..tuning import Procedure
+    from zukunft.models.dispatch import Model
+    from zukunft.tuning import Procedure
+
     from .procedure import Forecaster
 
 

@@ -8,8 +8,9 @@ from typing import Protocol
 import polars as pl
 from attrs import field, frozen
 
-from ..frames import expr_eq
-from ..panel import Panel
+from zukunft.frames import expr_eq
+from zukunft.panel import Panel
+
 from .base import Stage
 
 

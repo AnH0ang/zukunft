@@ -8,10 +8,11 @@ from typing import TYPE_CHECKING, TypedDict, Unpack
 import polars as pl
 from attrs import frozen
 
-from ..forecaster import Forecaster
-from ..metrics import Metric
-from ..panel import Panel
-from ..splits import Split
+from zukunft.forecaster import Forecaster
+from zukunft.metrics import Metric
+from zukunft.panel import Panel
+from zukunft.splits import Split
+
 from .objectives import Builder, objective
 
 if TYPE_CHECKING:

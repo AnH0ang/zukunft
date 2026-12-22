@@ -8,16 +8,17 @@ from typing import TYPE_CHECKING, overload
 
 import polars as pl
 
-from ..frames import Frame
-from ..frames.batches import subset
-from ..frames.output import finish, sink_batches
-from ..panel import Length, Panel, offset, steps
-from ..preprocessing import flags
-from ..splits import Split, expanding
+from zukunft.frames import Frame
+from zukunft.frames.batches import subset
+from zukunft.frames.output import finish, sink_batches
+from zukunft.panel import Length, Panel, offset, steps
+from zukunft.preprocessing import flags
+from zukunft.splits import Split, expanding
+
 from .joins import with_actual
 
 if TYPE_CHECKING:
-    from ..tuning import Procedure
+    from zukunft.tuning import Procedure
 
 
 def _training_panel(

@@ -1,6 +1,6 @@
 """Original model import paths for saved specifications."""
 
-from ..models.capabilities import Capabilities, HasCapabilities
-from ..models.contracts import GlobalModel, LocalModel
+from zukunft.models.capabilities import Capabilities, HasCapabilities
+from zukunft.models.contracts import GlobalModel, LocalModel
 
 __all__ = ["Capabilities", "HasCapabilities", "GlobalModel", "LocalModel"]

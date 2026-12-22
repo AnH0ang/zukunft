@@ -6,9 +6,9 @@ from collections.abc import Sequence
 
 import polars as pl
 
-from ..panel import Length, Panel, steps
-from ..panel.grid import future_rows
-from ..preprocessing import Stage, preprocess
+from zukunft.panel import Length, Panel, steps
+from zukunft.panel.grid import future_rows
+from zukunft.preprocessing import Stage, preprocess
 
 
 def horizon(h: Length, p: Panel) -> int:

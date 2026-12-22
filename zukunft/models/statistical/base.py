@@ -8,18 +8,19 @@ from typing import TYPE_CHECKING, ClassVar, Self
 import polars as pl
 from attrs import Attribute, asdict, evolve, field, filters, frozen
 
-from ...frames import name_tuple
-from ...frames import quantiles as normalize_quantiles
-from ...panel import Panel
-from ..capabilities import Capabilities
+from zukunft.frames import name_tuple
+from zukunft.frames import quantiles as normalize_quantiles
+from zukunft.models.capabilities import Capabilities
+from zukunft.panel import Panel
+
 from . import simulation
 from .kernels import Settings, forecast_plan, kernel_expr
 from .parameters import Durations, Lengths, normalize_lengths, period_size, resolve_lengths
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import FittedModel
-    from ...transforms import TransformStage
-    from ...uncertainty.sampling import PathSampler
+    from zukunft.forecaster.engine import FittedModel
+    from zukunft.transforms import TransformStage
+    from zukunft.uncertainty.sampling import PathSampler
 
 _KERNEL_FIELDS = filters.exclude("season", "transforms", "known")
 

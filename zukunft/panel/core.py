@@ -21,8 +21,8 @@ from .frequency import (
 from .roles import Names, Roles, check_columns, resolve_names, resolve_offsets
 
 if TYPE_CHECKING:
-    from ..features import Feature
-    from ..hierarchy import Aggregation, Hierarchy
+    from zukunft.features import Feature
+    from zukunft.hierarchy import Aggregation, Hierarchy
 
 
 class PanelChanges(TypedDict, total=False):
@@ -284,7 +284,7 @@ class Panel:
 
     def featurize(self, features: Sequence[Feature], step: Length = 1) -> pl.LazyFrame:
         """Build the role-safe feature frame with lags clamped at step."""
-        from ..features import featurize
+        from zukunft.features import featurize
 
         return featurize(self, features, step=step)
 

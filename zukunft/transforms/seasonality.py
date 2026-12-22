@@ -5,7 +5,8 @@ from __future__ import annotations
 import polars as pl
 from attrs import frozen
 
-from ..panel import Length, Panel, step_distance, steps
+from zukunft.panel import Length, Panel, step_distance, steps
+
 from .base import BasePointTransform, training_history
 
 

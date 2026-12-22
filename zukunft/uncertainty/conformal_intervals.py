@@ -10,14 +10,15 @@ import numpy as np
 import polars as pl
 from attrs import field, frozen, validators
 
-from ..frames import Names, name_tuple, qname
+from zukunft.frames import Names, name_tuple, qname
+
 from .base import Uncertainty, point_only
 from .sampling import sample_frame
 
 if TYPE_CHECKING:
-    from ..forecaster import Fitted, Forecaster
-    from ..panel import Panel
-    from ..splits import Split
+    from zukunft.forecaster import Fitted, Forecaster
+    from zukunft.panel import Panel
+    from zukunft.splits import Split
 
 
 def series_scales(p: Panel) -> pl.DataFrame:

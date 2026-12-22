@@ -9,8 +9,9 @@ import numpy as np
 import polars as pl
 from attrs import define, field
 
-from ...frames import qname
-from ...panel import Panel
+from zukunft.frames import qname
+from zukunft.panel import Panel
+
 from .estimators import Encoder, adapter
 from .frames import GroupKey, partition_groups, validate_finite
 

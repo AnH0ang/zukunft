@@ -8,14 +8,15 @@ from typing import TYPE_CHECKING, TypedDict, Unpack, overload
 
 import polars as pl
 
-from ..forecaster import Fitted
-from ..frames import Frame
-from ..frames.output import finish
-from ..panel import Length, steps
+from zukunft.forecaster import Fitted
+from zukunft.frames import Frame
+from zukunft.frames.output import finish
+from zukunft.panel import Length, steps
+
 from .edits import Scenarios, edit_panel
 
 if TYPE_CHECKING:
-    from ..uncertainty.sampling import Dependence, ErrorDistribution
+    from zukunft.uncertainty.sampling import Dependence, ErrorDistribution
 
 
 class Sampling(TypedDict, total=False):

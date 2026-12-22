@@ -6,14 +6,16 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..evaluation import backtest
-from ..models.combined import BaseNamedModel
-from ..panel import steps
+from zukunft.evaluation import backtest
+from zukunft.models.combined import BaseNamedModel
+from zukunft.panel import steps
+
 from .engine import FittedModel
 from .reports import fit_report
 
 if TYPE_CHECKING:
-    from ..models.dispatch import Trainable
+    from zukunft.models.dispatch import Trainable
+
     from .fitted import Fitted
 
 

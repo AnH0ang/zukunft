@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import polars as pl
 
-from ..frames.batches import batch_size, history, partitions, training_rows
-from ..models.capabilities import inputs
-from ..models.dispatch import LocalSpec, is_frame_model
-from ..models.expressions import Kernel
-from ..panel import Panel
+from zukunft.frames.batches import batch_size, history, partitions, training_rows
+from zukunft.models.capabilities import inputs
+from zukunft.models.dispatch import LocalSpec, is_frame_model
+from zukunft.models.expressions import Kernel
+from zukunft.panel import Panel
 
 
 def fit_local(model: LocalSpec, panel: Panel, h: int, q: tuple[float, ...]) -> pl.DataFrame:

@@ -24,6 +24,9 @@ include a specific integration before running `just test`.
 
 The package root in `zukunft/` exposes the main forecasting concepts.
 Keep supporting code with the operation it serves.
+Use single-dot imports for siblings, such as `from .kernels import kernel_expr`.
+Use absolute imports across packages, such as `from zukunft.panel import Panel`.
+Ruff's `TID252` rule rejects imports that start with two or more dots.
 
 | Package | Where to start |
 | --- | --- |

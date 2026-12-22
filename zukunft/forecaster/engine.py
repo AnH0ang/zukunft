@@ -7,13 +7,14 @@ from typing import Any
 import polars as pl
 from attrs import define
 
-from ..frames.batches import history, partitions, restrict, subset
-from ..models.capabilities import inputs
-from ..models.combined import BaseNestedModel
-from ..models.contracts import Batch
-from ..models.dispatch import Trainable, is_frame_model, is_local, is_panel_model, transforms
-from ..panel import Panel
-from ..transforms import apply_transforms, fit_transforms, invert_transforms, smearing
+from zukunft.frames.batches import history, partitions, restrict, subset
+from zukunft.models.capabilities import inputs
+from zukunft.models.combined import BaseNestedModel
+from zukunft.models.contracts import Batch
+from zukunft.models.dispatch import Trainable, is_frame_model, is_local, is_panel_model, transforms
+from zukunft.panel import Panel
+from zukunft.transforms import apply_transforms, fit_transforms, invert_transforms, smearing
+
 from .local import fit_local, predict_local
 
 

@@ -9,17 +9,18 @@ from typing import TYPE_CHECKING, Literal, TypedDict, Unpack, overload
 import polars as pl
 from attrs import define, frozen
 
-from ..forecaster import Fitted, Forecaster
-from ..forecaster.planning import FitPlan
-from ..frames import Frame
-from ..frames.batches import restrict
-from ..frames.output import finish
-from ..panel import Length, Panel
+from zukunft.forecaster import Fitted, Forecaster
+from zukunft.forecaster.planning import FitPlan
+from zukunft.frames import Frame
+from zukunft.frames.batches import restrict
+from zukunft.frames.output import finish
+from zukunft.panel import Length, Panel
+
 from .procedure import BaseProcedure
 from .tuned import Tuned
 
 if TYPE_CHECKING:
-    from ..uncertainty.sampling import Dependence, ErrorDistribution
+    from zukunft.uncertainty.sampling import Dependence, ErrorDistribution
 
 type Procedure = Forecaster | Tuned | Routed
 type Rule = tuple[pl.Expr, Procedure]

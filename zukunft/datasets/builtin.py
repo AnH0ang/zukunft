@@ -7,7 +7,8 @@ from datetime import date, datetime
 import numpy as np
 import polars as pl
 
-from ..panel import offset
+from zukunft.panel import offset
+
 from .bundle import Dataset, make_bundle
 
 

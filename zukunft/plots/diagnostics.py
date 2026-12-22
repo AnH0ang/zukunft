@@ -6,16 +6,17 @@ from typing import TYPE_CHECKING, Unpack
 
 import polars as pl
 
-from .. import metrics
-from ..evaluation import evaluate
-from ..frames import Frame, Names, qcols
+from zukunft import metrics
+from zukunft.evaluation import evaluate
+from zukunft.frames import Frame, Names, qcols
+
 from .charts import altair, axis, bars, chart, line, series_color, trajectory
 from .data import ForecastData, PlotOptions, Selection, plot_data, require
 
 if TYPE_CHECKING:
     from altair import Chart, TopLevelMixin
 
-    from ..forecaster import Fitted
+    from zukunft.forecaster import Fitted
 
 
 def importance(data: Frame | Fitted, **options: Unpack[PlotOptions]) -> Chart:

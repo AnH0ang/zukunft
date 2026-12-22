@@ -9,20 +9,22 @@ from typing import TYPE_CHECKING, overload
 import polars as pl
 from attrs import define, evolve, field
 
-from ..evaluation import with_static
-from ..frames import Frame, qname
-from ..frames import quantiles as levels
-from ..frames.batches import batch_size, subset
-from ..frames.output import finish, sink_batches
-from ..models.combined import BaseNamedModel
-from ..panel import Length, Panel
+from zukunft.evaluation import with_static
+from zukunft.frames import Frame, qname
+from zukunft.frames import quantiles as levels
+from zukunft.frames.batches import batch_size, subset
+from zukunft.frames.output import finish, sink_batches
+from zukunft.models.combined import BaseNamedModel
+from zukunft.panel import Length, Panel
+
 from . import persistence, prediction, reports
 from .engine import FittedModel
 from .origin import future_grid, horizon, missing, prepare
 
 if TYPE_CHECKING:
-    from ..models.tabular.adapter import Predictor
-    from ..uncertainty.sampling import Dependence, ErrorDistribution
+    from zukunft.models.tabular.adapter import Predictor
+    from zukunft.uncertainty.sampling import Dependence, ErrorDistribution
+
     from .procedure import Forecaster
 
 
@@ -204,7 +206,7 @@ class Fitted:
         pred = self.predict_raw(p, n, model_q, data is not None, where=model_filter)
         pred = self.adjust(pred, p)
         if q and (method._path_intervals or reconcile):
-            from ..uncertainty.paths import path_quantiles
+            from zukunft.uncertainty.paths import path_quantiles
 
             paths = self.sample(method.n, h=n, data=data)
             pred = path_quantiles(pred, paths, q)
@@ -252,7 +254,7 @@ class Fitted:
         data: Panel | None = None,
     ) -> Frame:
         """Simulate reproducible joint or independent forecast paths."""
-        from ..uncertainty.paths import sample
+        from zukunft.uncertainty.paths import sample
 
         panel = self._history if data is None else prepare(data, self.spec.preprocessing)[0]
         batches = sample(

@@ -7,8 +7,9 @@ from abc import abstractmethod
 import polars as pl
 from attrs import Attribute, field, frozen
 
-from ..frames.plugins import numerical
-from ..panel import Length, Panel, steps
+from zukunft.frames.plugins import numerical
+from zukunft.panel import Length, Panel, steps
+
 from .detection import Detector
 
 __all__ = ["hampel", "zscore", "stl"]

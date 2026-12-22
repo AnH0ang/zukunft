@@ -7,10 +7,10 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..frames import Frame, identity, qcols, quantiles
+from zukunft.frames import Frame, identity, qcols, quantiles
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
 class MetricInputs:
@@ -39,7 +39,7 @@ class MetricInputs:
 
     def scale(self, name: str, season: int | str, error: Callable[[pl.Expr], pl.Expr]) -> pl.Expr:
         """Join the mean seasonal error for each series through each forecast cutoff."""
-        from ..panel import steps
+        from zukunft.panel import steps
 
         panel = self.panel
         if panel is None:

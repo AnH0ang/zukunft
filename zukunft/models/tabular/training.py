@@ -10,14 +10,15 @@ from typing import TYPE_CHECKING
 import numpy as np
 import polars as pl
 
-from ...features import select_relevant
-from ...panel import steps
+from zukunft.features import select_relevant
+from zukunft.panel import steps
+
 from .estimators import Encoder, fit_estimator
 from .fitted import EstimatorSet, FittedTabular
 from .frames import partition_groups, positive_steps, validate_finite
 
 if TYPE_CHECKING:
-    from ...splits import Split
+    from zukunft.splits import Split
 
 
 def _validation_masks(

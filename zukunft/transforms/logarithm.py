@@ -7,7 +7,8 @@ from collections.abc import Callable, Sequence
 import polars as pl
 from attrs import field, frozen, validators
 
-from ..panel import Names, Panel
+from zukunft.panel import Names, Panel
+
 from .base import Stage
 from .pipeline import TransformStage
 

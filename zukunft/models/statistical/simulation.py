@@ -7,13 +7,15 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ...frames.batches import history, restrict
-from ...transforms import apply_transforms, invert_transforms
+from zukunft.frames.batches import history, restrict
+from zukunft.transforms import apply_transforms, invert_transforms
+
 from .kernels import Settings, kernel_expr
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import FittedModel
-    from ...uncertainty.sampling import PathSampler
+    from zukunft.forecaster.engine import FittedModel
+    from zukunft.uncertainty.sampling import PathSampler
+
     from .base import Statistical
 
 

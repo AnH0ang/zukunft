@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING, ClassVar, Self
 import polars as pl
 from attrs import evolve, frozen
 
-from ..frames import quantiles
+from zukunft.frames import quantiles
 
 if TYPE_CHECKING:
-    from ..forecaster import Fitted
-    from ..models.dispatch import Trainable
-    from ..panel import Panel
+    from zukunft.forecaster import Fitted
+    from zukunft.models.dispatch import Trainable
+    from zukunft.panel import Panel
 
 
 def interval(*widths: float) -> list[float]:

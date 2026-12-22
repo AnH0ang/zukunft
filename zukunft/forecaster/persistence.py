@@ -15,7 +15,7 @@ from urllib.parse import quote
 import numpy as np
 import polars as pl
 
-from ..models.serialization import (
+from zukunft.models.serialization import (
     BoosterReference,
     NetworkReference,
     load_native,
@@ -35,7 +35,7 @@ def version_stamp() -> dict[str, str]:
     """Record the runtime and package versions used to write the snapshot."""
     import scipy
 
-    from .. import __version__
+    from zukunft import __version__
 
     versions = {
         "format": _FORMAT,

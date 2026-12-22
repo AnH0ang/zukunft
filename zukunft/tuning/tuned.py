@@ -7,11 +7,12 @@ from typing import Self, TypedDict, Unpack
 
 from attrs import evolve, frozen
 
-from ..forecaster import Fitted
-from ..forecaster.planning import FitPlan, inner_fits
-from ..metrics import Metric
-from ..panel import Length, Panel, steps
-from ..splits import Split, cv_split
+from zukunft.forecaster import Fitted
+from zukunft.forecaster.planning import FitPlan, inner_fits
+from zukunft.metrics import Metric
+from zukunft.panel import Length, Panel, steps
+from zukunft.splits import Split, cv_split
+
 from .objectives import Builder
 from .procedure import BaseProcedure
 from .study import tune

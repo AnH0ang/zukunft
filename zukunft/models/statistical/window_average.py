@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from attrs import Attribute, field, frozen
 
-from ...panel import Length, steps
+from zukunft.panel import Length, steps
+
 from .base import Statistical
 from .parameters import Durations, period_size, positive_integer
 

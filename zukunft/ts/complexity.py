@@ -6,7 +6,8 @@ from collections.abc import Sequence
 
 import polars as pl
 
-from ..frames.plugins import numerical
+from zukunft.frames.plugins import numerical
+
 from .expressions import Column, Params, calculate, feature_alias, input_expr, kernel_expr
 
 

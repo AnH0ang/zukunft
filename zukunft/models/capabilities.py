@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Protocol, Self, TypeIs
 from attrs import evolve, frozen
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
 @frozen

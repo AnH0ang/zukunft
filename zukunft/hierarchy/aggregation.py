@@ -9,8 +9,8 @@ from typing import Literal, get_args
 import polars as pl
 from attrs import frozen
 
-from ..frames import name_tuple
-from ..panel import Panel
+from zukunft.frames import name_tuple
+from zukunft.panel import Panel
 
 __all__ = ["Hierarchy"]
 

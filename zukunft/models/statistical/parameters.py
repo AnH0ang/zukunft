@@ -6,7 +6,7 @@ from collections.abc import Sequence
 
 from attrs import Attribute
 
-from ...panel import Length, parse_duration, steps
+from zukunft.panel import Length, parse_duration, steps
 
 type Lengths = Length | tuple[Length, ...]
 type Durations = dict[str, int | tuple[int, ...]]

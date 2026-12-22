@@ -8,7 +8,7 @@ from typing import ClassVar, Self
 import polars as pl
 from attrs import evolve, frozen
 
-from ..panel import Panel
+from zukunft.panel import Panel
 
 __all__ = ["detect"]
 

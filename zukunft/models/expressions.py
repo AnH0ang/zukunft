@@ -11,8 +11,8 @@ from attrs import evolve, field, frozen
 from .capabilities import Capabilities
 
 if TYPE_CHECKING:
-    from ..panel import Panel
-    from ..transforms import TransformStage
+    from zukunft.panel import Panel
+    from zukunft.transforms import TransformStage
 
 FitExpr = Callable[[pl.Expr, list[pl.Expr] | None], pl.Expr]
 PredictExpr = Callable[[pl.Expr, int, list[pl.Expr] | None], pl.Expr]

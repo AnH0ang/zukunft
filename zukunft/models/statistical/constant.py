@@ -11,8 +11,8 @@ from attrs import Attribute, field, frozen
 from .base import Statistical
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import FittedModel
-    from ...uncertainty.sampling import PathSampler
+    from zukunft.forecaster.engine import FittedModel
+    from zukunft.uncertainty.sampling import PathSampler
 
 
 @frozen

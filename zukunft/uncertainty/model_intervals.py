@@ -9,8 +9,8 @@ from attrs import frozen
 from .base import Uncertainty
 
 if TYPE_CHECKING:
-    from ..forecaster import Fitted
-    from ..models.dispatch import Trainable
+    from zukunft.forecaster import Fitted
+    from zukunft.models.dispatch import Trainable
 
 
 @frozen
@@ -47,7 +47,7 @@ class QuantileRegression(Uncertainty):
 
     def check_model(self, name: str, model: Trainable) -> None:
         """Require a direct estimator with a quantile objective."""
-        from ..models.tabular import Direct
+        from zukunft.models.tabular import Direct
 
         if not isinstance(model, Direct):
             raise ValueError(f"{name} quantile_regression requires Direct")

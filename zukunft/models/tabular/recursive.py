@@ -9,17 +9,18 @@ import numpy as np
 import polars as pl
 from attrs import field, frozen, validators
 
-from ...features import RecursiveFeatures, featurize, lag_names
-from ...panel import Panel
-from ..capabilities import Capabilities
+from zukunft.features import RecursiveFeatures, featurize, lag_names
+from zukunft.models.capabilities import Capabilities
+from zukunft.panel import Panel
+
 from .base import Tabular
 from .estimators import adapter
 from .fitted import EstimatorSet, FittedTabular
 from .frames import positive_steps, training_grid, validate_finite
 
 if TYPE_CHECKING:
-    from ...forecaster.engine import FittedModel
-    from ...uncertainty.sampling import PathSampler
+    from zukunft.forecaster.engine import FittedModel
+    from zukunft.uncertainty.sampling import PathSampler
 
 
 def _same_values(full: pl.Series, tail: pl.Series) -> bool:

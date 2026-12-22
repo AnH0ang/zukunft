@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 
 import polars as pl
 
-from ..frames import qcols
-from ..frames.batches import subset
+from zukunft.frames import qcols
+from zukunft.frames.batches import subset
 
 if TYPE_CHECKING:
-    from ..panel import Panel
+    from zukunft.panel import Panel
 
 
 def align(

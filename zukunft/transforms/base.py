@@ -9,8 +9,8 @@ from typing import ClassVar, Self
 import polars as pl
 from attrs import evolve, field, frozen
 
-from ..frames import name_tuple, qcols
-from ..panel import Names, Panel, resolve_names
+from zukunft.frames import name_tuple, qcols
+from zukunft.panel import Names, Panel, resolve_names
 
 
 def training_history(p: Panel) -> pl.LazyFrame:

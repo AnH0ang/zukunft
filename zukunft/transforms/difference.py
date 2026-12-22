@@ -5,8 +5,9 @@ from __future__ import annotations
 import polars as pl
 from attrs import frozen
 
-from ..frames.plugins import numerical
-from ..panel import Length, Panel, step_distance, steps
+from zukunft.frames.plugins import numerical
+from zukunft.panel import Length, Panel, step_distance, steps
+
 from .base import Stage
 
 

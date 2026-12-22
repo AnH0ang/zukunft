@@ -7,8 +7,8 @@ from typing import TypedDict, Unpack
 import polars as pl
 from attrs import field, frozen
 
-from .. import metrics
-from ..panel import Panel, offset
+from zukunft import metrics
+from zukunft.panel import Panel, offset
 
 
 class Metadata(TypedDict, total=False):

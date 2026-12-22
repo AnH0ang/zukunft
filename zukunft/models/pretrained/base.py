@@ -13,11 +13,11 @@ import numpy as np
 import polars as pl
 from attrs import define, evolve, field, frozen
 
-from ...panel import Panel, steps
-from ..capabilities import Capabilities, role_inputs
+from zukunft.models.capabilities import Capabilities, role_inputs
+from zukunft.panel import Panel, steps
 
 if TYPE_CHECKING:
-    from ...transforms import TransformStage
+    from zukunft.transforms import TransformStage
 
 _TARGET_ONLY = Capabilities(
     static=False, known=False, observed=False, quantiles=True, requires_h=False

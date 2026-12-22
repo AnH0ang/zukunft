@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, overload
 
 import polars as pl
 
-from ..forecaster import Fitted
-from ..frames import Frame
-from ..panel import Length, Panel
+from zukunft.forecaster import Fitted
+from zukunft.frames import Frame
+from zukunft.panel import Length, Panel
 
 if TYPE_CHECKING:
     from .routing import Routes
