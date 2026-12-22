@@ -76,10 +76,11 @@ test *args: test-rust
 test-rust *args:
     cargo test --workspace --locked "$@"
 
+# pytest-sugar 1.1.1 crashes on pytest 9.2's verbose terminal reports.
 [group("Test")]
 [doc("Run the Python suite without benchmarks")]
 test-python *args:
-    uv run --no-sync pytest -vv --show-capture=no --tb=line "$@"
+    uv run --no-sync pytest -p no:sugar -vv --show-capture=no --tb=line "$@"
 
 [group("Test")]
 [doc("Run ASV benchmarks once without saving results")]
