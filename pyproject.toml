@@ -64,10 +64,20 @@ reference = [
     "utilsforecast",
     "neuralforecast",
 ]
-benchmark = [
+benchmark-tools = [
+    "pytest>=8",
     "pytest-benchmark>=5",
     "pytest-codspeed>=5.1",
-    { include-group = "reference" },
+]
+benchmark = [
+    { include-group = "benchmark-tools" },
+    "statsforecast",
+    "mlforecast",
+    "lightgbm>=4",
+    "tsfresh",
+    "neuralforecast",
+    "torch>=2.5",
+    "lightning>=2.5",
 ]
 
 [tool.maturin]
@@ -97,7 +107,8 @@ replace = '__version__ = "{new_version}"'
 [tool.pytest.ini_options]
 pythonpath = ["."]
 testpaths = ["tests"]
-addopts = "-ra --strict-markers --import-mode=importlib"
+addopts = "-ra --strict-markers --import-mode=importlib -m 'not benchmark'"
+markers = ["benchmark: measure performance with pytest-benchmark or CodSpeed"]
 
 [tool.ruff]
 line-length = 100

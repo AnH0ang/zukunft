@@ -1,39 +1,63 @@
 # Benchmarks
 
-From the repository root, install the comparison libraries and build the
-optimized Rust extension. If you already ran `just sync`, skip the first command.
+The [comparisons](comparisons) time the same workloads in zukunft and other
+libraries. The [tasks](tasks) isolate individual zukunft operations. Both suites
+use `@pytest.mark.benchmark`. Plain `pytest` and coverage runs deselect them.
+
+## Run locally
+
+From the repository root, install the locked dependencies and build the release
+extension. If you already ran `just sync`, skip the first command.
 
 ```sh
-uv sync --locked --no-install-project --group benchmark --extra gbm --extra torch
+uv sync --locked --no-install-project --group benchmark
 just build-release
 just benchmark
 ```
 
-`just benchmark` runs [pytest-benchmark](https://pytest-benchmark.readthedocs.io/en/latest/usage.html)
-and accepts pytest options. Both plugins time each case once, with no warm-up
-or calibration. The regular test and coverage runs skip this directory.
+For tasks alone, replace `--group benchmark` with `--group benchmark-tools`
+and run `just benchmark -k tasks`. This avoids installing the comparison libraries.
 
 ```sh
-just benchmark --benchmark-disable    # Check each case once without timing
-just benchmark -k AutoTheta           # Measure both libraries at both panel sizes
-just benchmark --codspeed -k nhits    # Exercise pytest-codspeed locally
+just benchmark -k comparisons
+just benchmark -k 'AutoTheta and backtest'
+just benchmark --benchmark-disable
+just benchmark --benchmark-json=results.json
+just benchmark --codspeed --codspeed-warmup-time=0.1 --codspeed-max-time=1
 ```
 
-Use the `measure` fixture to time a callable. Keep dataset generation, conversions
-and model setup outside the call. Check the returned result after measurement.
-Use stable names for libraries, models and input sizes so CodSpeed can match
-cases across commits.
-See the [workloads](../../docs/benchmarks/results.md) for the comparison settings.
+The recipe selects `pytest tests/benchmarks -m benchmark`, limits worker pools
+before imports and groups local timings by operation and parameters.
+`--benchmark-disable` checks each case once without timing it. The JSON report
+includes MAE and RMSE in `extra_info` for each forecast and backtest. The
+`--codspeed` command writes local timings under `.codspeed/`.
 
-## Results on CodSpeed
+## Add a case
 
-The [CodSpeed workflow](../../.github/workflows/codspeed.yml) uploads elapsed
-times to the [dashboard](https://app.codspeed.io/AnH0ang/zukunft).
-Pushes to `main` establish
-the baseline for pull requests. A manual run on `main` can seed the baseline.
-Local pytest runs stay on your machine.
+Following [functime's benchmarks](https://github.com/functime-org/functime/blob/main/tests/test_benchmarks.py),
+give each implementation its own test. Use the same
+`@pytest.mark.benchmark(group="...")` and fixture parameters for both sides.
+Keep paths, function names and parameter IDs stable so CodSpeed can match runs.
+Import optional libraries inside fixtures or tests so core collection stays independent.
 
-For a new repository, import it through [CodSpeed settings](https://app.codspeed.io/settings)
-and grant the CodSpeed GitHub App access. The workflow uses
-[GitHub OIDC](https://codspeed.io/docs/integrations/ci/github-actions/configuration)
-for uploads, so it needs no stored API token.
+Prepare inputs and conversions before calling `benchmark`. Put the full operation
+inside the call, including `.collect()` for lazy queries. Each repetition must
+perform the work again. Check the returned values after timing. Use the
+`score` fixture for forecast comparisons so either side can run on its own.
+
+## CI and CodSpeed
+
+The [workflow](../../.github/workflows/codspeed.yml) runs both suites on changes
+to the package, Rust crates, benchmark code, dependencies or build configuration.
+It runs on ready pull requests targeting `main`, on pushes to `main` and on manual
+dispatch. New PR commits cancel superseded runs.
+
+The job has 15 minutes for installation, the release build, measurement and upload.
+CodSpeed targets 0.1 seconds of warm-up and one second of measurement per case.
+A slow fit can exceed that target because each call runs to completion.
+Check the slowest cases in the job log when expanding the suite.
+
+The action authenticates with [GitHub OIDC](https://codspeed.io/docs/integrations/ci/github-actions/configuration)
+and uploads wall times to [CodSpeed](https://app.codspeed.io/AnH0ang/zukunft).
+A run on `main` establishes a baseline for new benchmark IDs.
+See the [workload descriptions](../../docs/benchmarks/results.md) for comparison settings.
