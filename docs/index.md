@@ -37,6 +37,7 @@ becomes point forecasts, intervals and simulated paths.
 
 - [Choose dependencies](reference/dependencies.md) for a model family.
 - [Inspect a dataset](how-to/datasets.ipynb) and keep its evaluation period fixed.
+- [Rebuild the top three VN1 ensembles](tutorials/vn1.ipynb) and compare them with the submitted forecasts.
 - [Understand column availability](explanation/availability.md) before deriving predictors.
 - [Build a feature plan](how-to/features.ipynb) with lags, calendars and summaries.
 - [Select time-series features](how-to/calculators.ipynb) and [compare outlier detectors](how-to/detectors.ipynb).
@@ -47,6 +48,7 @@ becomes point forecasts, intervals and simulated paths.
 - [Interpret intervals and trajectories](explanation/uncertainty.md) when forecasting totals.
 - [Compare runtimes across libraries and commits](benchmarks/results.md).
 
-The tutorials run on small panels. The how-to guides cover specific production
-tasks. See the [execution model](explanation/execution.md) for the relationship
-between cutoff dates, fitting and evaluation.
+Most tutorials run on small panels. The VN1 tutorial uses all 15,053 series
+and downloads the competition archive on the first run. The how-to guides
+cover specific production tasks. See the [execution model](explanation/execution.md)
+for the relationship between cutoff dates, fitting and evaluation.

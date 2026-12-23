@@ -17,6 +17,7 @@ nav = [
     "tutorials/intervals.ipynb",
     "tutorials/hierarchies.ipynb",
     "tutorials/scenarios.ipynb",
+    "tutorials/vn1.ipynb",
   ] },
   { "How-to guides" = [
     "how-to/datasets.ipynb",
