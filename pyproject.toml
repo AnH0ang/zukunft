@@ -52,8 +52,7 @@ docs = [
     "mkdocs-jupyter",
     "mkdocstrings[python]",
     "ipykernel",
-    "nbclient",
-    "nbformat",
+    "nbconvert",
 ]
 reference = [
     "statsforecast",

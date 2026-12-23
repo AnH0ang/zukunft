@@ -24,10 +24,9 @@ site. Both `just docs-build` and `just docs-serve` render saved notebook outputs
 without running any cells.
 
 After `just sync`, run `just docs-notebooks docs/tutorials/backtesting.ipynb`
-to refresh one notebook or `just docs-notebooks` to refresh them all. The
-command saves each notebook in place after it finishes successfully. It
-prints standard error to the terminal so local paths and training logs stay
-out of the results. Review and commit the updated `.ipynb` files.
+to refresh one notebook or `just docs-notebooks` to refresh them all. Both
+commands use `jupyter nbconvert --execute --inplace`. Check the saved outputs
+for local paths and training logs before committing the updated `.ipynb` files.
 
 ## Pull request checks
 
