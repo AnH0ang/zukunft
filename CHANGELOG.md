@@ -9,8 +9,6 @@
   ARDL and STLForecast with Rust kernels.
 - Added ARAR, BATS, Prophet, three Arps decline models, MAPA, STLForecaster,
   ThetaModular, CurveFit, ForecastKnownValues and SklearnModel.
-  See the [forecasting library comparison](docs/reference/forecasting-libraries.md)
-  for installation options, model names and differences.
 - Added Linear, DLinear, RBF and SCINet networks, direct-recursive regression
   and horizon-specific feature selection for direct forecasts.
 - Added 19 forecast scores, KPSS, Ljung–Box and Box–Pierce diagnostics,

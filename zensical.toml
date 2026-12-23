@@ -65,7 +65,6 @@ nav = [
     "reference/index.md",
     "reference/schemas.md",
     "reference/models.md",
-    "reference/forecasting-libraries.md",
     "reference/glossary.md",
   ] },
   { "API reference" = [

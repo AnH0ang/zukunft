@@ -111,7 +111,6 @@ from a Polars frame](https://anh0ang.github.io/zukunft/getting-started/your-data
 ## Explore the documentation
 
 - [Make a first forecast](https://anh0ang.github.io/zukunft/getting-started/first-forecast/) and plot it against the observations.
-- [Find equivalents for sktime, statsmodels, and Nixtla forecasts](https://anh0ang.github.io/zukunft/reference/forecasting-libraries/).
 - [Compare direct and recursive LightGBM forecasts](https://anh0ang.github.io/zukunft/tutorials/tabular/) on M4 Hourly.
 - [Train a quantile network](https://anh0ang.github.io/zukunft/tutorials/neural/) and measure coverage.
 - [Reconcile tourism forecasts](https://anh0ang.github.io/zukunft/tutorials/hierarchies/) so travel purposes add up to the national total.

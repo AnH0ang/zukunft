@@ -4,8 +4,7 @@ Select a class to see its parameters and defaults. Use `fc.inputs(panel)`
 to check the columns a model reads from your data. The tables list the
 interval methods available in addition to
 [conformal calibration](../explanation/uncertainty.md#calibration-pools).
-See [installation options](dependencies.md) for required extras or
-[look up a model from another forecasting library](forecasting-libraries.md).
+See [installation options](dependencies.md) for required extras.
 
 ## Statistical models
 

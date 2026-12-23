@@ -11,7 +11,6 @@ and methods. The [glossary](glossary.md) defines forecasting terms.
 | Dataset metadata, training views, and test frames | [Datasets](api/datasets.md) |
 | Series keys, time, target, and frequency | [Panel](api/zukunft.md#zukunft.Panel) |
 | Supported inputs and prediction intervals by model | [Model catalog](models.md) |
-| Equivalents in sktime, statsmodels and Nixtla | [Forecasting libraries](forecasting-libraries.md) |
 | Forecast horizon, fallback models, and adjustments | [Forecaster](api/zukunft.md#zukunft.Forecaster) |
 | Prediction, sampling, and saved parameters | [Fitted](api/zukunft.md#zukunft.Fitted) |
 
