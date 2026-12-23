@@ -1,54 +1,47 @@
-# Feature guide
+# Guide and reference index
 
-Use the [public API directory](api/index.md) to look up a function, class,
-property or method. Start with the [first forecast](../getting-started/first-forecast.ipynb)
-to run a complete example on the bundled monthly passenger series.
-The [installation guide](dependencies.md) lists the optional packages.
+Find a worked example and the corresponding Python API by task.
+For a list of modules, see the [API reference](api/index.md).
+For the columns a method returns, see [DataFrame schemas](schemas.md).
 
 ## Prepare a panel
 
-| Task | Working example | Reference |
+| Task | Guide | API |
 | --- | --- | --- |
-| Load competition data, generate a test panel or inspect the split | [Datasets](../how-to/datasets.ipynb) | [Dataset catalogue and loaders](api/datasets.md) |
-| Define keys, timestamps, targets and column roles | [Availability](../how-to/availability.ipynb) | [Panel](api/zukunft.md#zukunft.Panel), [Roles](api/zukunft.md#zukunft.Roles) |
-| Validate a grid, profile historical data or locate missing values | [Data quality](../how-to/quality.ipynb) | [Validation](api/zukunft.md#zukunft.Panel.validate), [profile](api/zukunft.md#zukunft.Panel.profile) |
-| Flag outliers by level, seasonal residuals or local behavior | [Detectors](../how-to/detectors.ipynb) | [Outlier detectors](api/outliers.md) |
-| Fill gaps, impute, censor, mask or derive columns | [Prepare history](../how-to/prepare-history.ipynb) | [Preprocessing](api/preprocessing.md) |
-| Scale, difference, transform or remove trend and seasonality | [Custom and built-in transforms](../how-to/transform.ipynb) | [Reversible transforms](api/transforms.md) |
-| Compute lags, rolling and expanding statistics, cross-series summaries, Fourier terms and holidays | [Build features](../how-to/features.ipynb) | [Feature evaluation](../technical/features.md), [featurize](api/zukunft.md#zukunft.Panel.featurize) |
-| Aggregate time-series descriptors or select predictors with a target | [Calculators and selection](../how-to/calculators.ipynb) | [Individual expressions and feature sets](api/ts.md) |
+| Load data and inspect the test period | [Datasets and caching](../how-to/datasets.ipynb) | [Dataset loaders](api/datasets.md) |
+| Identify a series and its time grid | [Use your own data](../getting-started/your-data.md) | [`Panel`](api/zukunft.md#zukunft.Panel) |
+| Set leads and reporting delays | [Column availability](../how-to/availability.ipynb) | [`Panel.as_of`](api/zukunft.md#zukunft.Panel.as_of) |
+| Find missing dates | [Check the time grid](../how-to/prepare-history.ipynb) | [`Panel.validate`](api/zukunft.md#zukunft.Panel.validate) |
+| Exclude unreliable training labels | [Data quality](../how-to/quality.ipynb) | [`censor`](api/preprocessing.md#zukunft.preprocessing.censor), [`mask`](api/preprocessing.md#zukunft.preprocessing.mask) |
+| Flag unusual observations | [Compare detectors](../how-to/detectors.ipynb) | [Outliers](api/outliers.md) |
+| Fill gaps and scale observations | [Prepare training data](../how-to/prepare-history.ipynb) | [Preprocessing](api/preprocessing.md) |
+| Transform the target and restore its units | [Custom transforms](../how-to/transform.ipynb) | [Transforms](api/transforms.md) |
+| Add lags, rolling averages, and calendar inputs | [Build features](../how-to/features.ipynb) | [`Panel.featurize`](api/zukunft.md#zukunft.Panel.featurize) |
+| Select summaries inside validation folds | [Select features](../how-to/calculators.ipynb) | [Time series calculations](api/ts.md) |
 
 ## Fit models and generate forecasts
 
-Compare input roles and interval support in the [model catalogue](models.md).
-All model constructors and their settings appear in the [model API](api/models.md).
+The [model catalog](models.md) lists supported inputs and interval methods.
+The [installation guide](dependencies.md) lists the packages each family needs.
 
-| Task | Working example | Reference |
+| Task | Guide | API |
 | --- | --- | --- |
-| Fit once, forecast directly or reuse a fitted model | [First forecast](../getting-started/first-forecast.ipynb) | [Forecaster](api/zukunft.md#zukunft.Forecaster), [Fitted](api/zukunft.md#zukunft.Fitted) |
-| Choose baselines, smoothing, ARIMA, intermittent demand, seasonal or volatility models | [Statistical forecasts](../tutorials/statistical.ipynb) | [Statistical algorithms](../technical/models.md) |
-| Train recursive, direct, blocked or multi-output regressors | [Tabular models](../tutorials/tabular.ipynb) | [Estimator execution](../technical/learning.md) |
-| Choose and train a network with a loss, scaler and validation schedule | [Neural networks](../tutorials/neural.ipynb) | [Network options](api/models.md) |
-| Load a pretrained checkpoint | [Pretrained adapters](../tutorials/pretrained.ipynb) | [Backend requirements](dependencies.md#pretrained-models) |
-| Inspect model inputs, training frames, in-sample predictions, residuals, components, importance and fallback | [Model diagnostics](../how-to/diagnostics.ipynb) | [Model reports](api/zukunft.md#zukunft.Fitted.report) |
-| Choose quantiles, calibrate intervals and simulate independent or joint paths | [Intervals and paths](../tutorials/intervals.ipynb) | [Uncertainty](api/uncertainty.md), [sample](api/zukunft.md#zukunft.Fitted.sample) |
-| Compare future inputs with the base forecast | [Scenarios](../tutorials/scenarios.ipynb) | [Scenario operations](api/scenarios.md) |
-| Reconcile groups, enforce nonnegative results and aggregate paths | [Hierarchies](../tutorials/hierarchies.ipynb) | [Hierarchy](api/zukunft.md#zukunft.Hierarchy), [adjustments](api/adjustments.md) |
-| Save, restore, update observations, restrict keys or stream batches | [Persistence](../how-to/persistence.ipynb) | [Execution and storage](../technical/lifecycle.md) |
+| Fit once and reuse a model | [First forecast](../getting-started/first-forecast.ipynb) | [`Forecaster`](api/zukunft.md#zukunft.Forecaster), [`Fitted`](api/zukunft.md#zukunft.Fitted) |
+| Choose a model family | [Forecasting tutorials](../tutorials/index.md) | [Models](api/models.md) |
+| Estimate intervals and simulate totals | [Passenger demand](../tutorials/intervals.ipynb) | [Uncertainty](api/uncertainty.md), [`Fitted.sample`](api/zukunft.md#zukunft.Fitted.sample) |
+| Change assumptions about future inputs | [Passenger scenarios](../tutorials/scenarios.ipynb) | [Scenarios](api/scenarios.md) |
+| Make a total agree with its parts | [Tourism forecasts](../tutorials/hierarchies.ipynb) | [`Hierarchy`](api/zukunft.md#zukunft.Hierarchy), [Adjustments](api/adjustments.md) |
+| Save a fitted model or write forecasts to disk | [Persistence](../how-to/persistence.ipynb) | [`Fitted.save`](api/zukunft.md#zukunft.Fitted.save) |
+| Implement and test a model | [Custom models](../how-to/model.ipynb) | [Testing helpers](api/testing.md) |
 
 ## Evaluate and improve a forecast
 
-| Task | Working example | Reference |
+| Task | Guide | API |
 | --- | --- | --- |
-| Hold out observations or backtest expanding, rolling or custom cutoffs | [Backtesting](../tutorials/backtesting.ipynb) | [Splits](api/splits.md), [backtest](api/zukunft.md#zukunft.backtest) |
-| Join observations, score point and quantile forecasts and choose winners | [Metrics and scores](../how-to/scores.ipynb) | [Metric definitions](api/metrics.md), [evaluate](api/zukunft.md#zukunft.evaluate) |
-| Estimate fit counts, combine predictions, stack models and apply overrides | [Combining models](../how-to/ensemble.ipynb) | [Cost planning](api/zukunft.md#zukunft.explain), [combine](api/zukunft.md#zukunft.combine), [override](api/zukunft.md#zukunft.override) |
-| Route series to models by a rule or historical performance | [Routing](../how-to/routing.ipynb) | [Routed forecasters](api/zukunft.md#zukunft.Routed) |
-| Define an objective, sample hyperparameters and refit the winning model | [Tuning](../how-to/tuning.ipynb) | [Search spaces](api/spaces.md), [tune](api/zukunft.md#zukunft.tune) |
-| Plot history, diagnostics, predictions and accuracy | [Visualization](../how-to/plots.ipynb) | [All charts](api/plots.md) |
-| Add a local or global model and test leakage and transforms | [Custom models](../how-to/model.ipynb) | [Protocols and batch windows](api/zukunft.md), [testing helpers](api/testing.md) |
-
-The [frame schemas](schemas.md) give the columns and keys used at each
-stage. The [technical details](../technical/index.md) show how data moves
-between those stages. See [benchmark results](../benchmarks/results.md)
-for comparisons with StatsForecast, MLForecast, NeuralForecast and tsfresh.
+| Choose a validation schedule | [Backtest retail sales](../tutorials/backtesting.ipynb) | [Splits](api/splits.md), [`backtest`](api/zukunft.md#zukunft.backtest) |
+| Compare the costs of forecast errors | [Choose a metric](../how-to/scores.ipynb) | [Metrics](api/metrics.md), [`evaluate`](api/zukunft.md#zukunft.evaluate) |
+| Check fit status and residuals | [Model diagnostics](../how-to/diagnostics.ipynb) | [`Fitted.report`](api/zukunft.md#zukunft.Fitted.report) |
+| Plot predictions and accuracy | [Diagnostic charts](../how-to/plots.ipynb) | [Plots](api/plots.md) |
+| Learn weights and combine predictions | [Ensembles](../how-to/ensemble.ipynb) | [`combine`](api/zukunft.md#zukunft.combine), [`override`](api/zukunft.md#zukunft.override) |
+| Assign a model to each series | [Routing rules](../how-to/routing.ipynb) | [`Routed`](api/zukunft.md#zukunft.Routed) |
+| Search for model parameters | [Tune with Optuna](../how-to/tuning.ipynb) | [Search spaces](api/spaces.md), [`tune`](api/zukunft.md#zukunft.tune) |

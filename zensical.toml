@@ -2,62 +2,65 @@
 site_name = "zukunft"
 site_url = "https://anh0ang.github.io/zukunft/"
 repo_url = "https://github.com/AnH0ang/zukunft"
-site_description = "Forecast panels of regular time series with Polars."
+site_description = "Forecast time series in Polars, compare models on historical data, and measure forecast uncertainty."
 docs_dir = "docs"
+exclude_docs = """
+docs_attrs.py
+__pycache__/
+"""
 extra_css = ["stylesheets/plots.css"]
 nav = [
   { "Home" = "index.md" },
-  { "First forecast" = "getting-started/first-forecast.ipynb" },
+  { "Get started" = [
+    { "Install zukunft" = "reference/dependencies.md" },
+    { "Make your first forecast" = "getting-started/first-forecast.ipynb" },
+    { "Use your own data" = "getting-started/your-data.md" },
+  ] },
   { "Tutorials" = [
-    "tutorials/statistical.ipynb",
-    "tutorials/tabular.ipynb",
-    "tutorials/neural.ipynb",
-    "tutorials/pretrained.ipynb",
-    "tutorials/backtesting.ipynb",
-    "tutorials/intervals.ipynb",
-    "tutorials/hierarchies.ipynb",
-    "tutorials/scenarios.ipynb",
-    "tutorials/vn1.ipynb",
+    "tutorials/index.md",
+    { "Compare statistical models" = "tutorials/statistical.ipynb" },
+    { "Estimate prediction intervals" = "tutorials/intervals.ipynb" },
+    { "Backtest retail sales" = "tutorials/backtesting.ipynb" },
+    { "Reconcile tourism forecasts" = "tutorials/hierarchies.ipynb" },
+    { "Train regression models" = "tutorials/tabular.ipynb" },
+    { "Compare scenarios" = "tutorials/scenarios.ipynb" },
+    { "Train a neural network" = "tutorials/neural.ipynb" },
+    { "Use a pretrained model" = "tutorials/pretrained.ipynb" },
+    { "Rebuild the VN1 ensembles" = "tutorials/vn1.ipynb" },
   ] },
   { "How-to guides" = [
-    "how-to/datasets.ipynb",
-    "how-to/availability.ipynb",
-    "how-to/quality.ipynb",
-    "how-to/detectors.ipynb",
-    "how-to/prepare-history.ipynb",
-    "how-to/transform.ipynb",
-    "how-to/features.ipynb",
-    "how-to/calculators.ipynb",
-    "how-to/diagnostics.ipynb",
-    "how-to/scores.ipynb",
-    "how-to/ensemble.ipynb",
-    "how-to/routing.ipynb",
-    "how-to/tuning.ipynb",
-    "how-to/plots.ipynb",
-    "how-to/persistence.ipynb",
-    "how-to/model.ipynb",
+    { "Prepare data" = [
+      "how-to/datasets.ipynb",
+      "how-to/availability.ipynb",
+      "how-to/quality.ipynb",
+      "how-to/detectors.ipynb",
+      "how-to/prepare-history.ipynb",
+      "how-to/transform.ipynb",
+    ] },
+    { "Build features" = [
+      "how-to/features.ipynb",
+      "how-to/calculators.ipynb",
+    ] },
+    { "Evaluate forecasts" = [
+      "how-to/scores.ipynb",
+      "how-to/diagnostics.ipynb",
+      "how-to/plots.ipynb",
+    ] },
+    { "Manage models" = [
+      "how-to/ensemble.ipynb",
+      "how-to/routing.ipynb",
+      "how-to/tuning.ipynb",
+      "how-to/persistence.ipynb",
+      "how-to/model.ipynb",
+    ] },
   ] },
   { "Concepts" = [
     "explanation/availability.md",
     "explanation/execution.md",
     "explanation/uncertainty.md",
   ] },
-  { "Technical details" = [
-    "technical/index.md",
-    "technical/forecaster.md",
-    "technical/features.md",
-    "technical/transforms.md",
-    "technical/models.md",
-    "technical/kernels.md",
-    "technical/learning.md",
-    "technical/prediction.md",
-    "technical/validation.md",
-    "technical/hierarchies.md",
-    "technical/lifecycle.md",
-  ] },
   { "Reference" = [
     "reference/index.md",
-    "reference/dependencies.md",
     "reference/schemas.md",
     "reference/models.md",
     "reference/glossary.md",
@@ -88,6 +91,7 @@ nav = [
 
 [project.plugins.mkdocs-jupyter]
 include = ["*.ipynb"]
+include_source = true
 execute = false
 allow_errors = false
 
@@ -96,6 +100,7 @@ paths = ["."]
 
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "numpy"
+extensions = ["docs/docs_attrs.py"]
 show_source = false
 merge_init_into_class = true
 show_signature_annotations = true

@@ -1,58 +1,68 @@
-# What a forecast can know
+# Which values can a forecast use?
 
-A forecast uses a specific view of a series. A retailer can know next
-week’s prices today, receive the meter reading a day late and learn actual
-sales only after the day ends. Those columns share the same timestamp.
-Their **roles** determine which values a forecast can read.
+A timestamp tells you when something happened. It may tell you little
+about when you learned the result. A store can set Friday's price on
+Wednesday and receive Wednesday's visitor count on Thursday. A backtest
+needs to reproduce what the store knew when it made the forecast.
 
-## The cutoff belongs to the data
+## Column roles
 
-Consider a daily panel with a cutoff on Wednesday. Its price list is
-available two days ahead and the meter has a one-day reporting delay.
+The **cutoff** is the last time the forecast can use the target. Each
+other column has a role that determines how far it can extend beyond
+the cutoff or how far it falls behind.
 
-| Column | Tuesday | Wednesday | Thursday | Friday | Saturday |
-| --- | --- | --- | --- | --- | --- |
-| Store region, static | Visible | Visible | Visible | Visible | Visible |
-| Planned price, known with lead two | Visible | Visible | Visible | Visible | Masked |
-| Sales, target | Visible | Visible | Masked | Masked | Masked |
-| Meter reading, observed with delay one | Visible | Masked | Masked | Masked | Masked |
+Suppose you forecast on Wednesday night. The store sets prices two days
+ahead and receives visitor counts one day late.
 
-[Panel.as_of](../reference/api/zukunft.md#zukunft.Panel.as_of) masks unavailable
-values while retaining the rows. A null target before the cutoff is missing
-history. A null target after it is a value to forecast. A known column
-without a lead remains available throughout the horizon. Missing values
-inside its declared range appear in the [missing-value report](../reference/schemas.md#planning-and-data-quality).
+| Column | Role | Tuesday | Wednesday | Thursday | Friday | Saturday |
+| --- | --- | --- | --- | --- | --- | --- |
+| Store region | `static` | Available | Available | Available | Available | Available |
+| Price | `known`, lead of 2 | Available | Available | Available | Available | Hidden |
+| Units sold | `target` | Available | Available | Hidden | Hidden | Hidden |
+| Visitors | `observed`, delay of 1 | Available | Hidden | Hidden | Hidden | Hidden |
 
-The distinction matters when stores report at different times. With a
-series-specific cutoff each forecast starts after its store’s last target.
-A common latest cutoff leaves gaps for late stores. An explicit timestamp
-also gives every store the same decision date. A backtest recreates the
-information available at each decision date before preprocessing or fitting.
+[`Panel.as_of`](../reference/api/zukunft.md#zukunft.Panel.as_of) keeps
+the rows and replaces hidden values with nulls. A null target before the
+cutoff means the history is incomplete. A null target after the cutoff
+marks a value to predict.
 
-## Why the freshest lag moves
+A known column without a lead must have values for the full horizon.
+[`Fitted.missing`](../reference/api/zukunft.md#zukunft.Fitted.missing)
+reports gaps within the declared lead. For example, a missing Thursday
+price appears in the report. Saturday's price falls outside the lead.
 
-Friday is two steps after Wednesday. The sales value one day before Friday
-would be Thursday’s sales, which the store has yet to report. A direct
-forecast for Friday therefore reads Wednesday’s sales for lag one. Lag
-seven still refers to last Friday.
+## Series that end on different dates
 
-| Requested Friday feature | Effective lag | Value read |
-| --- | --- | --- |
-| Sales lag one | Two | Wednesday |
-| Sales lag seven | Seven | Previous Friday |
-| Meter lag one | Three | Tuesday |
+When all series end together, zukunft uses their last target date by
+default. If stores report on different dates, choose a cutoff explicitly.
 
-A direct forecast uses the larger of the requested lag and the forecast
-step plus the reporting delay. A block uses its last step. A recursive
-forecast can feed predicted sales into later lags. An observed column has
-no predicted value, so a recursive model needs an explicit hold policy
-for such inputs.
+| Setting | Forecast start |
+| --- | --- |
+| `cutoff="series"` | Each store starts one period after its own last target. |
+| `cutoff="latest"` | Every store starts one period after the latest target in the panel. Earlier stores can have gaps in their history. |
+| A specific date or index | Every store starts one period after the specified cutoff. Later target values stay hidden. |
 
-A rolling mean built on a lag uses the already shifted column. A trailing
-window ends at the feature row, a history reduction summarizes the training
-part of one series, and a cross-series reduction combines values at a
-common timestamp. The scope determines which rows can influence the result.
+## How a lag changes with the forecast step
 
-The [lead and delay example](../how-to/availability.ipynb) shows the masked
-rows. The [feature guide](../how-to/features.ipynb) compares the scopes on
-one panel.
+Friday is two days after the Wednesday cutoff. A one-day lag for Friday
+would normally read Thursday's sales. Those sales are still unknown, so a
+direct model uses the most recent available value.
+
+| Feature for Friday | Value the model uses | Distance from Friday |
+| --- | --- | ---: |
+| `zk.lag("units", 1)` | Wednesday's sales | 2 days |
+| `zk.lag("units", 7)` | Last Friday's sales | 7 days |
+| `zk.lag("visitors", 1)` | Tuesday's visitor count | 3 days |
+
+For a direct forecast, zukunft uses the larger of the requested lag and
+the forecast step plus any reporting delay. When one model predicts a
+block of steps, the last step sets the limit. A rolling mean over a lag
+uses the values after this adjustment.
+
+A recursive model can use its prediction for Thursday when it forecasts
+Friday. To reuse an observed input, such as the visitor count, the model
+needs a rule for holding the last observation.
+
+[Set leads and delays](../how-to/availability.ipynb) to inspect the store
+example, or [compare direct and recursive models](../tutorials/tabular.ipynb)
+on monthly airline traffic.

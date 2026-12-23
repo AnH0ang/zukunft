@@ -1,9 +1,10 @@
 # zukunft.models
 
-Compare [model capabilities](../models.md) or look up shared settings for
-[statistical models](../../technical/models.md),
-[tabular estimators](../../technical/learning.md#tabular-strategies),
-[neural networks](../../technical/learning.md#shared-network-options) and
-[pretrained models](../../technical/learning.md#pretrained-checkpoint-adapters).
+Use the [model catalog](../models.md) to compare inputs and prediction
+intervals. For worked examples, see the tutorials on
+[statistical models](../../tutorials/statistical.ipynb),
+[regression models](../../tutorials/tabular.ipynb),
+[neural networks](../../tutorials/neural.ipynb), and
+[pretrained models](../../tutorials/pretrained.ipynb).
 
 ::: zukunft.models
