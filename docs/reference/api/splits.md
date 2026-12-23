@@ -1,5 +1,5 @@
 # zukunft.splits
 
-[Compare expanding and sliding windows](../../tutorials/backtesting.ipynb).
+[Backtest weekly sales](../../tutorials/backtesting.ipynb) with expanding or sliding training windows.
 
 ::: zukunft.splits

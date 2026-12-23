@@ -19,7 +19,7 @@ on:
       - uv.lock
       - justfile
       - README.md
-      - docs/getting-started/your-data.md
+      - "docs/**/*.md"
       - ".github/actions/**"
       - .github/workflows/test.yml
   pull_request:
@@ -102,7 +102,7 @@ jobs:
           uv pip install --python .venv --no-deps dist/zukunft-*.whl
 
       - name: Quickstart and feature engineering
-        run: uv run --no-sync pytest -q --codeblocks README.md docs/getting-started/your-data.md
+        run: uv run --no-sync pytest -q --codeblocks README.md docs
 
       - name: Run Python tests
         if: ${{ !inputs.quickstart_only }}

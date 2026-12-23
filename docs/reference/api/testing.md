@@ -1,5 +1,5 @@
 # zukunft.testing
 
-[Check a custom model](../../how-to/model.ipynb) or [test features for leakage](../../how-to/features.ipynb).
+[Write and test a local model](../../how-to/model.ipynb) or [check features for data leakage](../../how-to/features.ipynb).
 
 ::: zukunft.testing

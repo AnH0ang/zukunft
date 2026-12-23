@@ -1,59 +1,68 @@
 # Prediction intervals and sample paths
 
-An 80% central prediction interval spans the 10th and 90th percentiles
-for one future observation. A sample path represents one possible sequence
-of observations. The distinction matters when you forecast a total.
+An airline needs a monthly staffing plan and an estimate of total annual
+traffic. Both depend on future passenger counts, but the annual estimate
+also depends on how busy months occur together.
 
-## Why quarterly intervals don't give an annual interval
+## Prediction intervals describe one period
 
-Consider four quarters of [holiday travel](../tutorials/intervals.ipynb).
-A forecast can put the same upper bound on each quarter in two different
-situations. In one, a strong first quarter tends to lead to a strong year.
-In the other, an early holiday shifts travel out of the next quarter.
-The annual totals can differ even when the quarterly intervals match.
+A central 80% interval spans the 10th and 90th percentiles. In the
+[airline example](../tutorials/intervals.ipynb), the January forecast is
+about 410,000 passengers. The model puts the interval between 388,000 and
+431,000. The actual count of 417,000 falls inside it.
 
-Each simulated path has a `sample` identifier. Summing the four values with
-the same identifier gives one possible annual total. Taking percentiles
-of those totals preserves the relationship between quarters in the simulation.
-Adding four quarterly 90th percentiles generally gives a different result.
+**Coverage** measures the fraction of observations that fall within their
+intervals. Each of the 12 months contributes one observation. An 80%
+interval for each month gives no guarantee that all 12 months will fall
+inside their intervals together.
+
+Wide intervals can cover more observations while giving a planner less
+useful information. The [Winkler score](../reference/api/metrics.md#zukunft.metrics.winkler)
+accounts for width and penalizes observations beyond either endpoint.
+
+## Sample paths describe a sequence
+
+A **sample path** represents one possible year. The 12 rows with the same
+series, model, and `sample` belong together. To estimate an annual range,
+sum the monthly counts within each path. Then take the 10th and 90th
+percentiles of those sums.
+
+Adding the monthly 90th percentiles assumes that high values line up
+across months. The busiest July and the busiest August can occur in
+different simulated years. The same issue arises when you combine stores
+into a regional total.
 
 ## Sources of uncertainty
 
-| Method | How zukunft estimates uncertainty |
+| Method | Where the estimate comes from |
 | --- | --- |
-| Native intervals | Uses the model's predictive distribution or quantile estimates |
-| Quantile regression | Fits a supported direct regressor for each requested quantile |
-| Bootstrap | Simulates future values with errors drawn from fitted residuals |
-| Conformal calibration | Uses errors from earlier validation periods |
+| Native intervals | The model's predictive distribution or quantile estimates |
+| Quantile regression | A regression model trained to estimate each requested percentile |
+| Bootstrap | Repeated forecasts with errors sampled from historical residuals |
+| Conformal calibration | Forecast errors from earlier validation periods |
 
-For a recursive model, simulated errors can change later lag features.
-For a differenced target, restoring the original level accumulates predicted
-changes. Both cases make the order of predictions matter.
+For a recursive model, each simulated outcome affects the next prediction.
+For a differenced target, reconstructing a level requires adding earlier
+changes. Both cases make the order of the values within a path important.
+The [model catalog](../reference/models.md) lists the available methods
+for each model.
 
-## Calibration pools
+## How many errors calibration needs
 
-Conformal calibration groups validation errors by model and forecast step.
-Dividing errors by the series scale lets large and small series contribute
-to the same group. The [calibration state](../reference/schemas.md#fitted-state)
-contains the errors and normalized scores.
+Conformal calibration groups errors by model and forecast step. It scales
+errors so that series of different sizes can contribute to one group.
+Additional grouping columns divide those errors into smaller sets.
 
-The distribution method uses each signed score and its reflection around
-zero. The error method uses absolute scores to estimate the distance
-between the point prediction and each endpoint.
+For an 80% central interval, zukunft needs at least 10 errors for each
+group and step. With five series and four complete folds, you have 20
+errors per step. If you also group by series, you have only four.
+Increase the number of folds or combine comparable series.
 
-The 10th and 90th percentiles require at least 10 validation errors for
-each group and step. Four travel purposes and four folds supply 16 errors
-per step. Grouping by travel purpose leaves only four errors in each
-group. More folds or more series can increase the sample size. With
-`transfer=True`, an unseen group can use the pooled scores.
+The default `distribution` method uses signed errors and their reflections
+around zero. The `error` method uses absolute errors to estimate an
+interval radius. If you set `transfer=True`, a new group can use pooled
+errors. An existing group still needs enough observations.
 
-## Coverage on new data
-
-Coverage measures the fraction of observations inside an interval. In the
-[tourism example](../tutorials/intervals.ipynb), 13 of the 16 observations
-fall inside the calibrated intervals. One additional miss would reduce
-coverage from 81.25% to 75%.
-
-A wider interval can increase coverage at the expense of precision.
-[Compare the Winkler score and pinball loss](../how-to/scores.ipynb)
-to assess interval width and the individual quantiles.
+See the [calibration API](../reference/api/uncertainty.md) for the options
+and the [fitted state reference](../reference/schemas.md#fitted-state)
+for the stored errors.

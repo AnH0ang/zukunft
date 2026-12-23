@@ -2,60 +2,69 @@
 
 ## Contributing
 
-Use Python 3.13, uv, just, and the Rust toolchain in `rust-toolchain.toml`.
-Run the commands from the repository root. See the
-[contributing guide](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md)
-for the source layout and release process.
+Use Python 3.13, uv, just, and the Rust toolchain in
+[`rust-toolchain.toml`](https://github.com/AnH0ang/zukunft/blob/main/rust-toolchain.toml).
+Run commands from the repository root.
 
-1. Run `just sync` to install all extras and development dependencies.
-2. Run `just build` to compile the extension. For benchmarks or the full VN1 tutorial, use `just build-release`.
-3. After you change the code, run `just fmt`, `just verify`, and `just test`. Rebuild the extension after you change Rust code.
+1. Run `just sync` to install all extras and development tools in `.venv`.
+   For core development only, run `uv sync --locked` instead.
+2. Run `just build` after you change Rust code. Use `just build-release`
+   for benchmarks and the full VN1 tutorial.
+3. Run `just verify` for static checks and `just test` for Rust and Python tests.
+
+The [contributing guide](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md)
+describes the source layout and release process. To add a forecasting
+model, start with the [custom model guide](../how-to/model.ipynb).
 
 ## Update the documentation
 
-For documentation work alone, install the documentation group and chart
-dependencies. Add the [model extras](../reference/dependencies.md) for any
-notebooks you plan to run.
+Use the [Google developer documentation style guide](https://developers.google.com/style/highlights)
+for the site. Start a tutorial with a forecasting question. Show the data,
+explain which periods you hold out, and interpret the error in the original
+units. For a how-to guide, focus on one task and show how to check the result.
 
-```shell
-uv sync --locked --group docs --extra plots
-just build
-just docs
-```
+The [API reference](../reference/api/index.md) uses the package's
+NumPy-style docstrings. Export public objects through `__all__` so
+mkdocstrings can find them. The `docs/docs_attrs.py` extension reads
+constructor signatures that attrs generates at runtime. Link new examples from the
+[guide and reference index](../reference/index.md).
 
-`just docs` tests the README and Markdown examples, runs the offline
-AirPassengers notebooks, and builds the site in strict mode.
-`just docs-serve` previews the site locally. The site displays the outputs
-saved in each notebook.
+| Command | What it does |
+| --- | --- |
+| `just docs-test` | Runs the Python examples in the README and Markdown pages. |
+| `just docs-notebooks docs/tutorials/backtesting.ipynb` | Runs one notebook and saves its outputs in place. |
+| `just docs-notebooks` | Runs all notebooks, including those that download datasets or fit many models. |
+| `just docs-build` | Builds the site with the saved notebook outputs. |
+| `just docs` | Runs the Markdown examples and builds the site in strict mode. |
+| `just docs-serve` | Starts a local preview. |
 
-To update one notebook, follow these steps.
+After you edit a notebook, run it and inspect the saved output. Remove
+local paths and training logs before committing. The site build displays
+saved results without running the cells.
 
-1. Run `just docs-notebooks docs/tutorials/backtesting.ipynb` with the path to your notebook. External datasets download on the first run.
-2. Check the tables and charts. Remove local paths and training logs from the saved output.
-3. Link the notebook from [Tutorials](../tutorials/index.md) or [How-to guides](../how-to/index.md) and add it to `zensical.toml`.
-4. Run `just docs` again. Commit the notebook with its outputs.
+## Verification
 
-The **Documentation** workflow checks the built site's internal links.
-Successful builds on `main` deploy to GitHub Pages.
+The **Tests and quickstart** workflow builds a Linux wheel, runs the Rust
+tests, and checks the wheel on Python 3.13, 3.14, and 3.15. Each Python
+version runs the Markdown examples and core tests.
 
-## Document a public API
+Run `just test-python tests/reference` to check the numerical examples.
+For a new test, keep the history and horizon under 100 observations
+in total. Check the expected values with an independent implementation.
+Record the values and the library version in the test. The nightly
+**Reference parity** workflow includes the optional models.
 
-Export each public object through `__all__`. Use type annotations and
-the package's existing NumPy docstring format so mkdocstrings can render
-the [API reference](../reference/api/index.md). For classes that use `attrs`,
-`docs/docs_signatures.py` reads the generated constructor to get parameter
-types and defaults. Add a runnable example to the relevant guide. Follow the
-[Google developer documentation style guide](https://developers.google.com/style/highlights)
-for the prose.
+To investigate runtime changes, [compare benchmarks](../benchmarks/results.md)
+on the same workload and panel size.
 
-## Check model behavior
+## Publication
 
-Run `just test-python tests/reference` to compare forecasts with the expected
-values in the tests. For new numerical examples, use an independent
-implementation from the `reference` dependency group. Record the version
-and expected values in the test. Keep the history and horizon within 99
-points in total.
+The **Documentation** workflow runs three offline AirPassengers notebooks,
+builds the site, and checks internal links. Successful builds on `main`
+and version tags deploy to GitHub Pages.
 
-For performance changes, [compare benchmark results](../benchmarks/results.md)
-with the release build. The [benchmark guide](https://github.com/AnH0ang/zukunft/tree/main/tests/benchmarks)
-lists the local commands and CodSpeed settings.
+The **Wheels and release** workflow builds a source distribution and
+wheels for Linux, macOS, and Windows. The default manual run builds
+the distributions without publishing them. See the
+[release checklist](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md#release-verification)
+before you publish a package.

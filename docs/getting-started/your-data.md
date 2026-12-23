@@ -1,82 +1,112 @@
-# Use your own Polars data
+# Forecast your own Polars data
 
-A `Panel` describes how to read a Polars `DataFrame` or `LazyFrame`.
-Each row represents one observation for one series. For example, a table
-of monthly airline traffic can have the following columns.
+A [`Panel`](../reference/api/zukunft.md#zukunft.Panel) tells zukunft which
+rows belong to the same series, how far apart the observations are, and
+which value to predict. You can use a Polars DataFrame or LazyFrame.
+
+## Arrange the observations
+
+Use one row per series and timestamp. Rename any
+[reserved columns](../reference/schemas.md#panel-inputs) before you
+create the panel. For example, a monthly passenger dataset might have
+these columns.
 
 | Column | Example | Argument | Meaning |
 | --- | --- | --- | --- |
-| `route` | `"AirPassengers"` | `keys` | Identifies a series |
-| `month` | `1959-12-01` | `time` | Places the observation on the time grid |
-| `passengers` | `405.0` | `target` | Value to predict, in thousands |
+| `series` | `AirPassengers` | `keys` | The series identifier |
+| `month` | `1959-12-01` | `time` | A date, datetime, or integer index |
+| `passengers` | `405.0` | `target` | The numeric value to forecast, in thousands here |
 
-## 1. Map your columns
+For store sales, use `keys=["store", "product"]` to forecast each pair
+separately. Set `freq` to the spacing between rows within a series.
+For example, use `"1mo"` for monthly data, `"1d"` for daily data, or
+`"1i"` for consecutive integers.
 
-This example renames the columns of the bundled passenger series so you
-can run it offline. To use a Parquet file, replace the assignment to
-`rows` with `rows = pl.scan_parquet("traffic.parquet")`. Adjust the column
-names and frequency to match your data.
+## Create and check the panel
+
+Run the following examples in order. The first example renames the columns
+in the bundled passenger data so you can test the workflow offline. To use
+your own file, replace the assignment to `rows` with
+`rows = pl.scan_parquet("passengers.parquet")`. Set the column names and
+frequency in `zk.Panel` to match your file. Choose a cutoff, season, and
+forecast horizon that fit your data.
 
 ```python
+from datetime import date
+
 import polars as pl
 import zukunft as zk
 
 rows = zk.datasets.air_passengers().panel.frame.rename(
-    {"id": "route", "time": "month", "y": "passengers"}
+    {"id": "series", "time": "month", "y": "passengers"}
 )
-panel = zk.Panel(rows, keys="route", time="month", target="passengers", freq="1mo")
-print(panel.validate())
+panel = zk.Panel(rows, keys="series", time="month", target="passengers", freq="1mo")
+print(panel.validate().select("series", "length", "duplicates", "gaps", "off_grid"))
 ```
 
-For the bundled data, the report shows 144 observations, no duplicates,
-and no gaps. If a pair of columns identifies a series, pass both names,
-such as `keys=["origin", "destination"]`. Each combination of keys and time
-must identify one row.
+The example has 144 observations and no duplicates, gaps, or dates outside
+the monthly grid. If you have duplicate timestamps, decide which value
+belongs to that period. If dates are missing, [repair the time grid](../how-to/prepare-history.ipynb)
+before you calculate lags.
 
-Use `1mo` for calendar months, `1d` for days, `1h` for hours, or `1i` for
-consecutive integers. If you see gaps, [restore the missing
-timestamps](../how-to/prepare-history.ipynb) before you calculate lags.
+## Reserve a test period
 
-## 2. Reserve the last year for testing
-
-Set a cutoff to hide the 1960 counts. Use the training view to inspect
-the information available for January. A lag of 1 reads the previous
-month. A lag of 12 reads the same month a year earlier.
+Choose a cutoff that leaves enough observations to test the entire forecast.
+Use the same type as your time column. For the passenger data, hide the
+12 monthly counts after December 1959.
 
 <!--pytest-codeblocks:cont-->
 ```python
-from datetime import date
-
-train = panel.as_of(date(1959, 12, 1))
-features = [zk.lags("passengers", 1, 12)]
-january = train.featurize(features).filter(pl.col("month") == date(1960, 1, 1)).collect()
-assert january["passengers_lag1"].item() == 405
-assert january["passengers_lag12"].item() == 360
-print(january)
+cutoff = date(1959, 12, 1)
+season = 12
+horizon = 12
+train = panel.as_of(cutoff)
+print(train.frame.filter(pl.col(panel.time) > cutoff).head(3).collect())
 ```
 
-If you have inputs such as planned fares or delayed ticket counts,
+The dates remain in the frame, but `passengers` is null for all of 1960.
+If your model uses prices, promotions, or other inputs,
 [declare when each column is available](../how-to/availability.ipynb).
 
-## 3. Forecast and check the result
+## Check a seasonal feature
 
-Use the seasonal baseline to repeat the previous year's counts.
-Join the original observations after forecasting. Set `by="route"`
-to calculate mean absolute error (MAE) separately for each series.
+Inspect the counts a model can use for the same month a year earlier.
+For AirPassengers, the first three rows should show 360, 342, and 406.
 
 <!--pytest-codeblocks:cont-->
 ```python
-fc = zk.Forecaster({"last_year": zk.models.SeasonalNaive(season=12)})
-forecast = fc.forecast(train, h=12)
-scored = zk.with_actual(forecast, panel)
-scores = zk.evaluate(scored, zk.metrics.mae(), by="route")
-assert round(scores["mae"].item(), 2) == 47.83
-print(scores)
+features = train.featurize([zk.lag(panel.target, season)])
+future = features.filter(pl.col(panel.time) > cutoff).head(3).collect()
+print(future)
 ```
 
-For AirPassengers, the forecast misses by about 47,833 passengers per month
-on average. To predict future months after you evaluate the model, call
-`fc.forecast(panel, h=12)` with the full history.
+## Measure the error
 
-[Compare several models on earlier periods](../tutorials/backtesting.ipynb)
-before you choose one for each series.
+Use a seasonal naive model to repeat those earlier counts. Set `season`
+to the length of one cycle and `h` to the number of periods to predict.
+The model computes its own lags.
+
+<!--pytest-codeblocks:cont-->
+```python
+fc = zk.Forecaster({"seasonal": zk.models.SeasonalNaive(season=season)})
+forecast = fc.forecast(train, h=horizon)
+scored = zk.with_actual(forecast, panel)
+print(zk.evaluate(scored, zk.metrics.mae(), by=[*panel.keys, "model"]))
+```
+
+The mean absolute error is 47.83 thousand passengers per month. For
+multiple series, the result has one row per series and model.
+
+## Forecast beyond the data
+
+After you finish evaluating the model, fit it on the full panel.
+The next three predictions cover January through March 1961.
+
+<!--pytest-codeblocks:cont-->
+```python
+next_quarter = fc.forecast(panel, h=3)
+print(next_quarter.select(*panel.keys, panel.time, "pred"))
+```
+
+If your series end on different dates, [choose a cutoff for each series](../explanation/availability.md).
+To compare models before you choose one, [backtest on earlier dates](../tutorials/backtesting.ipynb).

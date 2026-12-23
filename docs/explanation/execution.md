@@ -1,72 +1,81 @@
-# Forecasting workflow
+# Panels, forecasts, and backtests
 
-A forecast answers a question about a specific point in time. For example,
-what could you predict about 1960 with passenger counts through December
-1959? The cutoff tells zukunft which observations you had when you made
-the forecast.
+A panel describes the observations you have. A forecaster describes
+what to do with them. Keeping the two separate lets you apply the same
+models to several datasets or compare models on the same history.
 
-## Training, validation, and testing
+## The panel defines the series
 
-The [airline tutorial](../tutorials/statistical.ipynb) uses the same
-12-month horizon for model selection and for the final test.
+In the [airline tutorial](../getting-started/first-forecast.ipynb), each
+row represents a month. The `id` column identifies the series, `time`
+gives the date, and `y` holds the passenger count. The monthly frequency
+sets the distance between forecast steps.
 
-| Purpose | Last month available for training | Months to predict |
+A retail panel can use two keys, such as `store` and `product`.
+Each pair has its own history. A local model such as Holt-Winters fits
+each history separately. A global model can learn patterns across pairs.
+
+The panel holds a lazy Polars query. A column name or type is enough
+to check some settings. To find duplicate dates or gaps,
+[`Panel.validate`](../reference/api/zukunft.md#zukunft.Panel.validate)
+reads the observations.
+
+## The forecaster defines the work
+
+Each model has a name. That name appears in the result, so you can
+compare different settings for the same model. Choose a method based
+on what you need to keep.
+
+| Call | Result | When to use it |
 | --- | --- | --- |
-| Validation fold 1 | December 1956 | January through December 1957 |
-| Validation fold 2 | December 1957 | January through December 1958 |
-| Validation fold 3 | December 1958 | January through December 1959 |
-| Final test | December 1959 | January through December 1960 |
+| `fc.forecast(train, h=12)` | A forecast for the next 12 steps | You need predictions once. |
+| `fc.fit(train, h=12)` | A fitted object | You need diagnostics, repeated predictions, or a saved model. |
+| `fitted.predict(h=3)` | A forecast for the next three steps | You already fitted the model and need a shorter horizon. |
+| `zk.backtest(fc, train, cv)` | Predictions and actual values for earlier periods | You want to compare models before using the test data. |
 
-In each fold, the training period expands by one year. An observation can
-be a validation outcome in one fold and a training input in the next.
-Predictions for 1957, for example, use data through 1956. Predictions for
-1958 can use the actual counts for 1957.
+Before fitting, zukunft [hides unavailable values](availability.md) and
+applies shared preprocessing. Each model learns its transforms on the
+available history. For example, a scaler estimates the center and spread
+from the training observations.
 
-A backtest repeats the forecast at earlier cutoffs. The validation errors
-help you select a model. Using those same errors to report its accuracy
-can give an optimistic estimate. A separate test period shows how the
-choice performs on observations that played no part in selection.
+zukunft reverses target transforms before it combines forecasts.
+If you train on a log scale, the result still uses the original units.
+Adjustments can then enforce constraints such as
+[totals that add up](../tutorials/hierarchies.ipynb).
 
-A sliding window keeps a fixed amount of history. A gap skips the first
-few forecast steps when you calculate scores. The stride sets the distance
-between cutoffs. If the stride is shorter than the horizon, several forecasts
-can refer to the same date. The [backtesting tutorial](../tutorials/backtesting.ipynb)
-shows how to distinguish them by fold and step.
+## A backtest repeats the forecast at earlier dates
 
-## Panels, forecasters, and fitted models
+A **fold** consists of a training cutoff and a period to score. For the
+airline example, an expanding backtest can use three annual folds.
 
-| Object | What it describes | Example |
-| --- | --- | --- |
-| [`Panel`](../reference/api/zukunft.md#zukunft.Panel) | The observations, their frequency, and the role of each column | Monthly passenger counts through a cutoff |
-| [`Forecaster`](../reference/api/zukunft.md#zukunft.Forecaster) | Which models to fit and how to prepare the data | A seasonal baseline and Holt-Winters |
-| [`Fitted`](../reference/api/zukunft.md#zukunft.Fitted) | What the models learned from the available history | A fit you can reuse to forecast three or twelve months |
-| [Forecast frame](../reference/schemas.md#forecasts) | A prediction for each series, model, and future timestamp | The passenger count for July 1960 |
+| Training history | Months to score |
+| --- | --- |
+| January 1949 through December 1956 | January through December 1957 |
+| January 1949 through December 1957 | January through December 1958 |
+| January 1949 through December 1958 | January through December 1959 |
 
-`forecast` fits the models and returns predictions in one call. Separate
-`fit` and `predict` calls let you inspect the fit, request a shorter horizon,
-or [save the model](../how-to/persistence.ipynb) for later use.
+By default, the backtest fits the models again at each cutoff. The
+evaluation uses the original observations for the dates you score.
+This keeps any changes to the training history separate from the outcomes
+you use to judge the model.
 
-## Local and shared models
+The 1960 counts stay out of all three folds. After you select a model,
+fit it through December 1959 and use 1960 to estimate its error on new data.
+The [statistical model comparison](../tutorials/statistical.ipynb) shows
+why the winner can change between folds.
 
-A local model estimates parameters separately for each series. An airline's
-forecast depends on that airline's history. A shared model can learn patterns
-across several series. For example, a regression can learn how weekly sales
-vary with price across products in the same warehouse.
+## Large panels
 
-A shared model still needs a rule for predicting multiple steps. A direct
-model can fit one estimator for each step. A recursive model predicts one
-step at a time and uses each prediction as an input to the next step.
-The [LightGBM tutorial](../tutorials/tabular.ipynb) compares both strategies
-on the same hourly observations.
+[`zk.explain`](../reference/api/zukunft.md#zukunft.explain) lists planned
+fits, including validation for ensembles, calibration, or tuning. A single
+row can represent many series or several regression estimators.
 
-## What changes at each cutoff
+For operations that process independent series in batches,
+`ZUKUNFT_BATCH_SIZE` controls the number of series per batch. The default
+is 4,096. A global estimator or a feature that compares stores can still
+need data from the entire panel.
 
-zukunft applies the [availability rules](availability.md) before it repairs
-history or fits a model. Each fold estimates its own transformations and
-calculates its own features. A forecast returns to the target's original
-units before zukunft combines models and applies adjustments.
-
-For example, a model can learn on the logarithm of passenger counts. Its
-predictions still use thousands of passengers. The score compares those
-predictions with the original observations, even if you filled gaps in
-the training data.
+Passing a directory to `sink` writes the forecasts to Parquet and returns
+a lazy scan. The forecast has finished when the call returns. You can
+[filter and score the saved rows](../how-to/persistence.ipynb) without
+loading the entire result into memory.

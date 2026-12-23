@@ -1,5 +1,5 @@
 # zukunft.transforms
 
-[Center each series on its training median](../../how-to/transform.ipynb).
+[Center each series](../../how-to/transform.ipynb) and restore predictions to the original units.
 
 ::: zukunft.transforms

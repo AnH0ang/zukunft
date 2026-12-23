@@ -1,5 +1,5 @@
 # zukunft.scenarios
 
-[Compare price plans for a retail product](../../tutorials/scenarios.ipynb).
+[Compare passenger forecasts](../../tutorials/scenarios.ipynb) under several plans while keeping the fitted model fixed.
 
 ::: zukunft.scenarios

@@ -1,5 +1,5 @@
 # zukunft.spaces
 
-[Tune a model with Optuna](../../how-to/tuning.ipynb).
+Install `zukunft[tune]` to [search for model parameters](../../how-to/tuning.ipynb) with Optuna.
 
 ::: zukunft.spaces

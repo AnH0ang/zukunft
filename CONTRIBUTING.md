@@ -19,16 +19,15 @@ these exports to build each module's API reference.
 
 ## Documentation
 
-Run `just docs` to test the README and Markdown examples, run the offline
-AirPassengers notebooks, and build the site. For these checks,
-install the `docs` group and the `plots` extra. Both `just docs-build` and
-`just docs-serve` render the outputs saved in each notebook.
+Run `just docs` to test the Python examples in the README and Markdown guides,
+then build the site. Both `just docs-build` and `just docs-serve` render saved
+notebook outputs. The documentation workflow also runs the first forecast,
+statistical model, and interval notebooks offline.
 
-Follow the [Google developer documentation style guide](https://developers.google.com/style/).
-Start a tutorial with a forecasting question, a public dataset, and the
-required packages. Keep test outcomes out of training and model selection.
-Explain how to read the result in the units of the original series.
-For a how-to guide, name the task and show how to verify the result.
+Follow the [Google developer documentation style guide](https://developers.google.com/style/highlights).
+Give each tutorial a forecasting question, a real dataset, and a result the
+reader can check. Explain which observations the model can use and which
+ones you reserve for evaluation. Keep how-to guides focused on one task.
 
 After `just sync`, run `just docs-notebooks docs/tutorials/backtesting.ipynb`
 to refresh one notebook or `just docs-notebooks` to refresh them all. Both
@@ -44,7 +43,7 @@ run the README forecast and feature examples, then run the Python suite.
 Tests for missing extras skip automatically. Select `quickstart_only` on
 a manual run to check just the examples. To run them locally after
 `just build`, use
-`uv run --no-sync pytest -q --codeblocks README.md docs/getting-started/your-data.md`.
+`just docs-test`.
 
 ## Source layout
 
