@@ -1,5 +1,5 @@
 # zukunft.datasets
 
-[Inspect a dataset and its test period](../../how-to/datasets.ipynb).
+[Choose a dataset](../../how-to/datasets.ipynb) and check the training cutoff, forecast horizon, and source before you compare models.
 
 ::: zukunft.datasets

@@ -1,5 +1,5 @@
 # zukunft.plots
 
-[Plot training data, predictions, and errors](../../how-to/plots.ipynb).
+Install `zukunft[plots]` to create interactive Altair charts. See [Plot forecasts and diagnose errors](../../how-to/plots.ipynb) for examples.
 
 ::: zukunft.plots

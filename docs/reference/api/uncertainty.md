@@ -1,5 +1,5 @@
 # zukunft.uncertainty
 
-[Calibrate prediction intervals and simulate annual totals](../../tutorials/intervals.ipynb).
+[Estimate prediction intervals](../../tutorials/intervals.ipynb) for monthly counts and [use sample paths](../../explanation/uncertainty.md) for annual totals.
 
 ::: zukunft.uncertainty

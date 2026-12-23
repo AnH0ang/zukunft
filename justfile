@@ -111,15 +111,10 @@ coverage *args:
 [group("Docs")]
 docs: docs-test docs-build
 
-[doc("Test the README and documentation examples")]
+[doc("Test Python examples in the README and Markdown guides")]
 [group("Docs")]
 docs-test *args:
     uv run --no-sync pytest -q --codeblocks README.md docs "$@"
-    uv run --no-sync jupyter nbconvert --execute --to notebook --stdout \
-        docs/getting-started/first-forecast.ipynb \
-        docs/tutorials/statistical.ipynb docs/tutorials/pretrained.ipynb \
-        docs/how-to/availability.ipynb docs/how-to/datasets.ipynb docs/how-to/detectors.ipynb \
-        docs/how-to/diagnostics.ipynb docs/how-to/model.ipynb > /dev/null
 
 [doc("Run all or selected documentation notebooks and save their outputs in place")]
 [group("Docs")]

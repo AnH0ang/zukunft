@@ -1,5 +1,10 @@
 # zukunft.models
 
-Compare [model inputs and intervals](../models.md) or [choose a model for each series](../../tutorials/backtesting.ipynb).
+Use the [model catalog](../models.md) to compare inputs and prediction
+intervals. For worked examples, see the tutorials on
+[statistical models](../../tutorials/statistical.ipynb),
+[regression models](../../tutorials/tabular.ipynb),
+[neural networks](../../tutorials/neural.ipynb), and
+[pretrained models](../../tutorials/pretrained.ipynb).
 
 ::: zukunft.models

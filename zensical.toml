@@ -2,10 +2,10 @@
 site_name = "zukunft"
 site_url = "https://anh0ang.github.io/zukunft/"
 repo_url = "https://github.com/AnH0ang/zukunft"
-site_description = "Forecast panels of regular time series with Polars."
+site_description = "Forecast time series in Polars, compare models on historical data, and measure forecast uncertainty."
 docs_dir = "docs"
 exclude_docs = """
-docs_signatures.py
+docs_attrs.py
 __pycache__/
 """
 extra_css = ["stylesheets/plots.css"]
@@ -13,24 +13,23 @@ nav = [
   { "Home" = "index.md" },
   { "Get started" = [
     { "Install zukunft" = "reference/dependencies.md" },
-    { "Forecast airline traffic" = "getting-started/first-forecast.ipynb" },
-    "getting-started/your-data.md",
+    { "Make your first forecast" = "getting-started/first-forecast.ipynb" },
+    { "Use your own data" = "getting-started/your-data.md" },
   ] },
   { "Tutorials" = [
     "tutorials/index.md",
-    "tutorials/statistical.ipynb",
-    "tutorials/seasonal-models.ipynb",
-    "tutorials/backtesting.ipynb",
-    "tutorials/tabular.ipynb",
-    "tutorials/neural.ipynb",
-    "tutorials/pretrained.ipynb",
-    "tutorials/intervals.ipynb",
-    "tutorials/hierarchies.ipynb",
-    "tutorials/scenarios.ipynb",
-    "tutorials/vn1.ipynb",
+    { "Compare statistical models" = "tutorials/statistical.ipynb" },
+    { "Estimate prediction intervals" = "tutorials/intervals.ipynb" },
+    { "Choose a seasonal model" = "tutorials/seasonal-models.ipynb" },
+    { "Backtest retail sales" = "tutorials/backtesting.ipynb" },
+    { "Reconcile tourism forecasts" = "tutorials/hierarchies.ipynb" },
+    { "Train regression models" = "tutorials/tabular.ipynb" },
+    { "Compare scenarios" = "tutorials/scenarios.ipynb" },
+    { "Train a neural network" = "tutorials/neural.ipynb" },
+    { "Use a pretrained model" = "tutorials/pretrained.ipynb" },
+    { "Rebuild the VN1 ensembles" = "tutorials/vn1.ipynb" },
   ] },
   { "How-to guides" = [
-    "how-to/index.md",
     { "Prepare data" = [
       "how-to/datasets.ipynb",
       "how-to/availability.ipynb",
@@ -43,22 +42,22 @@ nav = [
       "how-to/features.ipynb",
       "how-to/calculators.ipynb",
     ] },
-    { "Evaluate and improve forecasts" = [
+    { "Evaluate forecasts" = [
+      "how-to/scores.ipynb",
       "how-to/diagnostics.ipynb",
       "how-to/plots.ipynb",
-      "how-to/scores.ipynb",
+    ] },
+    { "Manage models" = [
       "how-to/ensemble.ipynb",
       "how-to/routing.ipynb",
       "how-to/tuning.ipynb",
-    ] },
-    { "Reuse and extend models" = [
       "how-to/persistence.ipynb",
       "how-to/model.ipynb",
     ] },
   ] },
   { "Concepts" = [
-    "explanation/execution.md",
     "explanation/availability.md",
+    "explanation/execution.md",
     "explanation/uncertainty.md",
   ] },
   { "Reference" = [
@@ -66,24 +65,24 @@ nav = [
     "reference/schemas.md",
     "reference/models.md",
     "reference/glossary.md",
-  ] },
-  { "API reference" = [
-    "reference/api/index.md",
-    "reference/api/zukunft.md",
-    "reference/api/models.md",
-    "reference/api/datasets.md",
-    "reference/api/preprocessing.md",
-    "reference/api/transforms.md",
-    "reference/api/outliers.md",
-    "reference/api/ts.md",
-    "reference/api/metrics.md",
-    "reference/api/splits.md",
-    "reference/api/uncertainty.md",
-    "reference/api/adjustments.md",
-    "reference/api/scenarios.md",
-    "reference/api/spaces.md",
-    "reference/api/plots.md",
-    "reference/api/testing.md",
+    { "API" = [
+      "reference/api/index.md",
+      "reference/api/zukunft.md",
+      "reference/api/models.md",
+      "reference/api/datasets.md",
+      "reference/api/preprocessing.md",
+      "reference/api/transforms.md",
+      "reference/api/outliers.md",
+      "reference/api/ts.md",
+      "reference/api/metrics.md",
+      "reference/api/splits.md",
+      "reference/api/uncertainty.md",
+      "reference/api/adjustments.md",
+      "reference/api/scenarios.md",
+      "reference/api/spaces.md",
+      "reference/api/plots.md",
+      "reference/api/testing.md",
+    ] },
   ] },
   { "Benchmarks" = "benchmarks/results.md" },
   { "Development" = "development/index.md" },
@@ -93,15 +92,16 @@ nav = [
 
 [project.plugins.mkdocs-jupyter]
 include = ["*.ipynb"]
+include_source = true
 execute = false
 allow_errors = false
-markdown_cell_processor = "mkdocs"
 
 [project.plugins.mkdocstrings.handlers.python]
 paths = ["."]
 
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "numpy"
+extensions = ["docs/docs_attrs.py"]
 show_source = false
 merge_init_into_class = true
 show_signature_annotations = true
@@ -112,4 +112,3 @@ separate_signature = true
 show_root_toc_entry = false
 show_root_members_full_path = true
 members_order = ["__all__", "source"]
-extensions = ["docs/docs_signatures.py"]

@@ -31,6 +31,11 @@ jobs:
         run: uv sync --locked --no-install-project --group docs --extra plots
       - name: Build the extension
         run: just build
+      - name: Run the offline passenger tutorials
+        run: |
+          uv run --no-sync jupyter nbconvert --execute --to notebook --output-dir "$RUNNER_TEMP" \
+            docs/getting-started/first-forecast.ipynb docs/tutorials/statistical.ipynb \
+            docs/tutorials/intervals.ipynb
       - name: Test examples and build the documentation
         run: just docs
         env:
