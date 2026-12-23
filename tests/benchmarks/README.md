@@ -38,6 +38,20 @@ by operation and parameters.
 The JSON report includes MAE and RMSE in `extra_info` for forecast and
 backtest cases. The CodSpeed command writes local timings to `.codspeed/`.
 
+## Refresh the published tables
+
+After a full run, generate the Markdown tables from the JSON report.
+
+```shell
+just benchmark --benchmark-json=results.json
+uv run --no-sync python tests/benchmarks/report.py results.json
+```
+
+Replace the tables from **10 series** through **Forecasting tasks** in the
+[benchmark results](../../docs/benchmarks/results.md). Check the summary,
+forecast errors, hardware, date, and commit against the new run. Keep the
+raw JSON local because it includes the machine name.
+
 ## Add a comparison
 
 Follow the pattern in [functime's benchmarks](https://github.com/functime-org/functime/blob/main/tests/test_benchmarks.py).
@@ -70,5 +84,5 @@ runs to completion. Check the slowest cases before you expand the suite.
 The action authenticates with [GitHub OIDC](https://codspeed.io/docs/integrations/ci/github-actions/configuration)
 and uploads timings to [CodSpeed](https://app.codspeed.io/AnH0ang/zukunft).
 A run on `main` establishes a baseline for new benchmark IDs.
-See the [workload descriptions](../../docs/benchmarks/results.md) for the
+See the [benchmark results](../../docs/benchmarks/results.md) for the
 comparison settings.

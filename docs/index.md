@@ -54,4 +54,5 @@ grid and create features without using future observations.
 | Understand training, validation, and testing | [Forecasting workflow](explanation/execution.md) |
 | Choose a model or check its inputs | [Model catalog](reference/models.md) |
 | Look up a function or a return value | [API reference](reference/api/index.md) and [frame schemas](reference/schemas.md) |
+| Compare runtimes across libraries and panel sizes | [Benchmark results](benchmarks/results.md) |
 | Install chart or model libraries | [Installation options](reference/dependencies.md) |
