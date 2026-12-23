@@ -25,6 +25,13 @@ class Log1p(Stage):
         self.input_columns(panel)
         return pl.LazyFrame({"smearing": [1.0]})
 
+    def apply(self, panel: Panel, state: pl.LazyFrame) -> Panel:
+        """Apply the logarithm without joining the inverse-only smearing factor."""
+        frame = self.apply_frame(panel, panel.frame)
+        if panel._masked is None:
+            frame = frame.sort(*panel.keys, panel.time)
+        return panel.replace(frame=frame)
+
     def apply_frame(self, p: Panel, frame: pl.LazyFrame) -> pl.LazyFrame:
         """Take the logarithm of one plus each selected value."""
         return frame.with_columns(pl.col(c).cast(pl.Float64).log1p() for c in self.input_columns(p))

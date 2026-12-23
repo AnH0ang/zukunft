@@ -48,6 +48,7 @@ class Scale(BasePointTransform):
         """Estimate centers and divisors and mark missing or zero divisors."""
         cols = self.input_columns(panel)
         aggs = []
+        params = []
         for col in cols:
             x = pl.col(col).cast(pl.Float64)
             if self.window is not None:
@@ -63,16 +64,22 @@ class Scale(BasePointTransform):
                 center, divisor = x.median(), (x - x.median()).abs().median()
             else:
                 center, divisor = pl.lit(0.0), x.abs().mean()
-            zero = (divisor == 0).fill_null(True)
             prefix = state_prefix(col, cols)
-            aggs.extend(
+            center_name, scale_name = prefix + "center", prefix + "scale"
+            aggs.extend([center.alias(center_name), divisor.alias(scale_name)])
+            # Compute expensive statistics (especially MAD and quantiles) once
+            # per group. Only the small parameter frame needs the zero check.
+            scale = pl.col(scale_name)
+            zero = (scale == 0).fill_null(True)
+            params.extend(
                 [
-                    center.alias(prefix + "center"),
-                    pl.when(zero).then(1.0).otherwise(divisor).alias(prefix + "scale"),
+                    pl.col(center_name),
+                    pl.when(zero).then(1.0).otherwise(scale).alias(scale_name),
                     zero.alias(prefix + "zero_variance"),
                 ]
             )
-        return self.aggregate(panel, aggs)
+        fitted = self.aggregate(panel, aggs)
+        return fitted.select(*self.group_keys(panel), *params) if cols else fitted
 
     def map_value(self, x: pl.Expr, p: Panel, prefix: str, *, reverse: bool) -> pl.Expr:
         """Apply or reverse the fitted affine transformation."""
@@ -90,12 +97,24 @@ class Scale(BasePointTransform):
             raise pl.exceptions.DuplicateError(
                 f"{self.name} needs {raw!r} for target history, but that column already exists."
             )
-        scale_value = rolling_scale(panel, panel.target, n, 1)
-        frame = panel.frame.with_columns(
+        # An as-of panel is already sorted by series and time. Replacing
+        # the frame invalidates this guarantee, including for custom stages.
+        frame = panel.frame
+        if panel._masked is None:
+            frame = frame.sort(*panel.keys, panel.time)
+        scale_value = rolling_scale(panel, panel.target, n, 1, ordered=True)
+        frame = frame.with_columns(
             pl.col(panel.target).alias(raw),
             (pl.col(panel.target) / scale_value).alias(panel.target),
         )
-        return panel.replace(frame=frame.sort(*panel.keys, panel.time))
+        return panel.replace(frame=frame)
+
+    def _invert_future_frame(
+        self, p: Panel, frame: pl.LazyFrame, state: pl.LazyFrame, values: list[str]
+    ) -> pl.LazyFrame:
+        if self.window is None:
+            return super().invert_frame(p, frame, state, values)
+        return frame.with_columns(pl.col(c) * pl.col("_zk_scale") for c in values)
 
     def invert_frame(
         self, p: Panel, frame: pl.LazyFrame, state: pl.LazyFrame, values: list[str]
@@ -104,7 +123,7 @@ class Scale(BasePointTransform):
         if self.window is None:
             return super().invert_frame(p, frame, state, values)
         n = steps(self.window, p.freq)
-        rolling = rolling_scale(p, p.target, n, 1)
+        rolling = rolling_scale(p, p.target, n, 1, ordered=p._masked is not None)
         divisors = p.frame.select(*p.keys, p.time, rolling.alias("_zk_rolling"))
         frame = frame.join(divisors, on=[*p.keys, p.time], how="left", nulls_equal=True)
         frame = frame.join(

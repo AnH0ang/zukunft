@@ -5,6 +5,7 @@ from __future__ import annotations
 import polars as pl
 from attrs import frozen
 
+from zukunft.features import ordered_lag
 from zukunft.frames.plugins import numerical
 from zukunft.panel import Length, Panel, step_distance, steps
 
@@ -51,61 +52,95 @@ class Difference(Stage):
             ],
         )
 
+    def _prior(self, p: Panel) -> pl.Expr:
+        # Both the training and inverse plans put rows in key/time order.
+        if self.season == "auto":
+            return pl.col(p.target).shift(pl.col("_zk_period").first()).over(p.keys)
+        return ordered_lag(p.keys, p.target, steps(self.season, p.freq))
+
     def apply_frame(self, p: Panel, frame: pl.LazyFrame, limit: int | None = None) -> pl.LazyFrame:
         """Difference each series up to its fitted order or the supplied limit."""
         target = pl.col(p.target).cast(pl.Float64)
-        period = pl.col("_zk_period").first()
-        diff_value = (target - target.shift(period)).over(p.keys, order_by=p.time)
+        diff_value = target - self._prior(p).cast(pl.Float64)
         for i in range(self.max_diffs if limit is None else limit):
             frame = frame.with_columns(
                 pl.when(pl.col("_zk_order") > i).then(diff_value).otherwise(target).alias(p.target)
             )
         return frame
 
-    def invert_frame(
+    def _invert_future_frame(
         self, p: Panel, frame: pl.LazyFrame, state: pl.LazyFrame, values: list[str]
+    ) -> pl.LazyFrame:
+        return self.invert_frame(p, frame, state, values, future_only=True)
+
+    def invert_frame(
+        self,
+        p: Panel,
+        frame: pl.LazyFrame,
+        state: pl.LazyFrame,
+        values: list[str],
+        *,
+        future_only: bool = False,
     ) -> pl.LazyFrame:
         """Undo each difference, using real lags in-sample and phase sums after cutoff."""
         ids = [*p.keys, p.time]
         schema = frame.collect_schema()
         path = [*p.keys, *(c for c in ("sample", "scenario", "model", "fold") if c in schema)]
-        source = self.attach(p.indexed().filter(pl.col("__step") <= 0), state, p)
-        frame = frame.join(
-            p.cutoffs().rename({"cutoff": "_zk_cut"}), on=p.keys, how="left", nulls_equal=True
-        )
-        step = step_distance(pl.col("_zk_cut"), pl.col(p.time), p.freq, p.dtype)
+        # A first-order forecast only needs the final cycle. Sort its values
+        # within each group instead of sorting the entire panel.
+        tail_only = future_only and self.max_diffs == 1
+        source = p.indexed(sort=not tail_only).filter(pl.col("__step") <= 0)
+        if self.season == "auto" or self.max_diffs > 1:
+            source = self.attach(source, state, p)
+        if p._has_fixed_cutoff:
+            cutoff = pl.lit(p.cutoff).cast(p.dtype)
+        else:
+            frame = frame.join(
+                p.cutoffs().rename({"cutoff": "_zk_cut"}), on=p.keys, how="left", nulls_equal=True
+            )
+            cutoff = pl.col("_zk_cut")
+        step = step_distance(cutoff, pl.col(p.time), p.freq, p.dtype)
         period = pl.col("_zk_period")
         frame = frame.with_columns(step.alias("_zk_step"), (step % period).alias("_zk_phase"))
-        prior = pl.col(p.target).shift(period.first()).over(p.keys, order_by=p.time)
-        future = pl.col("_zk_step") > 0
-        # Index backward into the last observed cycle for the matching forecast phase.
-        anchor = pl.col("_zk_anchor_history").list.get(
-            ((pl.col("_zk_step") - 1) % period) - period, null_on_oob=True
+        cycle = (
+            period.first()
+            if self.season == "auto"
+            else pl.lit(steps(self.season, p.freq), pl.Int64)
         )
+        future = pl.col("_zk_step") > 0
+        anchor = pl.col("_zk_anchor")
+        history = pl.col(p.target).sort_by(p.time) if tail_only else pl.col(p.target)
         for i in reversed(range(self.max_diffs)):
             base = self.apply_frame(p, source, i)
-            lags = base.select(*ids, prior.alias("_zk_prev"))
-            last = base.group_by(p.keys).agg(
-                pl.col(p.target).sort_by(p.time).alias("_zk_anchor_history")
+            if not future_only:
+                lags = base.select(*ids, self._prior(p).alias("_zk_prev"))
+                frame = frame.join(lags, on=ids, how="left", nulls_equal=True)
+            # Keep one scalar per phase, counting back from the final row even
+            # when a short series ends before its cutoff. The history may have
+            # changed since fitting, so its current tail supplies the anchors.
+            last = (
+                base.group_by(p.keys)
+                .agg(cycle.alias("_zk_period"), history.tail(cycle).alias("_zk_anchor"))
+                .with_columns(
+                    (pl.int_ranges(1 - anchor.list.len().cast(pl.Int64), 1) % period).alias(
+                        "_zk_phase"
+                    )
+                )
+                .drop("_zk_period")
+                .explode("_zk_anchor", "_zk_phase")
             )
-            frame = frame.join(lags, on=ids, how="left", nulls_equal=True).join(
-                last, on=p.keys, how="left", nulls_equal=True
-            )
+            frame = frame.join(last, on=[*p.keys, "_zk_phase"], how="left", nulls_equal=True)
             updates = []
             for value in values:
                 x = pl.col(value)
-                acc = (
-                    pl.when(future)
-                    .then(x)
-                    .otherwise(0.0)
-                    .cum_sum()
-                    .over([*path, "_zk_phase"], order_by=p.time)
-                )
-                restored = pl.when(future).then(anchor + acc).otherwise(pl.col("_zk_prev") + x)
+                change = x if future_only else pl.when(future).then(x).otherwise(0.0)
+                restored = anchor + change.cum_sum().over([*path, "_zk_phase"], order_by=p.time)
+                if not future_only:
+                    restored = pl.when(future).then(restored).otherwise(pl.col("_zk_prev") + x)
                 updates.append(
                     pl.when(pl.col("_zk_order") > i).then(restored).otherwise(x).alias(value)
                 )
-            frame = frame.with_columns(updates).drop("_zk_prev", "_zk_anchor_history")
+            frame = frame.with_columns(updates).drop("_zk_prev", "_zk_anchor", strict=False)
         return frame
 
 

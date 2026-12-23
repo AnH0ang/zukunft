@@ -49,20 +49,21 @@ class Window(Scope):
         if isinstance(self.n, int) and self.n < 1:
             raise ValueError("window length must be positive or None.")
 
-    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
-        """Align rolling reductions to the input rows using a per-series index."""
+    def bind(self, expr: pl.Expr, panel: Panel, *, ordered: bool = False) -> pl.Expr:
+        """Roll over row positions within each time-ordered series."""
         n = steps(self.n, panel.freq) if self.n is not None else 2**32
-        index = "_zk_window_index"
-        keys = panel.keys
-        indexed = frame.with_columns(
-            pl.int_range(pl.len()).over(keys, order_by=panel.time).alias(index)
-        )
-        agg = (
-            indexed.sort(*keys, index)
-            .rolling(index, period=f"{n}i", group_by=keys)
-            .agg(self.expressions)
-        )
-        return indexed.join(agg, on=[*keys, index], how="left", nulls_equal=True).drop(index)
+        # Build the index inside each group. Polars maps each reduction back
+        # to its input row without a second copy of the plan or a join.
+        index = pl.int_range(pl.len())
+        rolling = expr.rolling(index, period=f"{n}i")
+        if ordered:
+            # One result per input position, with each series contiguous.
+            return rolling.over(panel.keys, mapping_strategy="explode")
+        return rolling.over(panel.keys, order_by=panel.time)
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel, *, ordered: bool = False) -> pl.LazyFrame:
+        """Evaluate the reductions together on the input rows."""
+        return frame.with_columns(self.bind(e, panel, ordered=ordered) for e in self.expressions)
 
 
 def window(expr: pl.Expr | Sequence[pl.Expr], n: Length | None = None) -> Window:
@@ -90,16 +91,23 @@ class History(Scope):
     kind = "history"
     full_history = True
 
-    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+    def reduce(self, frame: pl.LazyFrame, panel: Panel, *, ordered: bool = False) -> pl.LazyFrame:
         """Join the reductions through each cutoff to every row of that series."""
         keys = panel.keys
-        hist = (
-            frame.join(panel.cutoffs(), on=keys, how="left", nulls_equal=True)
-            .filter(pl.col(panel.time) <= pl.col("cutoff"))
-            .drop("cutoff")
-        )
-        agg = hist.sort(*keys, panel.time).group_by(keys).agg(self.expressions)
-        return frame.join(agg, on=keys, how="left", nulls_equal=True)
+        if panel._has_fixed_cutoff:
+            hist = frame.filter(pl.col(panel.time) <= pl.lit(panel.cutoff).cast(panel.dtype))
+        else:
+            hist = (
+                frame.join(
+                    panel.cutoffs(), on=keys, how="left", nulls_equal=True, maintain_order="left"
+                )
+                .filter(pl.col(panel.time) <= pl.col("cutoff"))
+                .drop("cutoff")
+            )
+        if not ordered:
+            hist = hist.sort(*keys, panel.time)
+        agg = hist.group_by(keys).agg(self.expressions)
+        return frame.join(agg, on=keys, how="left", nulls_equal=True, maintain_order="left")
 
 
 def history(expr: pl.Expr | Sequence[pl.Expr]) -> History:
@@ -126,11 +134,15 @@ class Across(Scope):
     cross_series = True
     by: tuple[str, ...] = field(default=(), converter=name_tuple)
 
-    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
-        """Broadcast each reduction over the timestamp and optional grouping columns."""
+    def bind(self, expr: pl.Expr, panel: Panel) -> pl.Expr:
+        """Broadcast a reduction over the timestamp and optional grouping columns."""
         if not set(self.by) <= set((*panel.keys, *panel.static, *panel.known)):
             raise ValueError("across by= must be series keys, static or known columns.")
-        return frame.with_columns(e.over(panel.time, *self.by) for e in self.expressions)
+        return expr.over(panel.time, *self.by)
+
+    def reduce(self, frame: pl.LazyFrame, panel: Panel) -> pl.LazyFrame:
+        """Evaluate the reductions together on the input rows."""
+        return frame.with_columns(self.bind(e, panel) for e in self.expressions)
 
 
 def across(expr: pl.Expr | Sequence[pl.Expr], by: str | Sequence[str] | None = None) -> Across:

@@ -59,6 +59,42 @@ step at a time and uses each prediction as an input to the next step.
 The [LightGBM tutorial](../tutorials/tabular.ipynb) compares both strategies
 on the same hourly observations.
 
+### Reuse features across forecast steps
+
+For a 48-hour direct forecast, lag 48 always reads the value 48 hours
+before the target time. `Direct` can compute that lag and its trailing
+average once for all 48 estimators. The [availability rules](availability.md)
+can make several shorter lags read the same value, so one shift supplies
+them all. Lag 1 changes with the forecast step. Put the two
+averages in separate `zk.window` calls so the changing lag doesn't force
+both averages to run again. When you predict on the original panel and
+horizon, the model can reuse the future feature rows it kept during fitting.
+
+Use native Polars expressions for row-wise calculations. Name a statistic
+once and refer to it with `pl.col`. This example computes the trailing
+average from up to 24 available values in each series and reuses it to
+measure the latest observation's deviation.
+
+```python
+import polars as pl
+import zukunft as zk
+
+recent = zk.lag("y", 1)
+features = [
+    recent,
+    zk.window(recent.mean().alias("day_mean"), n=24),
+    (recent - pl.col("day_mean")).alias("deviation"),
+    zk.window(zk.lag("y", 48).mean().alias("prior_day_mean"), n=24),
+]
+```
+
+On a complete recursive grid, a prediction at step `s` supplies lag `k`
+at step `s + k`. A fixed `zk.window` tells the model how many earlier rows
+it needs. Chained windows need the sum of their trailing offsets. For a
+Polars expression such as `recent.rolling_mean(24)`, you can set `lookback`
+explicitly. Training checks that the last feature row matches the one
+computed from the full history. Check later steps in a backtest as well.
+
 ## What changes at each cutoff
 
 zukunft applies the [availability rules](availability.md) before it repairs
@@ -70,3 +106,10 @@ For example, a model can learn on the logarithm of passenger counts. Its
 predictions still use thousands of passengers. The score compares those
 predictions with the original observations, even if you filled gaps in
 the training data.
+
+Rolling target scaling uses the same divisor for a training row and its
+lags. The divisor changes with each direct forecast block, so even long
+lags need recalculation. For forecasts strictly after a fixed cutoff,
+zukunft reverses the scaling with the stored divisor. For seasonal
+differences, it starts each phase from the last observed cycle and
+accumulates predicted changes separately for each series and sample.

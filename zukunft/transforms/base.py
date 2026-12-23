@@ -89,7 +89,13 @@ class Stage(ABC):
         if missing:
             labels = p.frame.group_by(p.keys).agg(pl.col(c).drop_nulls().first() for c in missing)
             frame = frame.join(labels, on=p.keys, how="left", nulls_equal=True)
-        return frame.join(state, on=by, how="left", nulls_equal=True)
+        return frame.join(
+            state,
+            on=by,
+            how="left",
+            nulls_equal=True,
+            maintain_order="left" if self.differenced else None,
+        )
 
     @abstractmethod
     def fit(self, panel: Panel) -> pl.LazyFrame:
@@ -98,21 +104,34 @@ class Stage(ABC):
     def apply(self, panel: Panel, state: pl.LazyFrame) -> Panel:
         """Map the panel to the model's training scale."""
         frame = self.attach(panel.frame, state, panel)
+        if self.differenced and panel._masked is None:
+            frame = frame.sort(*panel.keys, panel.time)
         result = self.apply_frame(panel, frame).select(panel.frame.collect_schema().names())
-        return panel.replace(frame=result.sort(*panel.keys, panel.time))
+        if not self.differenced:
+            result = result.sort(*panel.keys, panel.time)
+        return panel.replace(frame=result)
 
     @abstractmethod
     def apply_frame(self, p: Panel, frame: pl.LazyFrame) -> pl.LazyFrame:
         """Transform the frame after joining its fitted parameters."""
 
-    def invert(self, panel: Panel, frame: pl.LazyFrame, state: pl.LazyFrame) -> pl.LazyFrame:
+    def invert(
+        self, panel: Panel, frame: pl.LazyFrame, state: pl.LazyFrame, *, future_only: bool = False
+    ) -> pl.LazyFrame:
         """Return forecasts to the original target scale."""
         if panel.target not in self.input_columns(panel):
             return frame
         schema = frame.collect_schema().names()
         values = ["pred", *qcols(frame)]
         joined = self.attach(frame, state, panel)
-        return self.invert_frame(panel, joined, state, values).select(schema)
+        inverse = self._invert_future_frame if future_only else self.invert_frame
+        return inverse(panel, joined, state, values).select(schema)
+
+    def _invert_future_frame(
+        self, p: Panel, frame: pl.LazyFrame, state: pl.LazyFrame, values: list[str]
+    ) -> pl.LazyFrame:
+        """Restore strictly future forecasts, skipping historical calculations where possible."""
+        return self.invert_frame(p, frame, state, values)
 
     @abstractmethod
     def invert_frame(

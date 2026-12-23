@@ -6,7 +6,7 @@ from collections.abc import Mapping, Sequence
 
 import polars as pl
 
-from zukunft.panel import Panel
+from zukunft.panel import Panel, step_distance
 
 from .base import Stage
 from .custom_transform import Transform
@@ -69,13 +69,21 @@ def invert_transforms(
     if not stages:
         return pred
     frame = pred.lazy().with_row_index("_zk_row")
+    future_only = False
+    if panel._has_fixed_cutoff and any(isinstance(s, Stage) and s.needs_history for s in stages):
+        start = pl.lit(panel.cutoff).cast(panel.dtype)
+        step = step_distance(start, pl.col(panel.time), panel.freq, panel.dtype)
+        future_only = pred.select((step > 0).fill_null(False).all()).item()
     for i in reversed(range(len(stages))):
         stage = stages[i]
         params = state[stage.name].lazy()
         if isinstance(stage, Stage):
-            p = apply_transforms(stages[:i], panel, state) if stage.needs_history else panel
-            frame = stage.invert(p, frame, params)
+            needs_history = stage.needs_history and (not future_only or stage.differenced)
+            p = apply_transforms(stages[:i], panel, state) if needs_history else panel
+            frame = stage.invert(p, frame, params, future_only=future_only)
         else:
+            # A frame protocol may change the timestamps during inversion.
+            future_only = False
             frame = stage.invert(frame, params)
     return frame.sort("_zk_row").drop("_zk_row").collect()
 

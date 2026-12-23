@@ -37,9 +37,22 @@ and 32 windows per batch.
 | Panel validation | Check the time grid and series coverage | 10, 1,000 |
 | Cutoff masking | Materialize the history with the holdout hidden | 10, 100 |
 | Feature generation | Build and collect 8 or 32 consecutive lags | 10, 1,000 |
+| Feature plans | Collect three trailing means, a mix of window, history and cross-series features, or eight rolling-scaled lags | 10, 1,000 |
+| Categorical encoding | Write 32 indicator columns and a numeric column into an estimator matrix | 10, 1,000 |
+| Tabular forecasts | Fit and predict with Direct, Recursive and MultiOutput using per-series scaling, lags and Fourier terms | 10, 100 |
+| Recursive prediction | Feed predictions into seven-day mean and maximum features for 14 steps | 10, 100 |
+| Transform fitting | Apply a log transform, weekly differencing and per-series scaling | 10, 100 |
+| Transform inversion | Restore forecasts after weekly differencing or 28-day rolling scaling | 10, 100 |
+| Tabular LightGBM | Train 100 trees per fit using Recursive or two seven-day Direct blocks | 100 |
 | Fitting | Fit `Naive` and `SeasonalNaive` together | 10, 100 |
 | Prediction | Generate forecasts with 80% intervals from a fitted model pair | 10, 100 |
 | Evaluation | Compute MAE, RMSE, and seasonal MASE by series and model over three folds | 10, 100 |
+
+Run `just benchmark -k 'tasks and tabular'` to focus on feature construction,
+transforms and tabular estimation. The lightweight estimator copies the
+first lag so the timings isolate data preparation and forecast assembly.
+The LightGBM cases add a seven-day rolling mean and include tree training.
+They run when LightGBM is installed.
 
 ## Interpret the results
 
