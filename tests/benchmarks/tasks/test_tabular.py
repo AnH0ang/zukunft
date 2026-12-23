@@ -3,6 +3,7 @@
 import numpy as np
 import polars as pl
 import pytest
+from numpy.lib.stride_tricks import sliding_window_view
 from polars.testing import assert_frame_equal, assert_series_equal
 
 import zukunft as zk
@@ -42,6 +43,23 @@ def test_feature_plan(benchmark, panel, plan):
     assert_series_equal(result[column], reference[column])
 
 
+@pytest.mark.benchmark(group="featurize")
+def test_shuffled_clamped_lags(benchmark, panel):
+    rows = panel.frame.collect().sample(fraction=1, shuffle=True, seed=82)
+    shuffled = panel.replace(frame=rows)
+    distances = range(1, 33)
+    features = zk.lags("y", *distances)
+    result = benchmark(lambda: shuffled.featurize(features, step=14).collect())
+
+    # Lags 1 through 14 all read the same row at this forecast origin.
+    expected = panel.frame.select(
+        "id",
+        "time",
+        *(pl.col("y").shift(max(k, 14)).over("id").alias(f"y_lag{k}") for k in distances),
+    ).collect()
+    assert_frame_equal(result, expected)
+
+
 class _LastValue:
     """Copy the first feature so that estimator cost stays small and predictions are testable."""
 
@@ -52,6 +70,16 @@ class _LastValue:
         return np.repeat(X[:, :1], self.outputs, axis=1)
 
 
+class _FeatureMean:
+    """Make every input affect the forecast without timing estimator training."""
+
+    def fit(self, X, y):
+        pass
+
+    def predict(self, X):
+        return X.mean(axis=1)
+
+
 def _features():
     return [
         zk.lags("y", 1, 7, 14, 28),
@@ -60,10 +88,16 @@ def _features():
     ]
 
 
-def _check_last(result, daily):
+def _history(daily):
+    # The seeded panels have equal-length series sorted by id and time.
+    n_series = daily.test["id"].n_unique()
+    y = daily.train.frame.select("y").drop_nulls().collect()["y"]
+    return y.to_numpy().reshape(n_series, -1)
+
+
+def _check_predictions(result, daily, expected):
     assert_frame_equal(result.select("id", "time"), daily.test.select("id", "time"))
-    last = daily.train.frame.drop_nulls("y").group_by("id").last().sort("id").collect()
-    np.testing.assert_allclose(result["pred"], np.repeat(last["y"].to_numpy(), daily.h))
+    np.testing.assert_allclose(result["pred"], expected.ravel())
 
 
 @pytest.mark.benchmark(group="tabular")
@@ -74,7 +108,51 @@ def test_tabular_forecast(benchmark, daily, strategy):
     )
     fc = zk.Forecaster({"model": model})
     result = benchmark(fc.forecast, daily.train, h=daily.h)
-    _check_last(result, daily)
+    _check_predictions(result, daily, np.repeat(_history(daily)[:, -1], daily.h))
+
+
+@pytest.fixture
+def direct(daily):
+    # The weekly mean is invariant across all 14 models. Lag 1 changes with the step.
+    week = zk.window(zk.lag("y", daily.h).mean().alias("week"), 7)
+    return zk.models.Direct(_FeatureMean(), features=[week, zk.lag("y", 1)], dtype=float)
+
+
+def _check_direct(result, daily):
+    history = _history(daily)
+    weeks = sliding_window_view(history, 7, axis=1)[:, -daily.h :]
+    _check_predictions(result, daily, (weeks.mean(axis=2) + history[:, -1:]) / 2)
+
+
+@pytest.mark.benchmark(group="fit")
+def test_direct_shared_fit(benchmark, daily, direct):
+    fitted = benchmark(direct.fit, daily.train, daily.h)
+    _check_direct(fitted.predict(daily.train, daily.h), daily)
+
+
+@pytest.mark.benchmark(group="predict")
+def test_direct_cached_prediction(benchmark, daily, direct):
+    fitted = direct.fit(daily.train, daily.h)
+    result = benchmark(fitted.predict, daily.train, daily.h)
+    _check_direct(result, daily)
+
+
+@pytest.mark.benchmark(group="training-frame")
+def test_multioutput_training_frame(benchmark, daily):
+    # Wide lags on a composite key exercise the compact series IDs used for shifts.
+    rows = daily.train.frame.select(
+        (pl.col("id") // 10).alias("store"), (pl.col("id") % 10).alias("item"), "time", "y"
+    ).collect()
+    panel = daily.train.replace(frame=rows, keys=["store", "item"])
+    lags = range(1, 33)
+    model = zk.models.MultiOutput(_LastValue(), features=zk.lags("y", *lags))
+    result = benchmark(lambda: model.training_frame(panel, h=daily.h).collect())
+
+    # Read each row in chronological order, from the oldest lag to the last label.
+    columns = [f"y_lag{k}" for k in reversed(lags)] + model.targets(panel, daily.h)
+    width = len(lags) + daily.h
+    expected = sliding_window_view(_history(daily), width, axis=1)
+    np.testing.assert_array_equal(result.select(columns).to_numpy(), expected.reshape(-1, width))
 
 
 @pytest.mark.benchmark(group="invert")
@@ -89,10 +167,7 @@ def test_invert_transform(benchmark, daily, method):
     pred = daily.test.select("id", "time", pl.lit(1.0).alias("pred"))
     result = benchmark(zk.transforms.invert_transforms, [stage], pred, state, daily.train)
     assert_frame_equal(result.select("id", "time"), pred.select("id", "time"))
-    n_series = daily.test["id"].n_unique()
-    history = (
-        daily.train.frame.drop_nulls("y").select("y").collect().to_numpy().reshape(n_series, -1)
-    )
+    history = _history(daily)
     if method == "difference":
         expected = np.hstack([history[:, -7:] + 1, history[:, -7:] + 2])
     else:
@@ -100,17 +175,56 @@ def test_invert_transform(benchmark, daily, method):
     np.testing.assert_allclose(result["pred"], expected.ravel())
 
 
+@pytest.mark.benchmark(group="invert")
+def test_invert_pipeline(benchmark, daily):
+    stages = [
+        zk.transforms.log1p(),
+        zk.transforms.diff(7),
+        zk.transforms.scale("mean_abs", window=28),
+    ]
+    _, state = zk.transforms.fit_transforms(stages, daily.train)
+    # Transform the holdout in NumPy using only training changes for the divisor.
+    history = _history(daily)
+    actual = daily.test["y"].to_numpy().reshape(-1, daily.h)
+    values = np.log1p(np.hstack([history, actual]))
+    changes = values[:, 7:] - values[:, :-7]
+    scale = np.abs(changes[:, -daily.h - 28 : -daily.h]).mean(axis=1, keepdims=True)
+    pred = daily.test.select("id", "time").with_columns(
+        pl.Series("pred", (changes[:, -daily.h :] / scale).ravel())
+    )
+    result = benchmark(zk.transforms.invert_transforms, stages, pred, state, daily.train)
+    _check_predictions(result, daily, actual)
+
+
+@pytest.mark.benchmark(group="predict")
+def test_recursive_lag_prediction(benchmark, daily):
+    model = zk.models.Recursive(
+        _FeatureMean(), features=zk.lags("y", *range(1, 29)), lookback=28, dtype=float
+    )
+    fitted = model.fit(daily.train, daily.h)
+    result = benchmark(fitted.predict, daily.train, daily.h)
+    tail = _history(daily)[:, -28:]
+    for _ in range(daily.h):
+        tail = np.column_stack([tail, tail[:, -28:].mean(axis=1)])
+    _check_predictions(result, daily, tail[:, 28:])
+
+
 @pytest.mark.benchmark(group="predict")
 def test_recursive_window_prediction(benchmark, daily):
     lag = zk.lag("y", 1)
     model = zk.models.Recursive(
-        _LastValue(),
+        _FeatureMean(),
         features=[lag, zk.window([lag.mean().alias("mean"), lag.max().alias("peak")], 7)],
         dtype=float,
     )
     fitted = model.fit(daily.train, daily.h)
     result = benchmark(fitted.predict, daily.train, daily.h)
-    _check_last(result, daily)
+    tail = _history(daily)[:, -7:]
+    for _ in range(daily.h):
+        week = tail[:, -7:]
+        forecast = (week[:, -1] + week.mean(axis=1) + week.max(axis=1)) / 3
+        tail = np.column_stack([tail, forecast])
+    _check_predictions(result, daily, tail[:, 7:])
 
 
 @pytest.mark.benchmark(group="encode")

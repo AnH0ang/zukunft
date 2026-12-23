@@ -197,10 +197,16 @@ class Tabular:
             frame = frame.filter(pl.col("__step") > -positive_steps(self.history, p.freq))
         targets = self.targets(p, h)
         if len(targets) > 1:
-            # Filtering preserves key/time order. A forward shift only
-            # needs to check that both endpoints belong to the same series.
+            # Series are contiguous. If the last target crosses a boundary,
+            # drop_nulls discards the whole row. A custom weight can inspect
+            # intermediate targets before that filter, so guard each one then.
+            last = len(targets) - 1
             frame = frame.with_columns(
-                ordered_lag(p.keys, p.target, -i).alias(name)
+                (
+                    ordered_lag(p.keys, p.target, -i)
+                    if i == last or self.weight is not None
+                    else pl.col(p.target).shift(-i)
+                ).alias(name)
                 for i, name in enumerate(targets[1:], 1)
             )
         if self.weight is not None or p.weight:

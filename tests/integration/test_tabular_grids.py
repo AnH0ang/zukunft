@@ -62,6 +62,27 @@ def test_direct_reuses_only_fixed_lags_and_their_dependents(panel):
     assert fit.predict(panel, 3).equals(full.filter(pl.col("t") < 15))
 
 
+def test_direct_scans_once_across_blocks_and_reuses_future_rows(panel):
+    rows = panel.frame.collect()
+    future = rows.filter(pl.col("t") > panel.cutoff)
+    scanned = []
+
+    def count_rows(batch):
+        scanned.append(batch.height)
+        return batch
+
+    training = panel.replace(frame=rows.lazy().map_batches(count_rows))
+    model = zk.models.Direct(
+        Record(), features=[zk.window(zk.lag("y", 4).mean().alias("week"), 7), zk.lag("y", 1)]
+    )
+    fitted = model.fit(training, 4)
+    assert sum(scanned) == rows.height
+    result = fitted.predict(training, 4)
+    assert fitted.covers_future(training, 4, future)
+    assert result.select("id", "t").equals(future.select("id", "t"))
+    assert sum(scanned) == rows.height
+
+
 def test_direct_does_not_cache_random_excluded_or_changing_expressions(panel):
     model = zk.models.Direct(
         Record(),
@@ -108,6 +129,21 @@ def test_multioutput_shifts_respect_null_keys_and_sparse_futures(panel):
         ("b", 12, 13),
         ("b", 14, 15),
     ]
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_multioutput_drops_incomplete_windows_even_when_inputs_allow_nulls(panel, weighted):
+    rows = panel.frame.filter((pl.col("id") == "b") | (pl.col("t") < 2))
+    # A weight reduction sees both series before incomplete target windows are dropped.
+    weight = pl.col("_zk_target_1").count() if weighted else None
+    model = zk.models.MultiOutput(Record(), features=[zk.lag("y", 1)], dropna=False, weight=weight)
+    frame = model.training_frame(panel.replace(frame=rows), h=4).collect()
+    assert frame["id"].to_list() == ["b"] * 9
+    assert frame.select(model.targets(panel, 4)).rows() == [
+        tuple(range(i, i + 4)) for i in range(1, 10)
+    ]
+    if weighted:
+        assert frame["_zk_weight"].to_list() == [1 + 11] * 9
 
 
 def test_chunked_validation_accepts_null_but_rejects_nonfinite_values():
