@@ -21,6 +21,11 @@ from .base import BaseNamedModel
 class Stack(BaseNamedModel[Predictor]):
     """Fit a meta-regressor on out-of-fold predictions.
 
+    Each member forecasts held-out dates in an inner backtest. The
+    meta-regressor uses one column of point forecasts per member to
+    predict the observed target. At forecast time, it combines the new
+    point forecasts and each set of matching quantiles separately.
+
     Parameters
     ----------
     members
@@ -34,6 +39,11 @@ class Stack(BaseNamedModel[Predictor]):
     -------
     Stack
         A learned combination of named forecasts.
+
+    References
+    ----------
+    [David H. Wolpert (1992).
+    "Stacked generalization"](https://doi.org/10.1016/S0893-6080(05)80023-1).
     """
 
     meta: Estimator

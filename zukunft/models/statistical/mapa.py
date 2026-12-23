@@ -81,11 +81,12 @@ class _Combined:
 class MAPA(WindowModel):
     """Combine forecasts across multiple temporal aggregation levels.
 
-    Form non-overlapping blocks ending at the cutoff. When a block size
-    divides the season and two cycles are available, remove seasonality
-    with STL and restore the latest cycle after forecasting. Expand each
-    aggregate forecast to the original frequency before combining levels.
-    Use conformal uncertainty for prediction intervals.
+    For each block size, MAPA fits a model to the means or sums of
+    non-overlapping blocks ending at the cutoff. When blocks divide a
+    season into two or more equal parts and two cycles are available,
+    it removes seasonality with STL and restores the latest cycle after
+    forecasting. It expands each forecast to the original frequency before
+    combining levels. Use conformal uncertainty for prediction intervals.
 
     Parameters
     ----------
@@ -114,6 +115,12 @@ class MAPA(WindowModel):
     -------
     MAPA
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Nikolaos Kourentzes et al. (2014). "Improving forecasting by estimating time series
+    structural components across
+    multiple frequencies"](https://doi.org/10.1016/j.ijforecast.2013.09.006).
     """
 
     season: int = field(default=6, validator=positive_integer)

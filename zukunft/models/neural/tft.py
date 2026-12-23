@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TFT(Neural):
-    """Gated temporal fusion with recurrent and attention layers.
+    """Combine recurrent layers and attention in a Temporal Fusion Transformer.
+
+    Variable selection networks weight inputs at each step, using static features when
+    available. One LSTM encodes past inputs and another processes known future values.
+    Gated connections and causal attention let each forecast step draw on earlier
+    states before the final projection.
 
     Parameters
     ----------
@@ -43,6 +48,11 @@ class TFT(Neural):
     -------
     TFT
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Bryan Lim et al. (2019). "Temporal Fusion Transformers for Interpretable Multi-horizon
+    Time Series Forecasting"](https://arxiv.org/abs/1912.09363).
     """
 
     n_heads: int = field(default=4, validator=validate_heads)

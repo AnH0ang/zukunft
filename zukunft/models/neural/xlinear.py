@@ -16,7 +16,13 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class XLinear(Neural):
-    """Cross-series linear regression on smooth and residual components.
+    """Forecast trend and residual jointly across series.
+
+    This implementation extends DLinear to multiple series. A five-step
+    moving average splits each series into a trend and a residual. One
+    linear layer forecasts all series from the combined trend histories,
+    and another does the same for the residuals. Their predictions add
+    up to the final forecast.
 
     Parameters
     ----------
@@ -37,6 +43,16 @@ class XLinear(Neural):
     -------
     XLinear
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ailing Zeng et al. (2022). "Are Transformers Effective for Time Series
+    Forecasting?"](https://arxiv.org/abs/2205.13504).
+
+    For the XLinear architecture with a global token, see
+    [Xinyang Chen et al. (2026). "XLinear: A Lightweight and Accurate MLP-Based
+    Model for Long-Term Time Series Forecasting with Exogenous
+    Inputs"](https://arxiv.org/abs/2601.09237).
     """
 
     multivariate: ClassVar[bool] = True

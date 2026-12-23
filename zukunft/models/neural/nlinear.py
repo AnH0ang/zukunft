@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class NLinear(Neural):
-    """Linear mapping of last-value centered windows.
+    """Forecast changes relative to the most recent observation.
+
+    The model subtracts the last value from every observation in the window. A shared
+    linear layer predicts the deviations for all future steps, then the model adds the
+    last value back to each prediction.
 
     Parameters
     ----------
@@ -37,6 +41,11 @@ class NLinear(Neural):
     -------
     NLinear
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ailing Zeng et al. (2022). "Are Transformers Effective for Time Series
+    Forecasting?"](https://arxiv.org/abs/2205.13504).
     """
 
     covariates: ClassVar[bool] = False

@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class MLPMultivariate(Neural):
-    """Dense forecasts of all series in one output layer.
+    """Forecast aligned series jointly with a multilayer perceptron.
+
+    The network flattens all series in a window into one vector. Dense layers with
+    GELU activations can use any lag of any series to predict each target. A single
+    output layer produces the full horizon for every series.
 
     Parameters
     ----------
@@ -37,6 +41,11 @@ class MLPMultivariate(Neural):
     -------
     MLPMultivariate
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [David E. Rumelhart et al. (1986). "Learning representations by back-propagating
+    errors"](https://www.nature.com/articles/323533a0).
     """
 
     multivariate: ClassVar[bool] = True

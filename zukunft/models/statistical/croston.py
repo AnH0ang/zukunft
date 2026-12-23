@@ -12,6 +12,12 @@ from .parameters import smoothing_weight
 class Croston(Statistical):
     """Smooth nonzero demand sizes and inter-arrival times separately.
 
+    Each positive demand updates two exponential smoothers. The forecast
+    for every future step is the smoothed size divided by the smoothed
+    interval. The optimized variant fits the two smoothing weights separately.
+    The Syntetos–Boylan approximation (SBA) multiplies the ratio by
+    `1 - alpha / 2` to reduce bias.
+
     Parameters
     ----------
     method
@@ -27,6 +33,17 @@ class Croston(Statistical):
     -------
     Croston
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [J. D. Croston (1972). "Forecasting and Stock Control for Intermittent
+    Demands"](https://doi.org/10.1057/jors.1972.50).
+
+    [Aris A. Syntetos and John E. Boylan (2005). "The accuracy of intermittent
+    demand estimates"](https://doi.org/10.1016/j.ijforecast.2004.10.001).
+
+    [Nikolaos Kourentzes (2014). "On intermittent demand model optimisation and
+    selection"](https://doi.org/10.1016/j.ijpe.2014.06.007).
     """
 
     method: str = field(

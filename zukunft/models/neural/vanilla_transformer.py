@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class VanillaTransformer(Neural):
-    """Self-attention over time with positional embeddings.
+    """Apply a Transformer encoder to the history of each series.
+
+    The encoder adds a learned position embedding to each observation’s
+    representation. Multi-head self-attention lets every step use information from the
+    entire window. A linear layer forecasts all steps from the average of the encoded
+    observations.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class VanillaTransformer(Neural):
     -------
     VanillaTransformer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ashish Vaswani et al. (2017). "Attention Is All You
+    Need"](https://arxiv.org/abs/1706.03762).
     """
 
     n_heads: int = field(default=4, validator=validate_heads)

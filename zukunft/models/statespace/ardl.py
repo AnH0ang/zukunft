@@ -50,6 +50,11 @@ class _Regression:
 class ARDL(Native):
     """Regress the target on its own lags and distributed lags of known inputs.
 
+    Conditional least squares estimates a separate coefficient for each
+    lag, so an input can affect the target over several periods. At each
+    step the model takes regressor values from the history or known future
+    inputs and uses earlier forecasts for target lags beyond the cutoff.
+
     Parameters
     ----------
     lags
@@ -72,6 +77,12 @@ class ARDL(Native):
     -------
     ARDL
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [M. Hashem Pesaran and Yongcheol Shin (1999). "An Autoregressive
+    Distributed-Lag Modelling Approach to
+    Cointegration Analysis"](https://doi.org/10.1017/CCOL521633230.011).
     """
 
     lags: int = field(default=1, validator=integer(0))

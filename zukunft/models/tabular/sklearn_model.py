@@ -36,8 +36,10 @@ class _Regression:
 class SklearnModel(WindowModel):
     """Fit one independent regression per series using known inputs at each date.
 
-    Each training date contributes exactly one row. The same fitted estimator
-    handles all forecast horizons and can be reused with new future covariates.
+    Each training row pairs the target with the known inputs for the same
+    date. The fitted estimator predicts each future date directly from its
+    inputs, so you can change the horizon or future covariates without
+    refitting.
 
     Parameters
     ----------
@@ -52,6 +54,11 @@ class SklearnModel(WindowModel):
     -------
     SklearnModel
         A local point forecaster. Use conformal calibration for intervals.
+
+    References
+    ----------
+    [Fabian Pedregosa et al. (2011). "Scikit-learn: Machine Learning in
+    Python"](https://www.jmlr.org/papers/v12/pedregosa11a.html).
     """
 
     estimator: Estimator

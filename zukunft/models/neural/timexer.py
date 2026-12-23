@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TimeXer(Neural):
-    """Attention between temporal patches and exogenous series tokens.
+    """Combine local time patches with information from other series.
+
+    A Transformer encodes non-overlapping patches of each series together with a
+    learned summary token. That token attends to embeddings of the full histories of
+    all aligned series. A linear layer uses the updated summary to forecast each
+    series.
 
     Parameters
     ----------
@@ -41,6 +46,11 @@ class TimeXer(Neural):
     -------
     TimeXer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Yuxuan Wang et al. (2024). "TimeXer: Empowering Transformers for Time Series Forecasting
+    with Exogenous Variables"](https://arxiv.org/abs/2402.19072).
     """
 
     multivariate: ClassVar[bool] = True

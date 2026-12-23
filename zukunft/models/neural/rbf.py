@@ -19,6 +19,11 @@ if TYPE_CHECKING:
 class RBF(Neural):
     """Compare each window with learned centers and forecast the horizon directly.
 
+    Each radial basis function transforms the squared distance between the window and
+    one learned reference pattern. A feed-forward network combines these features to
+    predict all future steps. With the default Gaussian basis, closer patterns produce
+    larger activations.
+
     Parameters
     ----------
     context
@@ -49,6 +54,11 @@ class RBF(Neural):
     -------
     RBF
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [D. S. Broomhead and David Lowe (1988). "Multivariable Functional Interpolation and Adaptive
+    Networks"](https://www.complex-systems.com/abstracts/v02_i03_a05/).
     """
 
     covariates: ClassVar[bool] = False

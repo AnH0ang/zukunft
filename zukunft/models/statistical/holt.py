@@ -14,6 +14,11 @@ from .simple_exponential_smoothing import SimpleExponentialSmoothing
 class Holt(SimpleExponentialSmoothing):
     """Estimate a local level and linear trend with optional damping.
 
+    Each observation updates both the estimated level and its slope using
+    the one-step forecast error. Forecasts extend the final level along
+    that slope. Damping reduces the contribution of the slope at each
+    successive step.
+
     Parameters
     ----------
     alpha
@@ -41,6 +46,14 @@ class Holt(SimpleExponentialSmoothing):
     -------
     Holt
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Charles C. Holt (1957, reprinted 2004). "Forecasting seasonals and trends by
+    exponentially weighted moving averages"](https://doi.org/10.1016/j.ijforecast.2003.09.015).
+
+    [Everette S. Gardner Jr. and Ed McKenzie (1985). "Forecasting Trends in Time
+    Series"](https://doi.org/10.1287/mnsc.31.10.1237).
     """
 
     beta: float | None = field(default=None, validator=smoothing_weight)

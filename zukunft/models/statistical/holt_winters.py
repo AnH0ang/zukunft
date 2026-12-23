@@ -12,6 +12,11 @@ from .parameters import smoothing_weight
 class HoltWinters(Holt):
     """Estimate a local level, linear trend and seasonal component.
 
+    Each observation updates the level, slope and seasonal effect for its
+    position in the cycle. Forecasts extend the trend, with optional damping,
+    and reuse the latest seasonal effects. Additive seasonality shifts the
+    forecast by a fixed amount, while multiplicative seasonality scales it.
+
     Parameters
     ----------
     alpha
@@ -41,6 +46,14 @@ class HoltWinters(Holt):
     -------
     HoltWinters
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Charles C. Holt (1957, reprinted 2004). "Forecasting seasonals and trends by
+    exponentially weighted moving averages"](https://doi.org/10.1016/j.ijforecast.2003.09.015).
+
+    [Peter R. Winters (1960). "Forecasting Sales by Exponentially Weighted Moving
+    Averages"](https://doi.org/10.1287/mnsc.6.3.324).
     """
 
     gamma: float | None = field(default=None, validator=smoothing_weight)

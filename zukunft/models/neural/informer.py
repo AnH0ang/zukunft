@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class Informer(Neural):
-    """Sparse query attention with temporal distillation.
+    """Select informative time steps before applying self-attention.
+
+    This adaptation scores each time step by the gap between its highest and average
+    similarity to a sample of time steps. A Transformer encodes the highest-scoring
+    steps in time order. Max pooling followed by averaging summarizes them for a
+    direct forecast.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class Informer(Neural):
     -------
     Informer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Haoyi Zhou et al. (2020). "Informer: Beyond Efficient Transformer for Long Sequence
+    Time-Series Forecasting"](https://arxiv.org/abs/2012.07436).
     """
 
     n_heads: int = field(default=4, validator=validate_heads)

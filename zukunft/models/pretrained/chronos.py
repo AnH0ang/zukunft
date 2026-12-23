@@ -38,6 +38,12 @@ class Pipeline(Protocol):
 class Chronos(Pretrained[Pipeline]):
     """Load a Chronos, Chronos-Bolt, Chronos-2 or Chronos-3 checkpoint.
 
+    The pretrained model uses recent history to produce point forecasts
+    and quantiles without fitting new weights. Original Chronos generates
+    sequences of discretized values, while Chronos-Bolt groups observations
+    into patches and predicts several steps at once. Chronos-2 and Chronos-3
+    can also use past covariates and inputs known through the horizon.
+
     Parameters
     ----------
     checkpoint
@@ -56,6 +62,18 @@ class Chronos(Pretrained[Pipeline]):
     -------
     Chronos
         Zero-shot forecast specification. Loading starts at fit.
+
+    References
+    ----------
+    [Abdul Fatir Ansari et al. (2024). "Chronos: Learning the Language of
+    Time Series"](https://arxiv.org/abs/2403.07815).
+
+    [Amazon. "Chronos-Bolt model card"](https://huggingface.co/amazon/chronos-bolt-base).
+
+    [Abdul Fatir Ansari et al. (2025). "Chronos-2: From Univariate to
+    Universal Forecasting"](https://arxiv.org/abs/2510.15821).
+
+    [Amazon. "Chronos-3 model card"](https://huggingface.co/amazon/chronos-3-base).
     """
 
     @property

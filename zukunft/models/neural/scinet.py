@@ -18,9 +18,10 @@ if TYPE_CHECKING:
 class SCINet(Neural):
     """Exchange information between even and odd time steps at multiple scales.
 
-    Each level splits the sequence in half and uses convolutions across
-    aligned series to scale and shift one half from the other. The decoder
-    combines the realigned sequence with the original target window.
+    Each level splits the sequence into even and odd positions and uses convolutions
+    across aligned series to scale and shift each half using the other. The network
+    interleaves the results to restore time order, adds the original target window and
+    projects the sum onto the forecast horizon.
 
     Parameters
     ----------
@@ -49,6 +50,11 @@ class SCINet(Neural):
     -------
     SCINet
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Minhao Liu et al. (2021). "SCINet: Time Series Modeling and Forecasting with Sample
+    Convolution and Interaction"](https://arxiv.org/abs/2106.09305).
     """
 
     multivariate: ClassVar[bool] = True

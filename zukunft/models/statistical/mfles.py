@@ -12,6 +12,11 @@ from .parameters import positive_integer
 class MFLES(Statistical):
     """Boost trend, seasonality and residual smoothers in multiple rounds.
 
+    Starting from the median, MFLES fits Fourier terms, trend lines and
+    moving averages to the remaining errors. It keeps an update only when
+    it reduces squared error. Forecasts extend the fitted trend and repeat
+    the estimated seasonal pattern.
+
     Parameters
     ----------
     max_rounds
@@ -25,6 +30,10 @@ class MFLES(Statistical):
     -------
     MFLES
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Tyler Blume (2024). "MFLES"](https://github.com/tblume1992/MFLES).
     """
 
     max_rounds: int = field(default=50, validator=positive_integer)

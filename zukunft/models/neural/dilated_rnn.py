@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class DilatedRNN(Neural):
-    """Stacked recurrent layers with exponentially spaced transitions.
+    """Model short-term and long-term dependencies with dilated recurrent layers.
+
+    The first gated recurrent layer reads consecutive observations. Each higher layer
+    splits its input into interleaved sequences, increasing the gap between updates by
+    a factor of `dilation`. The model restores time order after each layer and uses
+    the final state to forecast all steps.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class DilatedRNN(Neural):
     -------
     DilatedRNN
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Shiyu Chang et al. (2017). "Dilated Recurrent Neural
+    Networks"](https://arxiv.org/abs/1710.02224).
     """
 
     dilation: int = 2

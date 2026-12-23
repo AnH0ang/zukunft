@@ -18,6 +18,10 @@ if TYPE_CHECKING:
 class Linear(Neural):
     """Project a window onto all forecast steps with one shared linear layer.
 
+    The layer learns a separate weight for each lag and a bias for each
+    forecast step. All series use the same weights, and the layer computes
+    the whole horizon in one pass.
+
     Parameters
     ----------
     context
@@ -37,6 +41,11 @@ class Linear(Neural):
     -------
     Linear
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ailing Zeng et al. (2022). "Are Transformers Effective for Time Series
+    Forecasting?"](https://arxiv.org/abs/2205.13504).
     """
 
     covariates: ClassVar[bool] = False

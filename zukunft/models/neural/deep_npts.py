@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class DeepNPTS(Neural):
-    """Nonparametric neural distribution on past observations.
+    """Learn a separate weighted average of past values for each forecast step.
+
+    A feed-forward network scores the observations in each window. A softmax turns
+    those scores into weights that sum to one for each step and output. This
+    adaptation uses the weighted means directly, without sampling past values.
 
     Parameters
     ----------
@@ -37,6 +41,11 @@ class DeepNPTS(Neural):
     -------
     DeepNPTS
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Syama Sundar Rangapuram et al. (2023). "Deep Non-Parametric Time Series
+    Forecaster"](https://arxiv.org/abs/2312.14657).
     """
 
     def build_network(self, shape: NetworkShape) -> Network:

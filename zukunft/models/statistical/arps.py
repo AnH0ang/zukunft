@@ -167,6 +167,10 @@ class _Arps(WindowModel):
 class ArpsExponential(_Arps):
     """Forecast rates with a constant fractional decline per unit time.
 
+    The model fits the initial production rate and decline by bounded
+    least squares. The rate falls by the same fraction in every equal
+    time interval, so cumulative production approaches a finite limit.
+
     Parameters
     ----------
     qi_init, di_init
@@ -189,6 +193,10 @@ class ArpsExponential(_Arps):
     -------
     ArpsExponential
         A rate curve with exponent zero.
+
+    References
+    ----------
+    [J. J. Arps (1945). "Analysis of Decline Curves"](https://doi.org/10.2118/945228-G).
     """
 
     _exponent: ClassVar[float | None] = 0.0
@@ -197,6 +205,10 @@ class ArpsExponential(_Arps):
 @frozen
 class ArpsHarmonic(_Arps):
     """Forecast a harmonic decline with exponent one.
+
+    The model fits the initial rate and decline by bounded least squares.
+    The reciprocal of the production rate grows linearly with elapsed time,
+    so integrating the curve gives logarithmic growth in cumulative production.
 
     Parameters
     ----------
@@ -217,6 +229,10 @@ class ArpsHarmonic(_Arps):
     -------
     ArpsHarmonic
         A harmonic production decline curve.
+
+    References
+    ----------
+    [J. J. Arps (1945). "Analysis of Decline Curves"](https://doi.org/10.2118/945228-G).
     """
 
     _exponent: ClassVar[float | None] = 1.0
@@ -225,6 +241,11 @@ class ArpsHarmonic(_Arps):
 @frozen
 class ArpsHyperbolic(_Arps):
     """Estimate a hyperbolic rate curve with a free decline exponent.
+
+    Bounded least squares fits the initial production rate, initial decline
+    and exponent jointly. The exponent controls how quickly the fractional
+    decline slows over time. The model evaluates the fitted rate curve or
+    integrates it to forecast cumulative production.
 
     Parameters
     ----------
@@ -245,6 +266,10 @@ class ArpsHyperbolic(_Arps):
     -------
     ArpsHyperbolic
         A fitted hyperbolic production decline curve.
+
+    References
+    ----------
+    [J. J. Arps (1945). "Analysis of Decline Curves"](https://doi.org/10.2118/945228-G).
     """
 
     b_init: float = 0.5

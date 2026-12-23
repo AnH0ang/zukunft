@@ -53,6 +53,9 @@ _DECILES = [i / 10 for i in range(1, 10)]
 class TimesFM(Pretrained[Checkpoint]):
     """Load a TimesFM 2.5 PyTorch checkpoint.
 
+    The pretrained transformer groups recent observations into patches
+    and decodes blocks of future values. It produces point forecasts and
+    quantiles without updating its weights on the supplied history.
     With JAX and scikit-learn installed, TimesFM uses its XReg regression
     step for static and known covariates. It otherwise reads the target alone.
 
@@ -74,6 +77,14 @@ class TimesFM(Pretrained[Checkpoint]):
     -------
     TimesFM
         Zero-shot forecast specification. Loading starts at fit.
+
+    References
+    ----------
+    [Abhimanyu Das et al. (2024). "A decoder-only foundation model for
+    time-series forecasting"](https://proceedings.mlr.press/v235/das24c.html).
+
+    [Google Research. "TimesFM 2.5
+    model card"](https://huggingface.co/google/timesfm-2.5-200m-pytorch).
     """
 
     _compiled_horizon = True

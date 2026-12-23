@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class NHITS(Neural):
-    """Hierarchical interpolation with multiresolution residual stacks.
+    """Combine forecasts at several resolutions by linear interpolation.
+
+    Each block uses max pooling to summarize the remaining history. It reconstructs
+    that history and predicts values at selected points in the forecast horizon. The
+    next block receives the reconstruction errors. The model interpolates each block’s
+    predictions over the full horizon and adds them to the last input value.
 
     Parameters
     ----------
@@ -46,6 +51,11 @@ class NHITS(Neural):
     -------
     NHITS
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Cristian Challu et al. (2022). "N-HiTS: Neural Hierarchical Interpolation for Time Series
+    Forecasting"](https://arxiv.org/abs/2201.12886).
     """
 
     pool_sizes: tuple[int, ...] = field(default=(2, 2, 1), converter=tuple)

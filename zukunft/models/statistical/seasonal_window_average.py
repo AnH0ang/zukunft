@@ -9,7 +9,11 @@ from .window_average import WindowAverage
 
 @frozen
 class SeasonalWindowAverage(WindowAverage):
-    """Average the last window complete seasons by seasonal position.
+    """Forecast each seasonal position from its most recent observations.
+
+    For each position, the model averages the last `window` values spaced
+    one season apart. It repeats these means in order, starting with the
+    next position after the training cutoff.
 
     Parameters
     ----------
@@ -24,6 +28,11 @@ class SeasonalWindowAverage(WindowAverage):
     -------
     SeasonalWindowAverage
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Nixtla. "SeasonalWindowAverage" in the StatsForecast
+    API](https://nixtlaverse.nixtla.io/statsforecast/src/core/models.html#seasonalwindowaverage).
     """
 
     _supports_batch = True

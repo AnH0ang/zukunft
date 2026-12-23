@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 class Bag(BaseNestedModel):
     """Refit a stochastic model with several independent seeds.
 
+    Each replica trains on the same panel with a different random seed.
+    Averaging their predictions at each step reduces sensitivity to any
+    one run. This applies the idea of deep ensembles to any supported
+    model with a configurable seed.
+
     Parameters
     ----------
     model
@@ -35,6 +40,11 @@ class Bag(BaseNestedModel):
     -------
     Bag
         Average over independent fits.
+
+    References
+    ----------
+    [Balaji Lakshminarayanan et al. (2017). "Simple and Scalable Predictive
+    Uncertainty Estimation using Deep Ensembles"](https://arxiv.org/abs/1612.01474).
     """
 
     model: PanelModel

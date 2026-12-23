@@ -53,6 +53,11 @@ def companion(params: np.ndarray, k: int, order: int) -> np.ndarray:
 class VARMAX(StateSpace):
     """Estimate a vector ARMA model on aligned targets by maximum likelihood.
 
+    Each target can depend on past values and past innovations of every
+    series, along with a trend and known regressors. A Kalman filter
+    estimates the joint state from the observations. Forecasts carry that
+    state forward with future innovations set to their mean of zero.
+
     Parameters
     ----------
     order
@@ -75,6 +80,11 @@ class VARMAX(StateSpace):
     -------
     VARMAX
         A joint model specification for a Forecaster.
+
+    References
+    ----------
+    [E. J. Hannan et al. (1980). "Estimation of vector ARMAX
+    models"](https://doi.org/10.1016/0047-259X(80)90050-0).
     """
 
     order: tuple[int, int] = field(default=(1, 0), converter=tuple, validator=orders(2))

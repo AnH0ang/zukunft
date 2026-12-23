@@ -38,9 +38,10 @@ _FILL: dict[str, Literal["backward", "forward", "nearest"]] = {
 class ForecastKnownValues(Statistical):
     """Replay a fixed schedule of expert forecasts on the requested calendar.
 
-    Supply only values available when issuing the forecasts. In a backtest
-    the same schedule is visible at every cutoff. The model never reads
-    future observations from the panel.
+    The model matches the supplied forecasts to each series and timestamp,
+    then fills gaps according to `method` and `fill_value`. It never reads
+    future observations from the panel. In a backtest the same schedule is
+    visible at every cutoff, so supply only values available at forecast time.
 
     Parameters
     ----------
@@ -63,6 +64,11 @@ class ForecastKnownValues(Statistical):
     -------
     ForecastKnownValues
         A local point forecaster for prescribed values.
+
+    References
+    ----------
+    [sktime developers. "ForecastKnownValues" in the sktime
+    API](https://www.sktime.net/docs/api-reference/sktimeforecastingdummyforecastknownvalues/).
     """
 
     y_known: pl.DataFrame = field(

@@ -22,7 +22,12 @@ def _heads(value: int | None, model: Neural) -> int:
 
 @frozen(kw_only=True)
 class PatchTST(Neural):
-    """Channel-independent attention on temporal patches.
+    """Apply self-attention to patches of each series independently.
+
+    The model centers each window on its last value, scales it by its standard
+    deviation and splits it into fixed-length patches. A shared Transformer encodes
+    the patches with learned position embeddings. A linear layer predicts the horizon
+    from all patches, then the model restores the original scale.
 
     Parameters
     ----------
@@ -55,6 +60,11 @@ class PatchTST(Neural):
     -------
     PatchTST
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Yuqi Nie et al. (2022). "A Time Series is Worth 64 Words: Long-term Forecasting with
+    Transformers"](https://arxiv.org/abs/2211.14730).
     """
 
     covariates: ClassVar[bool] = False

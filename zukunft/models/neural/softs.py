@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class SOFTS(Neural):
-    """Stochastic pooling and redistribution of a shared core.
+    """Share information across series through a pooled set of features.
+
+    Each series contributes a vector of features to a shared core. During
+    training the model samples a contributing series for each feature using
+    softmax probabilities. To forecast each series, it combines the weighted
+    averages across series with features from that series alone.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class SOFTS(Neural):
     -------
     SOFTS
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Lu Han et al. (2024). "SOFTS: Efficient Multivariate Time Series Forecasting with
+    Series-Core Fusion"](https://arxiv.org/abs/2404.14197).
     """
 
     multivariate: ClassVar[bool] = True

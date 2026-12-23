@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class GRU(Neural):
-    """Gated recurrent encoder.
+    """Summarize the history with gated recurrent units.
+
+    At each step a reset gate controls how much past information enters the candidate
+    state. An update gate blends that candidate with the previous state. The final
+    state feeds a linear layer that predicts the entire horizon.
 
     Parameters
     ----------
@@ -37,6 +41,11 @@ class GRU(Neural):
     -------
     GRU
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Kyunghyun Cho et al. (2014). "Learning Phrase Representations using RNN Encoder-Decoder
+    for Statistical Machine Translation"](https://arxiv.org/abs/1406.1078).
     """
 
     def build_network(self, shape: NetworkShape) -> Network:

@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class Autoformer(Neural):
-    """Seasonal decomposition with lag autocorrelation mixing.
+    """Forecast a trend and recurring patterns found by autocorrelation.
+
+    A moving average separates the trend from the residual. This variant uses a
+    Fourier transform to identify lags with high autocorrelation, then blends copies
+    of the residual shifted by those lags. The forecast adds linear projections of the
+    trend and the blended residual.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class Autoformer(Neural):
     -------
     Autoformer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Haixu Wu et al. (2021). "Autoformer: Decomposition Transformers with Auto-Correlation for
+    Long-Term Series Forecasting"](https://arxiv.org/abs/2106.13008).
     """
 
     kernel_size: int = 5

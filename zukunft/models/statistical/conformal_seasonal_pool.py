@@ -58,10 +58,11 @@ def _quantile(sorted_draws: np.ndarray, q: float) -> np.ndarray:
 class ConformalSeasonalPool(Statistical):
     """Repeat the last season and estimate intervals from two empirical pools.
 
-    Draw either a historical value from the same seasonal position or a
-    recent signed seasonal error added to the point forecast. An unseen
-    position uses the latest observation. The point forecast stays fixed
-    when the mixture changes. Native bounds use finite-sample order statistics.
+    For each draw, the model either samples a past value at the same seasonal
+    position, favoring recent observations, or adds a recent signed seasonal
+    error to the point forecast. An unseen position uses the latest observation.
+    The mixture affects the interval bounds, which use finite-sample order
+    statistics. The point forecast stays fixed.
 
     Parameters
     ----------
@@ -90,6 +91,11 @@ class ConformalSeasonalPool(Statistical):
     -------
     ConformalSeasonalPool
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Valery Manokhin (2026). "Training-Free Probabilistic Time-Series Forecasting
+    with Conformal Seasonal Pools"](https://arxiv.org/abs/2605.03789).
     """
 
     n_samples: int = field(default=100, validator=positive_integer)

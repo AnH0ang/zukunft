@@ -36,7 +36,12 @@ class Classifier(Protocol):
 
 @frozen
 class Hurdle(BaseNestedModel):
-    """Multiply the probability of nonzero demand by conditional positive demand.
+    """Forecast demand by modeling its occurrence and size separately.
+
+    For each forecast step, a classifier learns whether demand is positive
+    from all training examples. A separate regressor learns demand size
+    from positive examples alone. Multiplying the probability of positive
+    demand by its predicted size gives the expected demand.
 
     Parameters
     ----------
@@ -54,6 +59,11 @@ class Hurdle(BaseNestedModel):
     -------
     Hurdle
         Conditional mean weighted by positive demand probability.
+
+    References
+    ----------
+    [John G. Cragg (1971). "Some Statistical Models for Limited Dependent
+    Variables with Application to the Demand for Durable Goods"](https://doi.org/10.2307/1909582).
     """
 
     classifier: Classifier

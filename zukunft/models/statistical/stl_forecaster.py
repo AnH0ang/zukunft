@@ -22,6 +22,11 @@ from .seasonal_naive import SeasonalNaive
 class STLForecaster(WindowModel):
     """Fit separate statistical models to the STL trend, seasonality and residuals.
 
+    STL uses local regression to estimate the trend and seasonal cycle.
+    Subtracting both from the observations gives the residual series.
+    The model forecasts each of the three components independently
+    and adds the predictions at each future step.
+
     Component models may declare known regressors. Set transforms on the
     complete model before decomposition. For prediction intervals, use
     ``uncertainty.conformal`` on the combined point forecasts.
@@ -55,6 +60,14 @@ class STLForecaster(WindowModel):
     -------
     STLForecaster
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Robert B. Cleveland et al. (1990). "STL: A Seasonal-Trend Decomposition Procedure
+    Based on Loess"](https://yairmau.com/time-series/seasonality/cleveland-1990-STL.pdf).
+
+    [sktime developers. "STLForecaster" API
+    reference](https://www.sktime.net/docs/api-reference/sktimeforecastingtrendstlforecaster/).
     """
 
     season: int = field(default=2, validator=integer(2))

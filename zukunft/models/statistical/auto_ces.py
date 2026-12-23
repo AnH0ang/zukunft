@@ -11,6 +11,12 @@ from .base import Statistical
 class AutoCES(Statistical):
     """Select a complex exponential smoother for the observed series.
 
+    Each forecast error updates the real and imaginary parts of a complex
+    state. The real part predicts the level, and the imaginary part influences
+    how the level evolves. By default, the model compares the available
+    seasonal and nonseasonal forms using the corrected Akaike information
+    criterion (AICc).
+
     Parameters
     ----------
     model
@@ -26,6 +32,11 @@ class AutoCES(Statistical):
     -------
     AutoCES
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Ivan Svetunkov et al. (2022). "Complex exponential
+    smoothing"](https://doi.org/10.1002/nav.22074).
     """
 
     model: str = field(default="Z", validator=validators.in_(("Z", "N", "S", "P", "F")))

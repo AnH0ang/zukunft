@@ -21,6 +21,12 @@ from .simple_exponential_smoothing import SimpleExponentialSmoothing
 class ThetaModular(WindowModel):
     """Fit separate models to departures from the least-squares trend.
 
+    Each theta line adds a scaled version of the deviations back to the
+    fitted linear trend. By default, the model averages a forecast of the
+    trend alone with a smoothed forecast of a line that doubles those
+    deviations. You can choose a separate forecaster for each line and
+    change how the forecasts are combined.
+
     Parameters
     ----------
     theta_values
@@ -40,6 +46,14 @@ class ThetaModular(WindowModel):
     -------
     ThetaModular
         A local point forecaster supporting conformal calibration.
+
+    References
+    ----------
+    [Vassilios Assimakopoulos and Konstantinos Nikolopoulos (2000). "The theta model:
+    a decomposition approach to forecasting"](https://doi.org/10.1016/S0169-2070(00)00066-2).
+
+    [sktime developers.
+    "ThetaModularForecaster"](https://www.sktime.net/models/thetamodularforecaster/).
     """
 
     theta_values: tuple[float, ...] = field(default=(0.0, 2.0), converter=tuple)

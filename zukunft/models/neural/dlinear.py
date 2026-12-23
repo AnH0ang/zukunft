@@ -18,8 +18,10 @@ if TYPE_CHECKING:
 class DLinear(Neural):
     """Forecast the trend and residual of each window with separate linear maps.
 
-    The centered moving average repeats the endpoints where the window
-    extends beyond the available context. Both maps predict the full horizon.
+    A centered moving average estimates the trend, repeating the endpoints where the
+    window extends beyond the available context. Subtracting the trend leaves the
+    residual. Each map predicts the full horizon, and the model adds the two
+    forecasts.
 
     Parameters
     ----------
@@ -44,6 +46,11 @@ class DLinear(Neural):
     -------
     DLinear
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ailing Zeng et al. (2022). "Are Transformers Effective for Time Series
+    Forecasting?"](https://arxiv.org/abs/2205.13504).
     """
 
     moving_avg_window: int = field(default=25, validator=validate_odd_width)

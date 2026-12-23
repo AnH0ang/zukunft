@@ -12,6 +12,12 @@ from .parameters import positive_integer
 class AutoARIMA(BaseRegression):
     """Select seasonal ARIMA orders through a stepwise search.
 
+    Seasonal strength determines whether to take a seasonal difference.
+    The KPSS stationarity test guides ordinary differencing. The search
+    then varies the autoregressive and moving-average orders, keeping changes
+    that lower the corrected Akaike information criterion (AICc). The selected
+    model forecasts from past values and errors and reverses the differencing.
+
     Parameters
     ----------
     max_models
@@ -27,6 +33,11 @@ class AutoARIMA(BaseRegression):
     -------
     AutoARIMA
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Rob J. Hyndman and Yeasmin Khandakar (2008). "Automatic Time Series
+    Forecasting: The forecast Package for R"](https://www.jstatsoft.org/article/view/v027i03).
     """
 
     max_models: int = field(default=94, validator=positive_integer)

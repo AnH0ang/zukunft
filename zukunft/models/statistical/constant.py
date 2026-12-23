@@ -19,6 +19,9 @@ if TYPE_CHECKING:
 class Constant(Statistical):
     """Return one fixed value, including null, for every step.
 
+    The supplied value sets the forecast level for every series. Fitting
+    estimates no parameters, and each simulated path repeats the same forecast.
+
     Parameters
     ----------
     value
@@ -32,6 +35,11 @@ class Constant(Statistical):
     -------
     Constant
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [scikit-learn developers. "DummyRegressor", constant
+    strategy](https://scikit-learn.org/stable/modules/generated/sklearn.dummy.DummyRegressor.html).
     """
 
     value: float | None = field(default=0.0)

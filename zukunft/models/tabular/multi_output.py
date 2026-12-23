@@ -17,6 +17,11 @@ from .window import HorizonWindow
 class MultiOutput(HorizonWindow):
     """Fit a single regressor with a matrix of targets.
 
+    Each training row pairs the features at the first forecast step with
+    a complete window of future targets, one column per step. The fitted
+    regressor predicts all steps in one call. Shorter forecasts keep only
+    the requested prefix of the output.
+
     Parameters
     ----------
     estimator
@@ -55,6 +60,11 @@ class MultiOutput(HorizonWindow):
     -------
     MultiOutput
         Estimator strategy for a Forecaster.
+
+    References
+    ----------
+    [Souhaib Ben Taieb et al. (2010). "Multiple-output modeling for
+    multi-step-ahead time series forecasting"](https://doi.org/10.1016/j.neucom.2009.11.030).
     """
 
     def importance_steps(self, fitted: FittedTabular, clamp: int) -> Sequence[int]:
