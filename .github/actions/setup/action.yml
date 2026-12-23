@@ -8,6 +8,9 @@ inputs:
   python-only:
     description: Skip Rust and just when testing a prebuilt wheel
     default: "false"
+  cold-rust-cache:
+    description: Skip restoring and saving Rust build dependencies
+    default: "false"
 
 runs:
   using: composite
@@ -21,7 +24,7 @@ runs:
         # Cache core dependencies without Torch or CUDA.
         save-cache: ${{ github.ref == 'refs/heads/main' && (github.job == 'build-wheel' || github.job == 'test') }}
     - uses: Swatinem/rust-cache@v2
-      if: inputs.python-only != 'true'
+      if: inputs.python-only != 'true' && inputs.cold-rust-cache != 'true'
       with:
         # Docs and reference checks reuse the wheel's dev build.
         # Clippy and release benchmarks each produce different artifacts.

@@ -81,16 +81,26 @@ test-rust *args:
 test-python *args:
     uv run --no-sync pytest -vv --show-capture=no --tb=line "$@"
 
-[doc("Run benchmarks, optionally selecting -k tasks or -k comparisons")]
+[doc("Benchmark zukunft tasks")]
 [group("Test")]
 benchmark *args:
-    # Set limits before pytest plugins import NumPy and initialize BLAS.
-    POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    just _benchmark tests/benchmarks/tasks "$@"
+
+[doc("Compare zukunft with other forecasting libraries")]
+[group("Test")]
+benchmark-comparisons *args:
+    just _benchmark tests/benchmarks/comparisons "$@"
+
+_benchmark +args:
+    # Set limits before pytest plugins initialize worker pools.
+    PYTHONHASHSEED=82 POLARS_MAX_THREADS=1 RAYON_NUM_THREADS=1 \
+    OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMBA_NUM_THREADS=1 \
-    uv run --no-sync pytest tests/benchmarks -m benchmark \
+    uv run --no-sync pytest -m benchmark \
         --benchmark-name=short --benchmark-group-by=group,param \
-        --benchmark-min-rounds=3 --benchmark-sort=name \
-        --benchmark-columns=min,max,mean,median,stddev,rounds,iterations "$@"
+        --benchmark-warmup=on --benchmark-warmup-iterations=5 \
+        --benchmark-disable-gc --benchmark-min-rounds=5 --benchmark-min-time=0.005 \
+        --benchmark-sort=name --benchmark-columns=median,iqr,mean,stddev,min,max,rounds,iterations "$@"
 
 [doc("Show uncovered Python lines")]
 [group("Test")]

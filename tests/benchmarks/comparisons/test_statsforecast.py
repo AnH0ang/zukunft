@@ -13,6 +13,19 @@ def model(request):
 
 
 @pytest.fixture
+def measure(benchmark, model):
+    # One AutoTheta backtest can exceed the entire time budget for a case.
+    # Give both implementations the same number of measured fits.
+    if model != "AutoTheta":
+        return benchmark
+
+    def repeat(target, *args, **kwargs):
+        return benchmark.pedantic(target, args=args, kwargs=kwargs, warmup_rounds=1, rounds=5)
+
+    return repeat
+
+
+@pytest.fixture
 def zukunft(daily, model):
     return zk.Forecaster({model: getattr(zk.models, model)(season=daily.season)})
 
@@ -31,28 +44,28 @@ def backtest_actuals(daily):
 
 
 @pytest.mark.benchmark(group="forecast")
-def test_zukunft_forecast(benchmark, daily, train, zukunft, score):
+def test_zukunft_forecast(measure, daily, train, zukunft, score):
     history = daily.panel.replace(frame=train)
-    result = benchmark(zukunft.forecast, history, h=daily.h)
+    result = measure(zukunft.forecast, history, h=daily.h)
     score(result)
 
 
 @pytest.mark.benchmark(group="forecast")
-def test_statsforecast_forecast(benchmark, daily, train, statsforecast, model, score):
-    result = benchmark(statsforecast.forecast, df=train, h=daily.h, id_col="id", time_col="time")
+def test_statsforecast_forecast(measure, daily, train, statsforecast, model, score):
+    result = measure(statsforecast.forecast, df=train, h=daily.h, id_col="id", time_col="time")
     score(result, model)
 
 
 @pytest.mark.benchmark(group="backtest")
-def test_zukunft_backtest(benchmark, daily, zukunft, backtest_actuals, score):
+def test_zukunft_backtest(measure, daily, zukunft, backtest_actuals, score):
     cv = zk.splits.expanding(h=daily.h, folds=FOLDS)
-    result = benchmark(zk.backtest, zukunft, daily.panel, cv)
+    result = measure(zk.backtest, zukunft, daily.panel, cv)
     score(result, actual=backtest_actuals)
 
 
 @pytest.mark.benchmark(group="backtest")
-def test_statsforecast_backtest(benchmark, daily, statsforecast, model, backtest_actuals, score):
-    result = benchmark(
+def test_statsforecast_backtest(measure, daily, statsforecast, model, backtest_actuals, score):
+    result = measure(
         statsforecast.cross_validation,
         df=daily.panel.frame.collect(),
         h=daily.h,
