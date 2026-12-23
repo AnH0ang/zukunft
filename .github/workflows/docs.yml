@@ -34,9 +34,9 @@ jobs:
       - name: Test examples and build the documentation
         run: just docs
         env:
-          HF_HUB_OFFLINE: '1'
-          OMP_NUM_THREADS: '1'
-          OPENBLAS_NUM_THREADS: '1'
+          HF_HUB_OFFLINE: "1"
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
       - name: Mirror the GitHub Pages project path for offline links
         run: mkdir pages-root && ln -s ../site pages-root/zukunft
       - uses: lycheeverse/lychee-action@v2

@@ -1,9 +1,9 @@
-name-template: 'v$RESOLVED_VERSION'
-tag-template: 'v$RESOLVED_VERSION'
+name-template: "v$RESOLVED_VERSION"
+tag-template: "v$RESOLVED_VERSION"
 tag-prefix: v
 include-commits: true
 
-change-template: '- $CHANGE_TITLE ($CHANGE_REFERENCE)'
+change-template: "- $CHANGE_TITLE ($CHANGE_REFERENCE)"
 change-title-escapes: '\<*_&'
 replacers:
   - target: change-title
@@ -18,36 +18,36 @@ categories:
     exclusive: true
     semver-increment: minor
     when:
-      - conventional: {breaking: true}
+      - conventional: { breaking: true }
       - label: breaking
   - title: 🚀 Performance improvements
     exclusive: true
     when:
-      - conventional: {type: perf}
+      - conventional: { type: perf }
       - label: perf
   - title: ✨ Enhancements
     exclusive: true
     when:
-      - conventional: {type: feat}
+      - conventional: { type: feat }
       - label: enhancement
   - title: 🐞 Bug fixes
     exclusive: true
     when:
-      - conventional: {type: fix}
+      - conventional: { type: fix }
       - label: bug
   - title: ♻️ Refactors
     exclusive: true
     when:
-      - conventional: {type: refactor}
+      - conventional: { type: refactor }
       - label: refactor
   - title: 📝 Documentation
     exclusive: true
     when:
-      - conventional: {type: docs}
+      - conventional: { type: docs }
       - labels: [docs, documentation]
   - title: 🛠️ Internal
     when:
-      - conventional: {types: [build, chore, ci, test]}
+      - conventional: { types: [build, chore, ci, test] }
       - labels: [internal, dependencies]
   - title: Other changes
 

@@ -17,3 +17,15 @@ repos:
         language: system
         types: [rust]
         pass_filenames: false
+      - id: just-fmt
+        name: Format justfile
+        entry: just --fmt
+        language: system
+        files: ^justfile$
+        pass_filenames: false
+      - id: oxfmt
+        name: Format TOML and YAML
+        entry: uvx oxfmt@0.84.0 --write
+        language: system
+        types_or: [yaml, toml]
+        exclude: \.lock$
