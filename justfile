@@ -104,6 +104,13 @@ docs-test *args:
     uv run --no-sync pytest -q --codeblocks docs/technical "$@"
 
 [group("Docs")]
+[doc("Run all or selected documentation notebooks and save their outputs in place")]
+docs-notebooks *paths="docs/**/*.ipynb":
+    POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    uv run --no-sync jupyter nbconvert --execute --inplace \
+        --NbConvertApp.recursive_glob=True --ExecutePreprocessor.record_timing=False "$@"
+
+[group("Docs")]
 [doc("Build the documentation")]
 docs-build:
     uv run --no-sync zensical build --clean --strict

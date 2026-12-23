@@ -56,7 +56,7 @@ nav = [
 
 [project.plugins.mkdocs-jupyter]
 include = ["*.ipynb"]
-execute = true
+execute = false
 allow_errors = false
 
 [project.plugins.mkdocstrings.handlers.python]
