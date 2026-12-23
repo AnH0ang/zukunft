@@ -8,16 +8,13 @@ import numpy as np
 import polars as pl
 from attrs import frozen
 
-from zukunft.features import featurize
-from zukunft.panel import Panel
-
-from .base import Tabular
 from .fitted import FittedTabular
-from .frames import partition_groups, validate_finite
+from .frames import GroupKey
+from .window import HorizonWindow
 
 
 @frozen(kw_only=True, slots=False)
-class MultiOutput(Tabular):
+class MultiOutput(HorizonWindow):
     """Fit a single regressor with a matrix of targets.
 
     Parameters
@@ -64,59 +61,18 @@ class MultiOutput(Tabular):
         """Report feature importance for every output of the fitted regressor."""
         return range(1, fitted.h + 1)
 
-    def targets(self, p: Panel, h: int) -> list[str]:
-        """Name one training target for each step of the forecast horizon."""
-        return [p.target, *(f"_zk_target_{i}" for i in range(1, h))]
-
     def labels(self, df: pl.DataFrame, targets: list[str]) -> np.ndarray:
         """Extract a target matrix with one column per horizon step."""
         # Keep a two-dimensional array even for a horizon of one.
         return df.select(targets).to_numpy()
 
-    def predict_steps(
-        self,
-        fitted: FittedTabular,
-        panel: Panel,
-        h: int,
-        quantiles: Sequence[float],
-        errors: pl.DataFrame | None,
-    ) -> pl.DataFrame:
-        """Predict each group's full horizon once and return the requested steps."""
-        ids = [*panel.keys, panel.time]
-        names = fitted.prediction_columns(panel)
-        parts = []
-        index = panel.indexed()
-        future = index.filter(pl.col("__step").is_between(1, h))
-        bounded = panel.replace(frame=index.filter(pl.col("__step") <= h).drop("cutoff", "__step"))
-        frame = (
-            featurize(bounded, self.features, ordered=True)
-            .select(names)
-            .join(
-                future.filter(pl.col("__step") == 1).select(ids),
-                on=ids,
-                how="semi",
-                nulls_equal=True,
-            )
-            .collect()
-        )
-        validate_finite(frame, fitted.names)
-        times = future.select(*ids, "__step").collect()
-        for group, df in partition_groups(frame, self.by, fitted.merged).items():
-            if (1, group) not in fitted.models:
-                raise ValueError(f"No fitted estimator for group {group}, refit the model")
-            model = fitted.models[1, group]
-            X, unseen = model.encoder.encode(df)
-            values = np.asarray(model.point.predict(X), dtype=float)
-            if values.size != len(df) * fitted.h:
-                raise ValueError(f"MultiOutput estimator must predict {fitted.h} values per row")
-            values = values.reshape(len(df), fitted.h)[:, :h]
-            wide = df.select(panel.keys).with_columns(
-                unseen,
-                pl.Series("pred", values).arr.to_list(),
-                pl.int_ranges(1, h + 1).alias("__step"),
-            )
-            long = wide.explode("pred", "__step")
-            parts.append(
-                times.join(long, on=[*panel.keys, "__step"], nulls_equal=True).drop("__step")
-            )
-        return fitted.combine_predictions(panel, parts)
+    def predict_window(
+        self, fitted: FittedTabular, group: GroupKey, frame: pl.DataFrame, h: int
+    ) -> tuple[np.ndarray, pl.Series]:
+        """Predict the full horizon once and keep the requested steps."""
+        model = fitted.models[1, group]
+        X, unseen = model.encoder.encode(frame)
+        values = np.asarray(model.point.predict(X), dtype=float)
+        if values.size != len(frame) * fitted.h:
+            raise ValueError(f"MultiOutput estimator must predict {fitted.h} values per row")
+        return values.reshape(len(frame), fitted.h)[:, :h], unseen

@@ -12,7 +12,8 @@ contains 144 monthly observations. Use the same 12 test months in each example.
 
 1. [Make a first forecast](../getting-started/first-forecast.ipynb) and measure the error in passengers.
 2. [Compare statistical models](statistical.ipynb) on three earlier years and test the winner on 1960.
-3. [Check pretrained model inputs](pretrained.ipynb) before you download a checkpoint.
+3. [Choose a seasonal model](seasonal-models.ipynb) using BATS, ARAR, Prophet and component forecasts.
+4. [Check pretrained model inputs](pretrained.ipynb) before you download a checkpoint.
 
 ## Compare models on hourly data
 

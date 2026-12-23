@@ -1,4 +1,4 @@
-"""Forecasts after five CPU updates with NeuralForecast 3.4.1 and torch 2.16."""
+"""Forecasts after five CPU updates with NeuralForecast 3.4.1 and torch 2.16 unless noted."""
 
 import numpy as np
 import polars as pl
@@ -12,6 +12,18 @@ pytest.importorskip("lightning")
 
 # One four-step forecast per series, sorted by unique_id.
 FORECASTS = {
+    # NeuralForecast 3.4.1 on torch 2.11.0 with a 25-step moving average,
+    # standard scaling and learning rate 0.001.
+    neural.DLinear: [
+        [-0.5751431, 0.16518509, 0.22366208, -0.23437455],
+        [1.66637194, 1.7963047, 1.26384521, 1.41489291],
+        [4.44747257, 3.72987676, 3.59338117, 3.43220139],
+        [6.07632637, 5.97101641, 6.09160805, 6.06038284],
+        [7.43309689, 8.76395607, 8.36527538, 7.88875103],
+        [9.92309952, 10.52856159, 9.50646591, 9.7226429],
+        [11.90614986, 11.21794415, 11.33679199, 11.45094204],
+        [14.18081284, 13.36717892, 13.85201073, 13.26061153],
+    ],
     neural.MLP: [
         [0.04937238, -0.20402813, -0.09773194, -0.09557204],
         [1.88928485, 1.7663573, 1.75455272, 1.70815849],

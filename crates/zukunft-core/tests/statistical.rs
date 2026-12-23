@@ -14,7 +14,12 @@ fn quarterly_model(kind: &str) -> Spec {
         kind: kind.into(),
         periods: vec![4],
         lags: vec![1, 4],
-        model: "ZZZ".into(),
+        model: match kind {
+            "AutoCES" => "Z",
+            "AutoETS" => "ZZZ",
+            _ => "",
+        }
+        .into(),
         max_models: 8,
         order: if kind == "GARCH" {
             [1, 0, 1]
@@ -96,6 +101,24 @@ fn twice_integrated_arima_continues_a_line() -> Result<()> {
     let forecast = model.predict(&fit.state, 3, &[])?;
 
     assert_eq!(forecast.point, [11., 13., 15.]);
+    Ok(())
+}
+
+#[test]
+fn seasonal_mean_variance_accounts_for_uneven_phase_counts() -> Result<()> {
+    let model = Spec {
+        kind: "SeasonalAverage".into(),
+        periods: vec![2],
+        ..Spec::default()
+    };
+    let fit = model.fit(&[1., 10., 3., 14., 8.], &[], None)?;
+    let forecast = model.predict(&fit.state, 2, &[])?;
+
+    assert_eq!(forecast.point, [12., 4.]);
+    // Pooled SSE is 34 on three residual degrees of freedom. The
+    // two phase means contribute 1/2 and 1/3 of the pooled variance.
+    let expected = [17f64.sqrt(), 136f64.sqrt() / 3.];
+    assert_values(&forecast.sd, &expected, 1e-12, "seasonal mean");
     Ok(())
 }
 
@@ -187,9 +210,14 @@ fn updating_regression_preserves_the_effect_of_future_inputs() {
         ("ARIMA", [0, 0, 0]),
         ("ARIMA", [2, 0, 0]),
         ("AutoRegressive", [0, 0, 0]),
+        ("PolynomialTrend", [0, 0, 0]),
+        ("SplineTrend", [0, 0, 0]),
     ] {
         let model = Spec {
             order,
+            degree: 1,
+            with_intercept: true,
+            n_knots: 4,
             ..quarterly_model(kind)
         };
         let case = format!("{kind} {order:?}");

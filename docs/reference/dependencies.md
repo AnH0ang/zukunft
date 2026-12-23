@@ -1,7 +1,8 @@
 # Install zukunft
 
 Use Python 3.13 or later. The core package includes statistical models,
-Polars panel operations, evaluation metrics, and the AirPassengers dataset.
+state-space models, Polars panel operations, evaluation metrics, and the
+AirPassengers dataset.
 
 ## Install the core package
 

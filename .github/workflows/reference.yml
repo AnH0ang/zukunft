@@ -27,7 +27,7 @@ jobs:
 
       - name: Install current reference packages and stable Polars
         run: >-
-          uv sync --no-install-project --group reference --extra gbm --extra torch
+          uv sync --no-install-project --group reference --extra gbm --extra torch --extra sktime
           --upgrade-group reference --upgrade-package polars
 
       - name: Build the extension

@@ -1,9 +1,31 @@
 """Forecast scores expressed as ordinary Polars aggregations."""
 
 from .base import Metric, custom
-from .point import bias, cost, mae, mape, mse, rmse, smape, wape
-from .probabilistic import coverage, crps, pinball, winkler
-from .relative import mase, rmsse, skill
+from .point import (
+    bias,
+    cost,
+    gmae,
+    gmse,
+    maape,
+    mae,
+    mape,
+    mdae,
+    mdape,
+    mdse,
+    mdspe,
+    mse,
+    msle,
+    mspe,
+    rmdse,
+    rmdspe,
+    rmse,
+    rmsle,
+    rmspe,
+    smape,
+    wape,
+)
+from .probabilistic import constraint_violation, coverage, crps, interval_width, pinball, winkler
+from .relative import mase, mdase, mdsse, msse, rmdsse, rmsse, skill
 
 __all__ = [
     "Metric",
@@ -11,15 +33,34 @@ __all__ = [
     "mae",
     "mse",
     "rmse",
+    "mdae",
+    "mdse",
+    "rmdse",
+    "gmae",
+    "gmse",
+    "msle",
+    "rmsle",
     "bias",
     "mape",
     "smape",
+    "mdape",
+    "mspe",
+    "rmspe",
+    "mdspe",
+    "rmdspe",
+    "maape",
     "wape",
     "mase",
+    "mdase",
+    "msse",
     "rmsse",
+    "mdsse",
+    "rmdsse",
     "pinball",
     "crps",
     "coverage",
+    "interval_width",
+    "constraint_violation",
     "winkler",
     "cost",
     "skill",

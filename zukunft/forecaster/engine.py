@@ -11,7 +11,13 @@ from zukunft.frames.batches import history, partitions, restrict, subset
 from zukunft.models.capabilities import inputs
 from zukunft.models.combined import BaseNestedModel
 from zukunft.models.contracts import Batch
-from zukunft.models.dispatch import Trainable, is_frame_model, is_local, is_panel_model, transforms
+from zukunft.models.dispatch import (
+    Trainable,
+    is_frame_model,
+    is_panel_model,
+    transforms,
+    uses_local_interface,
+)
 from zukunft.panel import Panel
 from zukunft.transforms import apply_transforms, fit_transforms, invert_transforms, smearing
 
@@ -44,7 +50,7 @@ class FittedModel:
         stages = transforms(model)
         scaled, state = fit_transforms(stages, raw)
         data: object
-        if is_local(model):
+        if uses_local_interface(model):
             data = fit_local(model, scaled, h, quantiles)
         elif isinstance(model, BaseNestedModel):
             data = model.fit_members(scaled, h, quantiles)
@@ -99,7 +105,7 @@ class FittedModel:
         )
         if isinstance(model, BaseNestedModel):
             pred = model.predict_members(self.data, scaled, h, quantiles, update)
-        elif is_local(model):
+        elif uses_local_interface(model):
             grid = None
             if future is not None and is_frame_model(model) and not model.known:
                 grid = future.select(*panel.keys, panel.time)

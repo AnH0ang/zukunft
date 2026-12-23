@@ -35,17 +35,22 @@ def _validation_masks(
 
 
 def _fit_group(
-    fitted: FittedTabular, targets: list[str], quantiles: Sequence[float], frame: pl.DataFrame
+    fitted: FittedTabular,
+    inputs: tuple[str, ...],
+    labels: list[str],
+    outputs: int,
+    quantiles: Sequence[float],
+    frame: pl.DataFrame,
 ) -> EstimatorSet:
     """Learn a group's feature encoding once for its point and quantile estimators."""
     spec, panel = fitted.spec, fitted.training
     excluded = select_relevant(spec.features, frame, panel.target)
-    names = tuple(name for name in fitted.names if name not in excluded)
+    names = tuple(name for name in inputs if name not in excluded)
     encoder = Encoder.fit(frame, names, spec, column_major=spec._column_major)
     X, _ = encoder.encode(frame)
-    y = spec.labels(frame, targets)
+    y = spec.labels(frame, labels)
     weights = frame["_zk_weight"].to_numpy() if "_zk_weight" in frame else None
-    validation = _validation_masks(spec.early_stopping, panel.freq, frame, len(targets))
+    validation = _validation_masks(spec.early_stopping, panel.freq, frame, outputs)
     fit = partial(fit_estimator, spec, encoder, X, y, weights, validation)
     return EstimatorSet(encoder, fit(), {q: fit(q=q) for q in quantiles})
 
@@ -54,13 +59,14 @@ def fit_groups(fitted: FittedTabular, quantiles: Sequence[float]) -> None:
     """Train independent groups in parallel, one horizon block at a time."""
     spec = fitted.spec
     targets = spec.targets(fitted.training, fitted.h)
-    train = partial(_fit_group, fitted, targets, quantiles)
     for clamp, frame in spec.training_frames(fitted):
         if frame.is_empty():
             raise ValueError(
                 f"No training rows for step {clamp}, check lags, history and missing values"
             )
-        columns = [*fitted.names, *targets]
+        inputs, labels = spec.estimator_columns(fitted.training, fitted.names, targets, clamp)
+        train = partial(_fit_group, fitted, inputs, labels, len(targets), quantiles)
+        columns = [*inputs, *labels]
         if "_zk_weight" in frame:
             columns.append("_zk_weight")
         validate_finite(frame, columns)

@@ -98,6 +98,19 @@ fn a_constant_series_has_zero_lag_one_correlation() {
 }
 
 #[test]
+fn alternating_errors_have_known_serial_correlation_and_partial_sums() {
+    let errors = [-1., 1., -1., 1.];
+    // The lag-one autocorrelation is -3/4. The running sums are -1, 0, -1, 0.
+    for (name, settings, expected) in [
+        ("ljung_box", json!({"lag": 1}), 4.5),
+        ("box_pierce", json!({"lag": 1}), 2.25),
+        ("kpss", json!({"nlags": 0}), 0.125),
+    ] {
+        assert_close(feature(&errors, name, settings), expected, name);
+    }
+}
+
+#[test]
 fn fft_recovers_sine_amplitude_and_phase() {
     let y = sine();
 

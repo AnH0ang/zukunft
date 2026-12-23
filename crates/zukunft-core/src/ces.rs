@@ -82,11 +82,16 @@ fn backcast(y: &[f64], p: usize, kind: &str, params: &[f64], start: &[f64]) -> V
 }
 
 pub(super) fn fit(spec: &Spec, y: &[f64], previous: Option<&State>) -> Result<Fit> {
+    let automatic = spec.model.is_empty() || spec.model == "Z";
+    if !automatic && spec.model != "N" && (spec.period() < 2 || spec.period() > y.len() / 2) {
+        return Err("seasonal AutoCES requires two complete seasons".into());
+    }
     let mut best = None;
     let mut score = f64::INFINITY;
     for kind in ["N", "S", "P", "F"] {
         let p = if kind == "N" { 1 } else { spec.period() };
-        if previous.is_some_and(|s| s.selected != kind)
+        if (!automatic && spec.model != kind)
+            || previous.is_some_and(|s| s.selected != kind)
             || (kind != "N" && (p < 2 || p > y.len() / 2))
         {
             continue;

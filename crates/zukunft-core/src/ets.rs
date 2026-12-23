@@ -415,14 +415,18 @@ pub fn fit(spec: &Spec, y: &[f64], old: Option<&State>) -> Result<Fit> {
             .map(|v| v.0)
             .ok_or("cannot update ETS".into());
     }
+    if spec.error_type == "M" && y.iter().any(|&v| v <= 0.) {
+        return Err("multiplicative errors require a strictly positive series".into());
+    }
     let constant = spec.initial_level.is_none() && y.iter().all(|&v| v == y[0]);
     let template = if constant {
         b"ANN".as_slice()
     } else {
-        match spec.kind.as_str() {
-            "Holt" => b"AAN",
-            "HoltWinters" if spec.period() > 1 => b"AAA",
-            "HoltWinters" => b"AAN",
+        match (spec.kind.as_str(), spec.error_type.as_str()) {
+            ("HoltWinters", "M") if spec.period() > 1 => b"MAM",
+            ("HoltWinters", _) if spec.period() > 1 => b"AAA",
+            ("Holt" | "HoltWinters", "M") => b"MAN",
+            ("Holt" | "HoltWinters", _) => b"AAN",
             _ => spec.model.as_bytes(),
         }
     };

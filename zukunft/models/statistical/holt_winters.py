@@ -29,6 +29,9 @@ class HoltWinters(Holt):
     initial_trend
         Slope before the first observation. Leave both unset to estimate them.
         Initial seasonal effects are estimated in either case.
+    error_type
+        Use ``"A"`` for additive errors and seasonality or ``"M"`` for
+        multiplicative errors and seasonality on a strictly positive series.
     season
         Cycle length in steps or a duration that divides into whole steps.
     transforms

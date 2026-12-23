@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from math import isfinite
 
-from attrs import field, frozen
+from attrs import field, frozen, validators
 
 from .parameters import smoothing_weight
 from .simple_exponential_smoothing import SimpleExponentialSmoothing
@@ -29,6 +29,9 @@ class Holt(SimpleExponentialSmoothing):
     initial_trend
         Slope before the first observation. Leave both unset to estimate the initial
         state.
+    error_type
+        Use ``"A"`` for additive errors or ``"M"`` for multiplicative errors
+        on a strictly positive series.
     season
         Panel period. This nonseasonal model ignores the period.
     transforms
@@ -44,6 +47,7 @@ class Holt(SimpleExponentialSmoothing):
     phi: float | None = field(default=None, validator=smoothing_weight)
     initial_level: float | None = field(default=None, kw_only=True)
     initial_trend: float | None = field(default=None, kw_only=True)
+    error_type: str = field(default="A", kw_only=True, validator=validators.in_(("A", "M")))
 
     _components = True
 
