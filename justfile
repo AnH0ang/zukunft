@@ -1,4 +1,4 @@
-set quiet := true
+set quiet
 set positional-arguments
 
 alias fmt := format
@@ -10,55 +10,55 @@ alias bench := benchmark
 default:
     just --list --unsorted
 
-[group("Build")]
 [doc("Build the extension in debug mode")]
+[group("Build")]
 build:
     uv run --locked --only-dev maturin develop --uv --locked
 
-[group("Build")]
 [doc("Build the extension in release mode")]
+[group("Build")]
 build-release:
     uv run --locked --only-dev maturin develop --uv --locked --release
 
-[group("Build")]
 [doc("Clean then perform a release build")]
+[group("Build")]
 rebuild: clean build-release
 
-[group("Build")]
 [doc("Remove build artefacts")]
+[group("Build")]
 clean:
     rm -rf build/ dist/ *.egg-info target/
 
-[group("Dev")]
 [doc("Install all extras and development groups from the lockfile")]
+[group("Dev")]
 sync:
     uv sync --all-extras --all-groups --locked
 
-[group("Dev")]
 [doc("Update both lockfiles and sync the environment")]
+[group("Dev")]
 upgrade: && sync
     cargo update
     uv lock --upgrade
 
-[group("Dev")]
 [doc("Format Python and sort imports, plus Rust for the full project")]
+[group("Dev")]
 format *path=".":
     uv run --no-sync ruff format "$@"
     uv run --no-sync ruff check --fix --unsafe-fixes --select I "$@"
     if [ "$1" = . ]; then cargo fmt --all; fi
 
-[group("Dev")]
 [doc("Lint Python without autofix")]
+[group("Dev")]
 lint *args=".":
     uv run --no-sync ruff check "$@"
 
-[group("Dev")]
 [doc("Type-check zukunft with Pyrefly")]
+[group("Dev")]
 typecheck *args="zukunft":
     uv run --no-sync pyrefly check "$@"
 
-[group("Dev")]
 [doc("Check lint, types, formatting, imports, metadata and Rust")]
+[group("Dev")]
 verify: lint typecheck
     uv run --no-sync ruff format --check
     uv run --no-sync validate-pyproject pyproject.toml
@@ -66,23 +66,23 @@ verify: lint typecheck
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --locked -- -D warnings
 
-[group("Test")]
 [doc("Run Rust and Python tests, forwarding arguments to pytest")]
+[group("Test")]
 test *args: test-rust
     just test-python "$@"
 
-[group("Test")]
 [doc("Run the Rust workspace tests")]
+[group("Test")]
 test-rust *args:
     cargo test --workspace --locked "$@"
 
-[group("Test")]
 [doc("Run the Python suite without benchmarks")]
+[group("Test")]
 test-python *args:
     uv run --no-sync pytest -vv --show-capture=no --tb=line "$@"
 
-[group("Test")]
 [doc("Run benchmarks, optionally selecting -k tasks or -k comparisons")]
+[group("Test")]
 benchmark *args:
     # Set limits before pytest plugins import NumPy and initialize BLAS.
     POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
@@ -92,56 +92,56 @@ benchmark *args:
         --benchmark-min-rounds=3 --benchmark-sort=name \
         --benchmark-columns=min,max,mean,median,stddev,rounds,iterations "$@"
 
-[group("Test")]
 [doc("Show uncovered Python lines")]
+[group("Test")]
 coverage *args:
     uv run --no-sync pytest --cov=zukunft --cov-report=term-missing "$@"
 
-[group("Docs")]
 [doc("Test examples and build the documentation")]
+[group("Docs")]
 docs: docs-test docs-build
 
-[group("Docs")]
 [doc("Test Python examples in the technical documentation")]
+[group("Docs")]
 docs-test *args:
     uv run --no-sync pytest -q --codeblocks docs/technical "$@"
 
-[group("Docs")]
 [doc("Run all or selected documentation notebooks and save their outputs in place")]
+[group("Docs")]
 docs-notebooks *paths="docs/**/*.ipynb":
     POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
     uv run --no-sync jupyter nbconvert --execute --inplace \
         --NbConvertApp.recursive_glob=True --ExecutePreprocessor.record_timing=False "$@"
 
-[group("Docs")]
 [doc("Build the documentation")]
+[group("Docs")]
 docs-build:
     uv run --no-sync zensical build --clean --strict
 
-[group("Docs")]
 [doc("Serve the documentation locally")]
+[group("Docs")]
 docs-serve *args:
     uv run --no-sync zensical serve "$@"
 
-[group("Release")]
-[doc("Bump the package version and refresh Cargo.lock")]
 [arg("part", pattern="major|minor|patch")]
+[doc("Bump the package version and refresh Cargo.lock")]
+[group("Release")]
 bump part:
     uvx bump-my-version@1.8.8 bump "$1"
     cargo update --workspace
 
-[group("Release")]
 [doc("Build a release wheel and source distribution in dist/")]
+[group("Release")]
 wheel:
     uv run --no-sync maturin build --release --locked --sdist --out dist
 
-[group("Release")]
 [doc("Dry-run publishing the staged distributions to PyPI")]
+[group("Release")]
 publish-dry-run:
     UV_PUBLISH_TOKEN=${UV_PUBLISH_TOKEN:-""} uv publish --dry-run
 
-[group("Release")]
 [doc("Check release readiness with optional extra Python coverage files")]
+[group("Release")]
 release-check *reports: verify test-rust && docs-build wheel
     uv run --no-sync pytest -q tests --codeblocks docs/technical --cov=zukunft --cov-report=
     if [ "$#" -gt 0 ]; then uv run --no-sync coverage combine --append --keep "$@"; fi

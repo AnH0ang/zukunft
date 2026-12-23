@@ -13,22 +13,22 @@ requires-python = ">=3.13"
 dependencies = ["polars>=2.2", "numpy>=2.1.0", "scipy>=1.14.1", "attrs>=25.4", "cattrs>=25.3"]
 authors = [{ name = "An Hoang", email = "anhoang31415@gmail.com" }]
 classifiers = [
-    "Intended Audience :: Developers",
-    "Intended Audience :: Science/Research",
-    "Operating System :: MacOS :: MacOS X",
-    "Operating System :: Microsoft :: Windows",
-    "Operating System :: POSIX :: Linux",
-    "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: 3.15",
-    "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Rust",
-    "Topic :: Scientific/Engineering :: Artificial Intelligence",
-    "Topic :: Scientific/Engineering :: Information Analysis",
-    "Topic :: Scientific/Engineering :: Mathematics",
-    "Topic :: Software Development :: Libraries :: Python Modules",
-    "Typing :: Typed",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "Operating System :: MacOS :: MacOS X",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3 :: Only",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3.15",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Programming Language :: Rust",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+  "Topic :: Scientific/Engineering :: Information Analysis",
+  "Topic :: Scientific/Engineering :: Mathematics",
+  "Topic :: Software Development :: Libraries :: Python Modules",
+  "Typing :: Typed",
 ]
 
 [project.urls]
@@ -50,43 +50,43 @@ timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]
 [dependency-groups]
 test = ["pytest>=8", "pytest-codeblocks"]
 dev = [
-    { include-group = "test" },
-    "maturin==1.16.0",
-    "pytest-cov",
-    "ruff",
-    "pyrefly",
-    "import-linter",
-    "validate-pyproject",
-    "scipy-stubs>=1.18.1.1",
+  { include-group = "test" },
+  "maturin==1.16.0",
+  "pytest-cov",
+  "ruff",
+  "pyrefly",
+  "import-linter",
+  "validate-pyproject",
+  "scipy-stubs>=1.18.1.1",
 ]
 docs = [
-    { include-group = "test" },
-    "zensical==0.1.7",
-    "mkdocs-jupyter",
-    "mkdocstrings[python]",
-    "ipykernel",
-    "nbconvert",
+  { include-group = "test" },
+  "zensical==0.1.7",
+  "mkdocs-jupyter",
+  "mkdocstrings[python]",
+  "ipykernel",
+  "nbconvert",
 ]
 reference = [
-    "statsforecast",
-    "supersmoother==0.4",
-    "mlforecast",
-    "hierarchicalforecast",
-    "statsmodels",
-    "tsfresh",
-    "utilsforecast",
-    "neuralforecast",
+  "statsforecast",
+  "supersmoother==0.4",
+  "mlforecast",
+  "hierarchicalforecast",
+  "statsmodels",
+  "tsfresh",
+  "utilsforecast",
+  "neuralforecast",
 ]
 benchmark-tools = ["pytest>=8", "pytest-benchmark>=5", "pytest-codspeed>=5.1"]
 benchmark = [
-    { include-group = "benchmark-tools" },
-    "statsforecast",
-    "mlforecast",
-    "lightgbm>=4",
-    "tsfresh",
-    "neuralforecast",
-    "torch>=2.5",
-    "lightning>=2.5",
+  { include-group = "benchmark-tools" },
+  "statsforecast",
+  "mlforecast",
+  "lightgbm>=4",
+  "tsfresh",
+  "neuralforecast",
+  "torch>=2.5",
+  "lightning>=2.5",
 ]
 
 [tool.maturin]
@@ -94,10 +94,10 @@ python-source = "."
 module-name = "zukunft._kernels"
 manifest-path = "crates/zukunft-plugin/Cargo.toml"
 include = [
-    { path = "CHANGELOG.md", format = "sdist" },
-    { path = "CONTRIBUTING.md", format = "sdist" },
-    { path = "rust-toolchain.toml", format = "sdist" },
-    { path = "tests/**/*.py", format = "sdist" },
+  { path = "CHANGELOG.md", format = "sdist" },
+  { path = "CONTRIBUTING.md", format = "sdist" },
+  { path = "rust-toolchain.toml", format = "sdist" },
+  { path = "tests/**/*.py", format = "sdist" },
 ]
 
 [tool.bumpversion]
@@ -125,23 +125,23 @@ target-version = "py313"
 
 [tool.ruff.lint]
 select = [
-    "ANN",
-    "B",
-    "D",
-    "E",
-    "F",
-    "I",
-    "ISC",
-    "NPY",
-    "PGH",
-    "PIE",
-    "PLE",
-    "RET",
-    "RUF",
-    "T",
-    "TID",
-    "UP",
-    "W",
+  "ANN",
+  "B",
+  "D",
+  "E",
+  "F",
+  "I",
+  "ISC",
+  "NPY",
+  "PGH",
+  "PIE",
+  "PLE",
+  "RET",
+  "RUF",
+  "T",
+  "TID",
+  "UP",
+  "W",
 ]
 # Apostrophes in prose, en dashes in test names and minus signs in chart labels.
 allowed-confusables = ["’", "–", "−"]
