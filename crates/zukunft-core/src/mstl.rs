@@ -21,7 +21,14 @@ fn weighted_sum(weights: &[f64], block: usize, f: impl Fn(usize) -> f64) -> f64 
 
 /// Local regression at a one-based location. Locations zero and n+1
 /// extrapolate one additional cycle at each edge of a seasonal subseries.
-fn smooth(y: &[f64], where_: usize, span: usize, linear: bool, scratch: &mut [f64]) -> f64 {
+fn smooth(
+    y: &[f64],
+    where_: usize,
+    span: usize,
+    linear: bool,
+    scratch: &mut [f64],
+    robust: &[f64],
+) -> f64 {
     let n = y.len();
     let len = span.min(n);
     let start = where_.saturating_sub(1 + span / 2).min(n - len);
@@ -40,9 +47,15 @@ fn smooth(y: &[f64], where_: usize, span: usize, linear: bool, scratch: &mut [f6
         } else {
             (1. - (distance / radius).powf(3.)).powf(3.)
         };
+        if !robust.is_empty() {
+            *w *= robust[start + i];
+        }
         total += *w;
     }
     if total == 0. {
+        if where_ == 0 || where_ > n {
+            return smooth(y, where_.clamp(1, n), span, linear, scratch, robust);
+        }
         return y[where_.saturating_sub(1).min(n - 1)];
     }
     for w in weights.iter_mut() {
@@ -73,32 +86,58 @@ fn average(values: &[f64], window: usize) -> Vec<f64> {
 }
 
 pub(super) fn estimate(y: &[f64], p: usize, window: usize, season: &mut [f64]) -> Vec<f64> {
+    let mut trend = vec![0.; y.len()];
+    backfit(y, p, season, &mut trend, Seasonal::Constant(window), 5);
+    trend
+}
+
+pub(super) enum Seasonal<'a> {
+    Constant(usize),
+    Linear { span: usize, weights: &'a [f64] },
+}
+
+/// Update the seasonal and trend components in place. MSTL uses a
+/// constant seasonal smoother, STLForecast uses a local linear one.
+pub(super) fn backfit(
+    y: &[f64],
+    p: usize,
+    season: &mut [f64],
+    trend: &mut [f64],
+    smoother: Seasonal,
+    iterations: usize,
+) {
+    let (window, linear, robust) = match smoother {
+        Seasonal::Constant(window) => (window, false, &[][..]),
+        Seasonal::Linear { span, weights } => (span, true, weights),
+    };
     let n = y.len();
     let trend_window = (1.5 * p as f64 / (1. - 1.5 / window as f64)).ceil() as usize | 1;
     let low_window = (p + 1) | 1;
-    let mut trend = vec![0.; n];
     let mut scratch = vec![0.; n];
     let mut cycle = Vec::with_capacity(n.div_ceil(p));
+    let mut weights = Vec::with_capacity(n.div_ceil(p));
     let mut extended = vec![0.; n + 2 * p];
     let mut adjusted = vec![0.; n];
-    for _ in 0..5 {
+    for _ in 0..iterations {
         for offset in 0..p {
             cycle.clear();
             cycle.extend((offset..n).step_by(p).map(|i| y[i] - trend[i]));
+            weights.clear();
+            weights.extend(robust.iter().skip(offset).step_by(p).copied());
             for j in 0..cycle.len() + 2 {
-                extended[j * p + offset] = smooth(&cycle, j, window, false, &mut scratch);
+                extended[j * p + offset] =
+                    smooth(&cycle, j, window, linear, &mut scratch, &weights);
             }
         }
         let low = average(&average(&average(&extended, p), p), 3);
         for i in 0..n {
-            season[i] = extended[i + p] - smooth(&low, i + 1, low_window, true, &mut scratch);
+            season[i] = extended[i + p] - smooth(&low, i + 1, low_window, true, &mut scratch, &[]);
             adjusted[i] = y[i] - season[i];
         }
         for (i, v) in trend.iter_mut().enumerate() {
-            *v = smooth(&adjusted, i + 1, trend_window, true, &mut scratch);
+            *v = smooth(&adjusted, i + 1, trend_window, true, &mut scratch, robust);
         }
     }
-    trend
 }
 
 pub fn fit(spec: &Spec, y: &[f64], previous: Option<&State>) -> Result<Fit> {

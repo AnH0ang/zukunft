@@ -10,6 +10,7 @@ import polars as pl
 from attrs import frozen
 
 from zukunft.frames import Frame, collect
+from zukunft.frames.batches import training_rows
 from zukunft.panel import Panel
 
 from .aggregation import Hierarchy, level_label
@@ -86,13 +87,28 @@ def bottom_up[F: Frame](hier: Hierarchy, pred: F, coordinates: list[str], nonneg
     return collect(pred, result)
 
 
-def historical_totals(hier: Hierarchy, history: Panel, level_dtype: pl.DataType) -> pl.DataFrame:
-    """Sum observed targets up to the training cutoff for historical shares."""
+def historical_totals(
+    hier: Hierarchy,
+    history: Panel,
+    level_dtype: pl.DataType,
+    *,
+    average_within: tuple[str, ...] | None = None,
+) -> pl.DataFrame:
+    """Sum historical leaf values or average their shares of each period's total."""
+    data = training_rows(history, (history.target,)).filter(
+        pl.col("level") == level_label(hier.levels[-1])
+    )
+    target = pl.col(history.target)
+    if average_within is None:
+        weights = target.sum()
+    else:
+        total = target.sum().over(*average_within, history.time)
+        # A period with zero demand gives no information about relative shares.
+        data = data.with_columns(pl.when(total != 0).then(target / total).alias("_share"))
+        weights = pl.col("_share").mean().fill_null(0.0)
     return (
-        history.with_cutoff()
-        .filter(pl.col(history.time) <= pl.col("cutoff"))
-        .group_by(*hier.dimensions, "level")
-        .agg(pl.col(history.target).sum().alias("_total"))
+        data.group_by(*hier.dimensions, "level")
+        .agg(weights.alias("_total"))
         .with_columns(pl.col("level").cast(level_dtype))
         .collect()
     )

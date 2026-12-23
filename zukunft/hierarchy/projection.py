@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import warnings
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -65,8 +66,66 @@ def project_forecasts(
     else:
         weighted = constraints @ weights
         system = weighted @ constraints.T
-        try:
-            corrections = np.linalg.solve(system, discrepancies)
-        except np.linalg.LinAlgError:
-            corrections = np.linalg.lstsq(system, discrepancies, rcond=None)[0]
+        # Coherent residuals can cancel to rounding error. Discard these
+        # directions even when every discrepancy has near-zero variance.
+        tolerance = np.finfo(float).eps * size * np.abs(weights).max()
+        system[np.abs(system) <= tolerance] = 0
+        corrections = np.linalg.lstsq(system, discrepancies, rcond=None)[0]
     return values[leaves] - weighted[:, leaves].T @ corrections
+
+
+def empirical_risk(
+    matrix: csr_array,
+    leaves: np.ndarray,
+    values: np.ndarray,
+    fitted: np.ndarray,
+    actual: np.ndarray,
+    *,
+    lambda_reg: float,
+    bottom_up: bool,
+) -> np.ndarray:
+    """Fit the map from all nodes to leaves by minimizing error at every level."""
+    if lambda_reg == 0:
+        # Apply pinv(S) @ actual @ pinv(fitted) to the future values without
+        # constructing a dense leaf-by-node projection or normal equations.
+        targets = project_forecasts(matrix, leaves, actual, np.ones(len(actual)))
+        weights: np.ndarray = np.linalg.lstsq(fitted, values, rcond=None)[0]
+        return targets @ weights
+
+    from scipy.optimize import Bounds, minimize
+
+    # Fit deviations from the chosen prior. Rescale each predictor to unit
+    # norm, adjusting the penalty to keep it in the original coefficient units.
+    target = actual - matrix @ fitted[leaves] if bottom_up else actual
+    scales = np.linalg.norm(fitted, axis=1)
+    scales[scales == 0] = 1
+    design = fitted / scales[:, None]
+    penalty = lambda_reg * target.size / scales
+    shape = (2, len(leaves), len(fitted))
+
+    def objective(parts: np.ndarray) -> tuple[float, np.ndarray]:
+        # Splitting coefficients into positive and negative parts makes the
+        # L1 penalty linear. Apply the two factors of the design separately
+        # to avoid materializing kron(matrix, design.T).
+        positive, negative = parts.reshape(shape)
+        error = matrix @ ((positive - negative) @ design) - target
+        gradient = (matrix.T @ error) @ design.T
+        loss = 0.5 * (error**2).sum() + ((positive + negative) * penalty).sum()
+        return float(loss), np.stack((penalty + gradient, penalty - gradient)).ravel()
+
+    solution = minimize(
+        objective,
+        np.zeros(shape).ravel(),
+        method="L-BFGS-B",
+        bounds=Bounds(0, np.inf),
+        jac=True,
+        options={"ftol": 1e-15, "gtol": 1e-10, "maxls": 50},
+    )
+    if not solution.success:
+        message = f"Regularized ERM did not converge: {solution.message}"
+        if solution.status != 1 or not np.isfinite(solution.fun):
+            raise ValueError(message)
+        warnings.warn(f"{message}. Using the last iterate.", RuntimeWarning, stacklevel=2)
+    positive, negative = solution.x.reshape(shape)
+    adjustment = ((positive - negative) / scales) @ values
+    return adjustment + values[leaves] if bottom_up else adjustment

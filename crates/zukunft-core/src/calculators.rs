@@ -4,7 +4,7 @@ use nalgebra::{DMatrix, DVector};
 use rustfft::{num_complex::Complex, FftPlanner};
 use serde::Deserialize;
 use serde_json::Value;
-use statrs::distribution::{ContinuousCDF, StudentsT};
+use statrs::distribution::{ChiSquared, ContinuousCDF, StudentsT};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::{PI, TAU};
 
@@ -419,6 +419,106 @@ fn dickey_fuller(y: &[f64], attr: &str, criterion: &str) -> f64 {
     }
 }
 
+fn kpss(y: &[f64], attr: &str, regression: &str, nlags: &Value) -> f64 {
+    let n = y.len() as f64;
+    if y.len() < 2 || y.iter().all(|v| *v == y[0]) {
+        return f64::NAN;
+    }
+    // Critical values from Table 1 of Kwiatkowski et al. (1992).
+    let (slope, critical) = match regression {
+        "c" | "" => (0., [0.347, 0.463, 0.574, 0.739]),
+        "ct" => (trend(y, "slope"), [0.119, 0.146, 0.176, 0.216]),
+        _ => return f64::NAN,
+    };
+    let center = mean(y);
+    let residuals: Vec<_> = y
+        .iter()
+        .enumerate()
+        .map(|(i, v)| v - center - slope * (i as f64 - (n - 1.) / 2.))
+        .collect();
+    let covariance = |lag: usize| {
+        residuals
+            .iter()
+            .zip(&residuals[lag..])
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+            / n
+    };
+    let variance = covariance(0);
+    if variance <= 0. || !variance.is_finite() {
+        return f64::NAN;
+    }
+    let lags = match nlags {
+        Value::Number(v) => match v.as_u64() {
+            Some(k) if k < y.len() as u64 => k as usize,
+            _ => return f64::NAN,
+        },
+        v if v == "legacy" => ((12. * (n / 100.).powf(0.25)).ceil() as usize).min(y.len() - 1),
+        v if v.is_null() || v == "auto" => {
+            // Data-dependent bandwidth of Hobijn, Franses and Ooms (2004).
+            let (mut level, mut moment) = (variance, 0.);
+            for k in 1..=n.powf(2. / 9.) as usize {
+                let pair = 2. * covariance(k);
+                level += pair;
+                moment += k as f64 * pair;
+            }
+            ((1.1447 * (n * (moment / level).powi(2)).cbrt()) as usize).min(y.len() - 1)
+        }
+        _ => return f64::NAN,
+    };
+    if attr == "usedlag" {
+        return lags as f64;
+    }
+    let mut long_run = variance;
+    for k in 1..=lags {
+        long_run += 2. * (1. - k as f64 / (lags + 1) as f64) * covariance(k);
+    }
+    let mut cumulative = 0.;
+    let mut sum = 0.;
+    for e in residuals {
+        cumulative += e;
+        sum += cumulative * cumulative;
+    }
+    let stat = sum / (n * n * long_run);
+    if !stat.is_finite() || long_run <= 0. {
+        return f64::NAN;
+    }
+    match attr {
+        "" | "teststat" => stat,
+        "pvalue" => {
+            let probabilities = [0.1, 0.05, 0.025, 0.01];
+            for i in 1..critical.len() {
+                if stat <= critical[i] {
+                    let weight = (stat - critical[i - 1]).max(0.) / (critical[i] - critical[i - 1]);
+                    return probabilities[i - 1]
+                        + weight * (probabilities[i] - probabilities[i - 1]);
+                }
+            }
+            0.01
+        }
+        _ => f64::NAN,
+    }
+}
+
+fn portmanteau(y: &[f64], attr: &str, lag: usize, model_df: usize, ljung: bool) -> f64 {
+    if lag == 0 || lag >= y.len() || y.iter().all(|v| *v == y[0]) {
+        return f64::NAN;
+    }
+    let n = y.len() as f64;
+    let mut stat = 0.;
+    for k in 1..=lag {
+        let weight = if ljung { (n + 2.) / (n - k as f64) } else { 1. };
+        stat += n * weight * autocorrelation(y, k).powi(2);
+    }
+    match attr {
+        "" | "teststat" => stat,
+        "pvalue" if lag > model_df => {
+            ChiSquared::new((lag - model_df) as f64).map_or(f64::NAN, |dist| dist.sf(stat))
+        }
+        _ => f64::NAN,
+    }
+}
+
 fn langevin(y: &[f64], degree: usize, bins: usize, coeff: Option<usize>) -> f64 {
     if degree >= y.len() || y.len() < 3 {
         return f64::NAN;
@@ -547,6 +647,15 @@ impl Calculator {
                 .and_then(|(v, _, _)| v.get(i).copied())
                 .unwrap_or(f64::NAN),
             "augmented_dickey_fuller" => dickey_fuller(y, attr, s("autolag")),
+            "kpss" => kpss(y, attr, s("regression"), &p["nlags"]),
+            "ljung_box" | "box_pierce" => {
+                let lag = if p["lag"].is_null() {
+                    10.min(y.len() / 5)
+                } else {
+                    int("lag")
+                };
+                portmanteau(y, attr, lag, int("model_df"), self.kind == "ljung_box")
+            }
             "friedrich_coefficients" => langevin(y, int("m"), int("r"), Some(i)),
             "max_langevin_fixed_point" => langevin(y, int("m"), int("r"), None),
             "query_similarity_count" => {

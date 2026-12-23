@@ -1,4 +1,7 @@
 //! Polars owns grouping and threading. Each invocation sees one ordered series.
+mod decline;
+mod forecast;
+mod probabilistic;
 use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3_polars::derive::polars_expr;
@@ -109,7 +112,7 @@ fn fit_volatility(y: &[f64], spec: &Spec) -> PolarsResult<State> {
     })
 }
 
-fn fit_group(inputs: &[Series], kwargs: Spec) -> PolarsResult<Series> {
+fn fit_group(inputs: &[Series], mut kwargs: Spec) -> PolarsResult<Series> {
     let y = values(&inputs[0])?;
     let (previous, x) = if inputs
         .last()
@@ -127,6 +130,15 @@ fn fit_group(inputs: &[Series], kwargs: Spec) -> PolarsResult<Series> {
         )
     } else {
         (None, &inputs[1..])
+    };
+    // On a trend update, the integer index counts steps from this series'
+    // original training date. All regressors arrive as Float64.
+    let x = match x.split_last() {
+        Some((index, regressors)) if index.dtype() == &DataType::Int64 => {
+            kwargs.trend_offset = index.i64()?.min().unwrap_or_default();
+            regressors
+        }
+        _ => x,
     };
     let x = x.iter().map(values).collect::<PolarsResult<Vec<_>>>()?;
     let start = if kwargs.differenced {
@@ -308,6 +320,9 @@ fn smoothing(y: Vec<f64>, alpha: f64) -> PyResult<f64> {
 #[pymodule]
 fn _kernels(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    decline::register(m)?;
+    forecast::register(m)?;
+    probabilistic::register(m)?;
     m.add_function(wrap_pyfunction!(smoothing, m)?)
 }
 

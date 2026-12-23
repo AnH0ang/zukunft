@@ -20,6 +20,7 @@ nav = [
     "tutorials/index.md",
     { "Compare statistical models" = "tutorials/statistical.ipynb" },
     { "Estimate prediction intervals" = "tutorials/intervals.ipynb" },
+    { "Choose a seasonal model" = "tutorials/seasonal-models.ipynb" },
     { "Backtest retail sales" = "tutorials/backtesting.ipynb" },
     { "Reconcile tourism forecasts" = "tutorials/hierarchies.ipynb" },
     { "Train regression models" = "tutorials/tabular.ipynb" },

@@ -1,8 +1,8 @@
 # Install zukunft
 
 Use Python 3.13 or later. The core package includes statistical models,
-Polars features, backtesting, and evaluation. The prebuilt wheels include
-the Rust extension.
+state-space models, Polars features, backtesting, and evaluation. The
+prebuilt wheels include the Rust extension.
 
 ## Install the core package
 

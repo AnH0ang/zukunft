@@ -16,7 +16,7 @@ pytest.importorskip("lightning")
 
 CPU = dict(context=6, hidden_size=8, batch_size=4, max_updates=2, device="cpu")
 # The reference suite compares these architectures with saved NeuralForecast values.
-REFERENCE_MODELS = {"DeepAR", "MLP", "NBEATS", "NHITS", "PatchTST", "TFT", "TiDE"}
+REFERENCE_MODELS = {"DLinear", "DeepAR", "MLP", "NBEATS", "NHITS", "PatchTST", "TFT", "TiDE"}
 NETWORKS = sorted(set(neural.__all__) - REFERENCE_MODELS - {"TimeLLM", "HINT"})
 FUTURE = [("A", 16), ("A", 17), ("B", 16), ("B", 17)]
 
@@ -62,7 +62,11 @@ def test_network_forecast(network, panel):
 @pytest.mark.parametrize("name", sorted(set(neural.__all__) - {"TimeLLM"}))
 def test_search_space_configures_network(name):
     optuna = pytest.importorskip("optuna")
-    params = dict(context=24, learning_rate=0.005, hidden_size=64, dropout=0.25)
+    params = dict(context=24, learning_rate=0.005)
+    if name == "DLinear":
+        params.update(moving_avg_window=7)
+    elif name != "Linear":
+        params.update(hidden_size=64, dropout=0.25)
     trial = optuna.trial.FixedTrial(params)
     space = getattr(zk.spaces, name.lower())
 
@@ -110,6 +114,21 @@ def test_save_load_preserves_covariates_and_fitted_values(mlp, covariates, tmp_p
 
     assert_frame_equal(restored.predict(), fitted.predict(), check_exact=True)
     assert_frame_equal(restored.insample(), fitted.insample(), check_exact=True)
+
+
+@pytest.mark.parametrize("architecture", [neural.Linear, neural.DLinear, neural.RBF, neural.SCINet])
+def test_target_only_quantiles_survive_save_load(architecture, covariates, tmp_path):
+    model = architecture(**CPU, loss="quantile")
+    assert model.inputs(covariates) == ("y",)
+    levels = [0.1, 0.5, 0.9]
+    fitted = zk.Forecaster({"net": model}).fit(covariates, h=2, quantiles=levels)
+    forecast = fitted.predict()
+    assert np.isfinite(forecast.select("pred", "q0.1", "q0.5", "q0.9").to_numpy()).all()
+
+    fitted.save(tmp_path)
+    changed = pl.when(pl.col("t") > 15).then(-1000).otherwise("y")
+    data = covariates.replace(frame=covariates.frame.with_columns(changed.alias("y")).reverse())
+    assert_frame_equal(zk.load(tmp_path).predict(data=data), forecast, check_exact=True)
 
 
 @pytest.fixture

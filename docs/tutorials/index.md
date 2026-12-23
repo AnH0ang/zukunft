@@ -7,8 +7,8 @@ download the notebook at the top of the tutorial, and open it in Jupyter.
 ## Forecast airline traffic
 
 Start with the monthly AirPassengers dataset that comes with the package.
-The first three notebooks run offline with the core package. Install
-`zukunft[plots]` to draw the charts.
+All four notebooks run offline. Install `zukunft[plots]` to draw the charts
+in the first three. The fourth uses only the core package.
 
 1. [Make your first forecast](../getting-started/first-forecast.ipynb).
    Repeat last year's counts and measure the error on 1960.
@@ -16,6 +16,8 @@ The first three notebooks run offline with the core package. Install
    Use three earlier years to choose a model before you score the test year.
 3. [Estimate prediction intervals](intervals.ipynb).
    Check monthly coverage and simulate a range for the annual total.
+4. [Choose a seasonal model](seasonal-models.ipynb).
+   Compare BATS, ARAR, Prophet, and component forecasts.
 
 ## Try other models on the same data
 

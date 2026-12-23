@@ -11,14 +11,16 @@ if TYPE_CHECKING:
     from .combined import BaseNamedModel, BaseNestedModel
     from .contracts import GlobalModel, LocalModel
     from .expressions import Kernel
+    from .multivariate import VAR, VECM
     from .neural import Neural
     from .pretrained import Pretrained
     from .statistical import Statistical
     from .tabular import Tabular
+    from .window import WindowModel
 
 # Each extension chooses its own state type. A forecaster can hold several at once.
 type LocalSpec = Statistical | Kernel | LocalModel[Any]
-type PanelModel = Tabular | Neural | Pretrained[Any]
+type PanelModel = Tabular | Neural | Pretrained[Any] | VAR | VECM | WindowModel
 type NamedModel = BaseNamedModel[Any]
 type Trainable = LocalSpec | GlobalModel[Any] | BaseNestedModel | PanelModel
 type Model = Trainable | NamedModel
@@ -39,7 +41,7 @@ def is_frame_model(model: Trainable) -> TypeIs[Statistical]:
     return hasattr(model, "fit_frame")
 
 
-def is_local(model: Trainable) -> TypeIs[LocalSpec]:
+def is_local(model: Trainable) -> bool:
     """Check whether the model trains a separate state for each series."""
     if is_frame_model(model):
         return True
@@ -48,3 +50,10 @@ def is_local(model: Trainable) -> TypeIs[LocalSpec]:
         return True
     # Older extensions indicated a per-series fit by its first argument.
     return hasattr(model, "fit") and next(iter(inspect.signature(model.fit).parameters), "") == "y"
+
+
+def uses_local_interface(model: Trainable) -> TypeIs[LocalSpec]:
+    """Window models receive a panel and split it internally."""
+    from .window import WindowModel
+
+    return not isinstance(model, WindowModel) and is_local(model)

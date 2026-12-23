@@ -14,14 +14,29 @@ from zukunft.panel import Panel
 
 from .aggregation import Hierarchy
 from .forecasts import SummingMatrix, bottom_up, historical_totals
-from .projection import distribute, project_forecasts, shrink_covariance
+from .projection import distribute, empirical_risk, project_forecasts, shrink_covariance
 
 __all__ = ["reconcile"]
 
 ReconciliationMethod = Literal[
-    "bottom_up", "top_down", "middle_out", "ols", "wls_struct", "wls_var", "mint_shrink"
+    "bottom_up",
+    "top_down",
+    "middle_out",
+    "ols",
+    "wls_struct",
+    "wls_var",
+    "mint_shrink",
+    "mint_cov",
+    "emint",
+    "erm",
+    "erm_reg",
+    "erm_reg_bu",
 ]
-Shares = Literal["historical", "forecast"]
+Shares = Literal["historical", "average_proportions", "forecast"]
+IntervalsMethod = Literal["normality", "bootstrap", "permbu"]
+CovarianceType = Literal["diagonal", "full", "shrink"]
+
+_ERM = ("erm", "erm_reg", "erm_reg_bu")
 
 
 class Fitted(Protocol):
@@ -37,6 +52,9 @@ class ReconciliationChanges(TypedDict, total=False):
     nonnegative: bool
     shares: Shares
     level: Names
+    lambda_reg: float
+    intervals_method: IntervalsMethod | None
+    covariance_type: CovarianceType
 
 
 @frozen
@@ -46,6 +64,9 @@ class Reconciliation:
     nonnegative: bool
     shares: Shares
     level: tuple[str, ...] = field(converter=name_tuple)
+    lambda_reg: float = 0.01
+    intervals_method: IntervalsMethod | None = None
+    covariance_type: CovarianceType = "diagonal"
     kind = "reconcile"
     _constraint = True
     reconciles: ClassVar[Literal[True]] = True
@@ -61,14 +82,29 @@ class Reconciliation:
     def __attrs_post_init__(self) -> None:
         if self.method not in get_args(ReconciliationMethod):
             raise ValueError("Unknown reconciliation method")
+        if not np.isfinite(self.lambda_reg) or self.lambda_reg < 0:
+            raise ValueError("lambda_reg must be finite and nonnegative")
         if self.shares not in get_args(Shares):
-            raise ValueError("Reconciliation shares must be historical or forecast")
-        if self.method in {"top_down", "middle_out"}:
+            raise ValueError(
+                "Reconciliation shares must be historical, average_proportions or forecast"
+            )
+        if self.intervals_method is not None and self.intervals_method not in get_args(
+            IntervalsMethod
+        ):
+            raise ValueError("intervals_method must be normality, bootstrap or permbu")
+        if self.covariance_type not in get_args(CovarianceType):
+            raise ValueError("covariance_type must be diagonal, full or shrink")
+        if self.covariance_type != "diagonal" and self.intervals_method != "normality":
+            raise ValueError("covariance_type requires normality")
+        if self.intervals_method == "permbu" and self.method != "bottom_up":
+            raise ValueError("permbu requires bottom_up reconciliation")
+        if self.method in {"top_down", "middle_out"} or self.intervals_method == "permbu":
             levels = self.hier.levels
             # Static dimensions are part of every bottom identity.
             nesting = (*levels[:-1], self.hier.dimensions)
             if any(not set(a) <= set(b) for a, b in pairwise(nesting)):
-                raise ValueError(f"{self.method} needs nested hierarchy levels")
+                name = "permbu" if self.intervals_method == "permbu" else self.method
+                raise ValueError(f"{name} needs nested hierarchy levels")
             if self.method == "middle_out" and self.level not in levels[1:-1]:
                 raise ValueError("middle_out requires an intermediate level")
 
@@ -99,10 +135,16 @@ class Reconciliation:
 
         history = residuals = None
         if fitted is not None:
-            if self.method in ("wls_var", "mint_shrink"):
+            if self.method in ("wls_var", "mint_shrink", "mint_cov", "emint", *_ERM):
                 residuals = fitted.residuals()
-            elif self.method in ("top_down", "middle_out") and self.shares == "historical":
-                history = historical_totals(self.hier, fitted._history, schema["level"])
+            elif self.method in ("top_down", "middle_out") and self.shares != "forecast":
+                source = self.hier.levels[0] if self.method == "top_down" else self.level
+                history = historical_totals(
+                    self.hier,
+                    fitted._history,
+                    schema["level"],
+                    average_within=source if self.shares == "average_proportions" else None,
+                )
 
         pieces = []
         for block in data.partition_by(groups) if groups else [data]:
@@ -112,10 +154,7 @@ class Reconciliation:
             if self.method in ("top_down", "middle_out"):
                 bottoms = self._allocate(index, values, history)
             else:
-                weights = self._weights(index, block, residuals, fitted)
-                bottoms = project_forecasts(
-                    index.matrix, index.leaves["_i"].to_numpy(), values, weights
-                )
+                bottoms = self._project(index, values, block, residuals, fitted)
             if self.nonnegative:
                 bottoms = bottoms.clip(min=0)
             pieces.append(ordered.with_columns(pl.Series("pred", (index.matrix @ bottoms).ravel())))
@@ -146,31 +185,65 @@ class Reconciliation:
             parents = children
         return totals
 
-    def _weights(
+    def _project(
         self,
         index: SummingMatrix,
+        values: np.ndarray,
         block: pl.DataFrame,
         residuals: pl.DataFrame | None,
         fitted: Fitted | None,
     ) -> np.ndarray:
+        leaves = index.leaves["_i"].to_numpy()
         if self.method == "ols":
-            return np.ones(len(index.nodes))
+            return project_forecasts(index.matrix, leaves, values, np.ones(len(index.nodes)))
         if self.method == "wls_struct":
-            return index.matrix.sum(1)
+            return project_forecasts(index.matrix, leaves, values, index.matrix.sum(1))
         assert fitted is not None and residuals is not None
+        columns = ["pred", "actual"] if self.method in ("emint", *_ERM) else ["residual"]
+        time = fitted.panel.time
         aligned = (
             residuals.filter(pl.col("model") == block["model"][0])
             .join(index.nodes, on=index.keys, nulls_equal=True)
-            .pivot(on="_i", index=fitted.panel.time, values="residual")
-            .select([str(i) for i in range(len(index.nodes))])
+            .select(time, "_i", *columns)
             .drop_nulls()
+            .drop_nans()
+            .filter(pl.len().over(time) == len(index.nodes))
+            .sort(time, "_i")
         )
-        if len(aligned) < 2:
+        if self.method in _ERM:
+            if aligned.is_empty():
+                raise ValueError(f"{self.method} requires at least one aligned validation date")
+            # A sample path adds columns to values, but no validation dates.
+            h = block[time].n_unique()
+            recent = aligned.tail(h * len(index.nodes))
+            design = recent["pred"].to_numpy().reshape(-1, len(index.nodes))
+            actual = recent["actual"].to_numpy().reshape(design.shape)
+            return empirical_risk(
+                index.matrix,
+                leaves,
+                values,
+                design.T,
+                actual.T,
+                lambda_reg=0.0 if self.method == "erm" else self.lambda_reg,
+                bottom_up=self.method == "erm_reg_bu",
+            )
+        if len(aligned) < 2 * len(index.nodes):
             raise ValueError(f"{self.method} requires at least two aligned residuals")
-        errors = aligned.to_numpy().T
+        if self.method == "emint":
+            # Estimate the map to bottom observations directly, including for
+            # rank-deficient forecasts. Avoid forming the normal equations.
+            design = aligned["pred"].to_numpy().reshape(-1, len(index.nodes))
+            targets = aligned["actual"].to_numpy().reshape(design.shape)[:, leaves]
+            projection: np.ndarray = np.linalg.lstsq(design, targets, rcond=None)[0].T
+            return projection @ values
+        errors = aligned["residual"].to_numpy().reshape(-1, len(index.nodes)).T
         if self.method == "mint_shrink":
-            return shrink_covariance(errors)
-        return (errors**2).mean(axis=1) + 2e-8
+            weights = shrink_covariance(errors)
+        elif self.method == "mint_cov":
+            weights = np.atleast_2d(np.cov(errors))
+        else:
+            weights = (errors**2).mean(axis=1) + 2e-8
+        return project_forecasts(index.matrix, leaves, values, weights)
 
 
 def reconcile(
@@ -180,6 +253,9 @@ def reconcile(
     nonnegative: bool = False,
     shares: Shares = "historical",
     level: Names = None,
+    lambda_reg: float = 0.01,
+    intervals_method: IntervalsMethod | None = None,
+    covariance_type: CovarianceType = "diagonal",
 ) -> Reconciliation:
     """Make forecasts agree across a hierarchy.
 
@@ -188,17 +264,36 @@ def reconcile(
     hier
         Hierarchy used to aggregate the panel.
     method
-        Reconciliation algorithm. The default sums the bottom-level series.
+        The default sums the bottom series. Use mint_cov for sample covariance,
+        mint_shrink for shrinkage or emint to regress bottom observations on
+        one-step forecasts from all levels. ERM minimizes squared error at
+        all levels on the most recent aligned dates up to the forecast horizon.
     nonnegative
         Constrain the reconciled bottom series to nonnegative values.
     shares
-        Historical or forecast proportions for disaggregation.
+        Allocate by historical totals, average_proportions (mean share over
+        periods with nonzero totals), or forecast proportions.
     level
         Columns identifying the starting level for middle-out reconciliation.
+    lambda_reg
+        L1 penalty on the projection coefficients for erm_reg, or on their
+        deviations from bottom-up for erm_reg_bu. Zero gives unpenalized ERM.
+    intervals_method
+        By default reconcile paths from the forecaster's uncertainty model.
+        Use "bootstrap" for joint blocks of historical errors or "normality"
+        for Gaussian draws scaled by each model's native 80% interval.
+        For nested bottom-up forecasts, "permbu" reorders Gaussian draws
+        using residual ranks at each level. Quantiles summarize the final
+        coherent paths and need not add up.
+    covariance_type
+        For "normality", choose independent shocks ("diagonal") or estimate
+        residual correlations directly ("full") or with shrinkage ("shrink").
 
     Returns
     -------
     Reconciliation
         The final adjustment in the forecaster pipeline.
     """
-    return Reconciliation(hier, method, nonnegative, shares, level)
+    return Reconciliation(
+        hier, method, nonnegative, shares, level, lambda_reg, intervals_method, covariance_type
+    )

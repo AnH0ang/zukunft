@@ -1,4 +1,4 @@
-"""MLForecast 1.1.0, CoreForecast 0.0.20 and LightGBM 4.7.0 reference values."""
+"""Reference values from sktime 1.3.0, MLForecast 1.1.0, CoreForecast 0.0.20 and LightGBM 4.7.0."""
 
 from math import nan
 
@@ -8,7 +8,7 @@ import pytest
 from polars.testing import assert_frame_equal
 
 import zukunft as zk
-from zukunft.models.tabular import Direct, Recursive
+from zukunft.models.tabular import Direct, DirRec, Recursive
 
 ID = ["unique_id", "ds"]
 LAG = zk.lag("y", 1)
@@ -30,6 +30,43 @@ def shuffled_panel(series):
 @pytest.fixture
 def history():
     return shuffled_panel([[4, 2, 7, 5, 8, 2, 9, 5, 8], [12, 11, 8, 12, 16, 19, 7, 13, 16, 17]])
+
+
+def test_sktime_dirrec():
+    # sktime 1.3.0 DirRecTabularRegressionForecaster with window_length=3,
+    # scikit-learn 1.7.2 Ridge(alpha=1.5), fitted independently to each series.
+    ridge = pytest.importorskip("sklearn.linear_model").Ridge(alpha=1.5)
+    panel = shuffled_panel(
+        [
+            [5, 2, 1, 7, 9, 13, 6, 9, 3, 7, 2, 4, 8, 7, 11, 8, 14, 13],
+            [15, 11, 8, 12, 16, 19, 7, 13, 16, 17, 11, 8, 2, 9, 5, 8, 16, 12, 9],
+        ]
+    )
+    expected = [
+        [8.582831557077, 4.735271293819, 3.061787851770, 4.821599316844],
+        [9.856146725147, 11.378904205110, 11.066603822297, 9.631780260475],
+    ]
+    model = DirRec(ridge, features=zk.lags("y", 3, 2, 1), by="unique_id", dtype=pl.Float64)
+    forecast = zk.Forecaster({"ridge": model}).forecast(panel, h=4).sort(ID)
+    assert forecast.select(ID).rows() == [(i, t) for i in range(2) for t in range(100, 104)]
+    np.testing.assert_allclose(
+        forecast["pred"].to_numpy().reshape(2, 4), expected, atol=1e-10, rtol=0
+    )
+
+
+def test_mlforecast_horizon_specific_regressors():
+    # MLForecast 1.1.0, lags=[1], max_horizon=3, horizon_feature_templates=["sale_h{h}"]
+    # with scikit-learn 1.7.2 Ridge(alpha=1.5).
+    ridge = pytest.importorskip("sklearn.linear_model").Ridge(alpha=1.5)
+    t = np.arange(20)
+    y = [5, 2, 1, 7, 9, 13, 6, 9, 3, 7, 2, 4, 8, 7, 11, 8, 14, 13, 9, 2]
+    known = {"common": t % 4, "sale_h1": t % 5, "sale_h2": t % 6, "sale_h3": t % 7}
+    frame = pl.DataFrame({"id": "x", "ds": t, "y": y, **known}).reverse()
+    panel = zk.Panel(frame, keys="id", time="ds", target="y", known=list(known), freq="1i")
+    model = Direct(ridge, features=[LAG], horizon_feature_templates=["sale_h{h}"], dtype=pl.Float64)
+    fitted = zk.Forecaster({"ridge": model}).fit(panel.as_of(16), h=3)
+    expected = [9.950555635713, 9.243634867180, -1.206161146758]
+    np.testing.assert_allclose(fitted.predict()["pred"], expected, atol=1e-10, rtol=0)
 
 
 def test_mlforecast_features_with_warmup_rows(history):

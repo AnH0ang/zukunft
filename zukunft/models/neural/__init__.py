@@ -9,12 +9,14 @@ from .bitcn import BiTCN
 from .deep_ar import DeepAR
 from .deep_npts import DeepNPTS
 from .dilated_rnn import DilatedRNN
+from .dlinear import DLinear
 from .fedformer import FEDformer
 from .gru import GRU
 from .hint import HINT
 from .informer import Informer
 from .itransformer import iTransformer
 from .kan import KAN
+from .linear import Linear
 from .lstm import LSTM
 from .mlp import MLP
 from .mlp_multivariate import MLPMultivariate
@@ -23,8 +25,10 @@ from .nbeatsx import NBEATSx
 from .nhits import NHITS
 from .nlinear import NLinear
 from .patch_tst import PatchTST
+from .rbf import RBF
 from .rmok import RMoK
 from .rnn import RNN
+from .scinet import SCINet
 from .softs import SOFTS
 from .softs_sharp import SOFTSSharp
 from .stem_gnn import StemGNN
@@ -46,7 +50,10 @@ __all__ = [
     "NBEATS",
     "NBEATSx",
     "NHITS",
+    "Linear",
+    "DLinear",
     "NLinear",
+    "RBF",
     "TiDE",
     "DeepNPTS",
     "MLPMultivariate",
@@ -64,6 +71,7 @@ __all__ = [
     "xLSTM",
     "TCN",
     "BiTCN",
+    "SCINet",
     "TimesNet",
     "TFT",
     "VanillaTransformer",

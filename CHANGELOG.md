@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Added seasonal averages and pooled seasonal intervals, polynomial and
+  spline trends, VAR and VECM. Holt and Holt-Winters support multiplicative
+  errors, and AutoCES can fit a specified form.
+- Added native SARIMAX, UnobservedComponents, VARMAX, DynamicFactor,
+  ARDL and STLForecast with Rust kernels.
+- Added ARAR, BATS, Prophet, three Arps decline models, MAPA, STLForecaster,
+  ThetaModular, CurveFit, ForecastKnownValues and SklearnModel.
+- Added Linear, DLinear, RBF and SCINet networks, direct-recursive regression
+  and horizon-specific feature selection for direct forecasts.
+- Added 19 forecast scores, KPSS, Ljung–Box and Box–Pierce diagnostics,
+  covariance and empirical MinT, empirical risk minimization and average
+  historical proportions for reconciliation. Hierarchical forecasts now
+  support Gaussian, block bootstrap and PERMBU sample paths.
+- Preserved nanosecond precision in common forecast cutoffs.
+- Excluded masked and censored observations from historical hierarchy shares.
+
 ## 0.2.0
 
 - **Breaking change.** Forecasting types now use attrs. The shared `Spec`

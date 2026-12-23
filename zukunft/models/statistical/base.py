@@ -11,7 +11,7 @@ from attrs import Attribute, asdict, evolve, field, filters, frozen
 from zukunft.frames import name_tuple
 from zukunft.frames import quantiles as normalize_quantiles
 from zukunft.models.capabilities import Capabilities
-from zukunft.panel import Panel
+from zukunft.panel import Panel, step_distance
 
 from . import simulation
 from .kernels import Settings, forecast_plan, kernel_expr
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from zukunft.transforms import TransformStage
     from zukunft.uncertainty.sampling import PathSampler
 
-_KERNEL_FIELDS = filters.exclude("season", "transforms", "known")
+_KERNEL_FIELDS = filters.exclude("season", "transforms", "known", "_freq")
 
 
 @frozen(kw_only=True)
@@ -152,14 +152,24 @@ class Statistical:
         """Fit or update one kernel state per series."""
         plan = history.lazy()
         args = [pl.col(c).cast(pl.Float64).sort_by(time) for c in (target, *self.known)]
+        freq = self._freq if isinstance(self, BaseTrend) else None
+        origin = pl.col(time).min()
         if state is not None:
+            columns = ["__state"]
+            if freq is not None:
+                # Sliding windows can discard a different prefix for each series.
+                columns.append("__origin")
+                start = pl.col("__origin")
+                args.append(step_distance(start, pl.col(time), freq, history.schema[time]))
+                origin = pl.coalesce(start.first(), origin)
             plan = plan.join(
-                state.lazy().select(*keys, "__state"), on=keys, how="left", nulls_equal=True
+                state.lazy().select(*keys, *columns), on=keys, how="left", nulls_equal=True
             )
             args.append(pl.col("__state"))
         expr = kernel_expr("fit_model", args, self.settings()).alias("__fit")
+        extra = [origin.alias("__origin")] if freq is not None else []
         try:
-            return plan.group_by(*keys).agg(expr).unnest("__fit").sort(*keys).collect()
+            return plan.group_by(*keys).agg(expr, *extra).unnest("__fit").sort(*keys).collect()
         except pl.exceptions.PolarsError as e:
             raise ValueError(f"{type(self).__name__} fit failed. {e}") from e
 
@@ -239,3 +249,16 @@ class BaseRegression(Statistical):
     capabilities: ClassVar[Capabilities] = Statistical.capabilities.replace(known=True)
 
     _components = True
+
+
+@frozen(kw_only=True)
+class BaseTrend(BaseRegression):
+    """Keep the original time index when reusing fitted trend coefficients."""
+
+    _freq: str | None = field(default=None, init=False, repr=False)
+
+    def bind(self, freq: str) -> Self:
+        """Record the panel frequency for time offsets on subsequent updates."""
+        bound = self.replace(**self.durations(freq))
+        object.__setattr__(bound, "_freq", freq)
+        return bound

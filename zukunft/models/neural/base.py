@@ -157,3 +157,9 @@ def validate_heads(model: Neural, _: Attribute[int], value: int) -> None:
     """Check that the hidden units split evenly across attention heads."""
     if value < 1 or model.hidden_size % value:
         raise ValueError("hidden_size must be a multiple of n_heads")
+
+
+def validate_odd_width(_: Neural, attribute: Attribute[int], value: int) -> None:
+    """Require a positive integer width with a unique center."""
+    if type(value) is not int or value < 1 or value % 2 == 0:
+        raise ValueError(f"{attribute.name} must be a positive odd integer")

@@ -132,6 +132,12 @@ class Tabular:
         """List the target columns required for a training row."""
         return [p.target]
 
+    def estimator_columns(
+        self, panel: Panel, names: tuple[str, ...], targets: list[str], step: int
+    ) -> tuple[tuple[str, ...], list[str]]:
+        """Return the input and label columns consumed by one estimator."""
+        return names, targets
+
     def labels(self, df: pl.DataFrame, targets: list[str]) -> np.ndarray:
         """Extract the target vector passed to the regressor."""
         return df[targets[0]].to_numpy()
@@ -166,6 +172,8 @@ class Tabular:
         features: pl.LazyFrame | None = None,
     ) -> pl.LazyFrame:
         """Align features, targets and weights and filter out ineligible rows."""
+        targets = self.targets(p, h)
+        names, _ = self.estimator_columns(p, names, targets, clamp)
         p = rebase(p, clamp)
         if not indexed:
             # One-step recursive estimation sees the training history. Its
@@ -187,7 +195,6 @@ class Tabular:
             frame = frame.filter(pl.col("__step") <= 0)
         if self.history is not None:
             frame = frame.filter(pl.col("__step") > -positive_steps(self.history, p.freq))
-        targets = self.targets(p, h)
         if len(targets) > 1:
             frame = frame.with_columns(
                 pl.col(p.target).shift(-i).over(p.keys, order_by=p.time).alias(name)

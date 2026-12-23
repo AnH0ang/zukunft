@@ -158,6 +158,17 @@ pub(super) fn fit(spec: &Spec, y: &[f64], previous: Option<&State>) -> Result<Fi
             fitted.fill(level);
             state.levels.push(level);
         }
+        "SeasonalAverage" => {
+            for phase in 0..period {
+                let values = y[phase..].iter().step_by(period);
+                let level = values.clone().sum::<f64>() / values.len() as f64;
+                state.levels.push(level);
+                for estimate in fitted[phase..].iter_mut().step_by(period) {
+                    *estimate = level;
+                }
+            }
+            state.levels.rotate_left(n % period);
+        }
         "RandomWalkWithDrift" => {
             if n < 2 {
                 return Err("drift requires two observations".into());
@@ -222,6 +233,10 @@ pub(super) fn predict(spec: &Spec, s: &State, h: usize) -> Result<Forecast> {
             "Naive" | "SeasonalNaive" => (i / p + 1) as f64,
             "RandomWalkWithDrift" => k * (1. + k / (s.n - 1) as f64),
             "HistoricAverage" => 1. + 1. / s.n as f64,
+            "SeasonalAverage" => {
+                let phase = (s.n + i) % p;
+                1. + 1. / (s.n - phase).div_ceil(p) as f64
+            }
             "SimpleExponentialSmoothing" | "SeasonalExponentialSmoothing" => {
                 1. + (i / p) as f64 * s.params[i % p].powi(2)
             }

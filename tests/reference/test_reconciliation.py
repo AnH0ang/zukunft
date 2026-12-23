@@ -1,4 +1,4 @@
-"""Reconcile an incoherent forecast against HierarchicalForecast 1.5.3."""
+"""Reconcile incoherent forecasts against HierarchicalForecast 1.5.3 and scikit-learn."""
 
 from types import SimpleNamespace
 
@@ -35,6 +35,26 @@ FORECASTS = [
         [4.367469136, 13.12812088, 9.93455945, 12.9401484],
         [12.28454771, 18.70481711, 8.422853992, 15.97190831],
     ], id="nested-mint_shrink"),
+    pytest.param("nested", "mint_cov", "historical", [
+        [3.4766006143, 13.2924170331, 10.3661988797, 12.6079021864],
+        [10.4678070228, 20.6172378486, 7.0881166054, 17.8119014636],
+    ], id="nested-mint_cov"),
+    pytest.param("nested", "emint", "historical", [
+        [0.2551536964, 21.6169881508, 7.3511719441, 22.8425358565],
+        [14.1584792324, 16.0024566407, 9.4530223262, 14.4371875187],
+    ], id="nested-emint"),
+    pytest.param("nested", "erm", "historical", [
+        [4.573812580231, 14.110397946085, 8.629011553273, 18.554557124519],
+        [5.658536585366, 21.841463414634, 4.829268292683, 25.878048780488],
+    ], id="nested-erm-closed"),
+    pytest.param("nested", "top_down", "average_proportions", [
+        [6.9752586595, 10.7190540454, 9.3462116831, 12.9594756121],
+        [9.4165991903, 14.4707229612, 12.6173857721, 17.4952920763],
+    ], id="nested-top_down_average_proportions"),
+    pytest.param("nested", "middle_out", "average_proportions", [
+        [6.9367647059, 11.0632352941, 10.3678728679, 14.6321271321],
+        [11.5612745098, 18.4387254902, 8.2942982943, 11.7057017057],
+    ], id="nested-middle_out_average_proportions"),
     pytest.param("nested", "top_down", "historical", [
         [7.272727273, 10.90909091, 9.090909091, 12.72727273],
         [9.818181818, 14.72727273, 12.27272727, 17.18181818],
@@ -117,9 +137,12 @@ def fitted(hierarchy, nodes):
     history = _long(leaves, "history").select("store", "item", "t", "history")
     panel = zk.Panel(history, keys=["store", "item"], time="t", target="history", freq="1i")
     aggregated = panel.aggregate(hierarchy)
-    return SimpleNamespace(
-        panel=aggregated, _history=aggregated, residuals=lambda: _long(nodes, "residual")
+    residuals = (
+        _long(nodes, "residual")
+        .join(aggregated.frame.collect(), on=[*KEYS, "t"], nulls_equal=True)
+        .with_columns(actual=pl.col("history"), pred=pl.col("history") - pl.col("residual"))
     )
+    return SimpleNamespace(panel=aggregated, _history=aggregated, residuals=lambda: residuals)
 
 
 @pytest.fixture
@@ -142,3 +165,41 @@ def test_reconcile_matches_hierarchicalforecast(hierarchy, fitted, forecasts, me
 
     assert_frame_equal(result.drop("pred"), pred.drop("pred"), check_exact=True)
     np.testing.assert_allclose(result["pred"], forecasts["expected"], rtol=1e-8, atol=0)
+
+
+# scikit-learn 1.7.2 Lasso(alpha=lambda_reg, fit_intercept=False, tol=1e-14)
+# on kron(S, H.T) and (Y - S @ prior @ H).ravel(), using the last two dates.
+# H and Y are node-by-date fitted and actual values. Each coefficient vector
+# reshapes to (leaves, nodes) before adding the zero or bottom-up prior.
+@pytest.mark.parametrize(
+    "layout, method, lambda_reg, expected",
+    [
+        pytest.param(
+            "nested",
+            "erm_reg",
+            0.01,
+            [
+                [4.443188217457, 15.131787207811, 11.181607792536, 18.9175439013],
+                [5.998304093567, 24.675092217724, 10.619284671418, 28.321623369318],
+            ],
+            id="zero-prior",
+        ),
+        pytest.param(
+            "nested",
+            "erm_reg_bu",
+            0.2,
+            [
+                [6.802358490566, 15.13620137433, 11.12893081761, 16.429610849057],
+                [11.802358490566, 16.600117924528, 11.874056603774, 23.849846698113],
+            ],
+            id="bottom-up-prior",
+        ),
+    ],
+)
+def test_regularized_erm_matches_dense_lasso(hierarchy, fitted, forecasts, method, lambda_reg):
+    stage = zk.adjustments.reconcile(hierarchy, method, lambda_reg=lambda_reg)
+    pred = forecasts.drop("expected")
+
+    result = stage.apply(pred, fitted=fitted)
+
+    np.testing.assert_allclose(result["pred"], forecasts["expected"], rtol=1e-6)
