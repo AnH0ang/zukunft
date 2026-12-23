@@ -36,6 +36,12 @@ for local paths and training logs before committing the updated `.ipynb` files.
 
 ## Pull request checks
 
+Lint, tests, documentation builds, CodSpeed benchmarks and nightly reference
+checks run on [Blacksmith](https://docs.blacksmith.sh/introduction/quickstart).
+The GitHub organization must grant the Blacksmith app access to this repository
+before these jobs can start. Pages deployment and releases use GitHub-hosted
+runners.
+
 For pull requests to `main`, **Tests and quickstart** builds one Linux
 wheel with Python 3.13 and runs the Rust tests once. Python 3.13, 3.14 and
 3.15 each install that wheel with the locked core and test dependencies,
