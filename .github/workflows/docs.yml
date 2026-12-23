@@ -27,8 +27,8 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
 
-      - name: Install documentation and technical example dependencies
-        run: uv sync --locked --no-install-project --group docs --extra tune
+      - name: Install documentation dependencies
+        run: uv sync --locked --no-install-project --group docs --extra plots
       - name: Build the extension
         run: just build
       - name: Test examples and build the documentation

@@ -1,59 +1,38 @@
 # zukunft
 
-**Time series forecasting with Polars and Rust**
+Forecast time series in Python with Polars and Rust.
 
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](https://anh0ang.github.io/zukunft/reference/dependencies/)
 [![PyPI](https://img.shields.io/pypi/v/zukunft?color=blue)](https://pypi.org/project/zukunft/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://www.apache.org/licenses/LICENSE-2.0)
 
 [Documentation](https://anh0ang.github.io/zukunft/) ·
-[Model catalogue](https://anh0ang.github.io/zukunft/reference/models/) ·
+[Model catalog](https://anh0ang.github.io/zukunft/reference/models/) ·
 [API reference](https://anh0ang.github.io/zukunft/reference/api/) ·
 [Benchmarks](https://anh0ang.github.io/zukunft/benchmarks/results/)
 
----
+zukunft fits forecasting models to regularly spaced observations in a
+Polars DataFrame. Use one model per series or train a shared model across
+series. Compare forecasts on the same dates and select a model for each
+product, location, or other series.
 
-**zukunft** is a Python library for **panel forecasting** with [Polars](https://pola.rs/).
-Keep many regularly spaced time series in one DataFrame, compare models on the
-same dates, and choose the best model for each series.
+## Install zukunft
 
-## Highlights
-
-- **Fit local and global models.** Run [AutoARIMA](https://anh0ang.github.io/zukunft/tutorials/statistical/)
-  on each series or train one [LightGBM model](https://anh0ang.github.io/zukunft/tutorials/tabular/) across all series.
-- **Control what a forecast can see.** [Label inputs](https://anh0ang.github.io/zukunft/explanation/availability/)
-  such as planned prices (`known`), foot traffic (`observed`), and store locations (`static`).
-- **Build features with Polars.** Combine lags, rolling averages, Fourier terms, and
-  [time series summaries](https://anh0ang.github.io/zukunft/how-to/calculators/) in lazy expressions.
-- **Backtest on expanding or sliding windows.** [Score models](https://anh0ang.github.io/zukunft/how-to/scores/)
-  by series, forecast step, or fold with metrics such as MAE, MASE, and interval coverage.
-- **Quantify uncertainty.** Calibrate [prediction intervals](https://anh0ang.github.io/zukunft/tutorials/intervals/)
-  or simulate daily sales to estimate the distribution of weekly totals.
-- **Forecast across a hierarchy.** [Reconcile forecasts](https://anh0ang.github.io/zukunft/tutorials/hierarchies/)
-  so store sales add up to regional and national totals.
-
-## Getting started
-
-Install `zukunft` on Python 3.13 or later with [uv](https://docs.astral.sh/uv/) or pip.
+Use Python 3.13 or later. Install with pip or run `uv add zukunft` in a uv project.
 
 ```shell
-# With uv
-uv add zukunft
-
-# Or with pip
 python -m pip install zukunft
 ```
 
-All examples run offline with the core package. For gradient boosting and
-interactive charts, run `uv add "zukunft[gbm,plots]"`. See the
-[optional dependencies](https://anh0ang.github.io/zukunft/reference/dependencies/)
-for neural networks, pretrained models, tuning, and holiday features.
+The examples below run offline. For interactive charts and LightGBM,
+install `zukunft[gbm,plots]`. See the [installation guide](https://anh0ang.github.io/zukunft/reference/dependencies/)
+for additional model libraries.
 
-### Forecast monthly passenger traffic
+## Forecast airline traffic
 
-The bundled [AirPassengers dataset](https://anh0ang.github.io/zukunft/getting-started/first-forecast/)
-reports monthly counts in thousands. Fit Holt-Winters through December 1959
-and forecast all of 1960 with 80% prediction intervals.
+The bundled [AirPassengers dataset](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/AirPassengers.html)
+records monthly international passenger counts in thousands. Fit Holt-Winters
+through December 1959. Predict the next 12 months with 80% prediction intervals.
 
 ```python
 import zukunft as zk
@@ -61,104 +40,87 @@ import zukunft as zk
 data = zk.datasets.air_passengers()
 fc = zk.Forecaster({"holt_winters": zk.models.HoltWinters(season=12)})
 forecast = fc.forecast(data.train, h=12, quantiles=zk.interval(0.8))
-print(forecast.select("time", "pred", "q0.1", "q0.9").head(3))
+scored = zk.with_actual(forecast, data.panel)
+print(scored.select("time", "pred", "q0.1", "q0.9", "actual").head(3))
 ```
 
-For January, the model predicts about **410,000 passengers** (`pred`).
-The interval runs from 388,000 (`q0.1`) to 431,000 (`q0.9`).
+| Month | Forecast | Lower bound | Upper bound | Actual |
+| --- | ---: | ---: | ---: | ---: |
+| January 1960 | 410 | 388 | 431 | 417 |
+| February 1960 | 390 | 368 | 412 | 391 |
+| March 1960 | 449 | 426 | 472 | 419 |
 
-### Choose a model for each series
+The table rounds each count to the nearest thousand passengers. January's
+417,000 passengers fall inside the interval. March's 419,000 fall below it.
 
-To forecast next Monday, should you repeat last Monday's sales or average the
-last four Mondays? Compare both rules on four synthetic daily series.
-With `h=7`, `data.train` hides the last week of sales for each series.
+## Compare models before you choose one
+
+Does Holt-Winters improve on repeating last year's counts? Test both models
+on 1957, 1958, and 1959. Each fold uses only earlier observations. Keep
+1960 out of model selection.
 
 ```python
 import zukunft as zk
 
-data = zk.datasets.synthetic(n_series=4, length=90, h=7, seed=42)
-models = {
-    "last_week": zk.models.SeasonalNaive(season=7),
-    "four_weeks": zk.models.SeasonalWindowAverage(season=7, window=4),
-}
-fc = zk.Forecaster(models)
-
-# Backtest on three earlier weeks, expanding the training history each time.
+data = zk.datasets.air_passengers()
+fc = zk.Forecaster(
+    {
+        "last_year": zk.models.SeasonalNaive(season=12),
+        "holt_winters": zk.models.HoltWinters(season=12),
+    }
+)
 cv = zk.splits.expanding(h=data.h, folds=3)
 backtest = zk.backtest(fc, data.train, cv)
-
-# Pick the model with the lowest mean absolute error for each series.
 mae = zk.metrics.mae()
 scores = zk.evaluate(backtest, mae, by=["id", "model"])
 best = zk.select(scores, mae, by="id")
-print(best)
+print(scores.sort("mae"))
 
-# Forecast the held-out week with 80% prediction intervals.
-quantiles = zk.interval(0.8)
-forecast = fc.forecast(data.train, h=data.h, quantiles=quantiles)
-chosen = forecast.join(best, on=["id", "model"], how="semi")
-
-# Check the selected forecasts against the actual sales.
-results = zk.with_actual(chosen, data.panel)
-print(zk.evaluate(results, [mae, zk.metrics.coverage(*quantiles)], by=None))
+future = fc.forecast(data.train, h=data.h)
+chosen = future.join(best, on=["id", "model"], how="semi")
+print(zk.evaluate(zk.with_actual(chosen, data.panel), mae))
 ```
 
-The four-week average wins for series `0`. Repeating last week's sales works
-better for the other three. In the final week, the mean absolute error is
-**1.37** and the 80% intervals contain **22 of 28** observations.
+Holt-Winters reduces the mean absolute error (MAE) on the validation years
+from about 33,400 to 25,100 passengers per month. Its MAE on the 1960 test
+set is about 23,500 passengers. The [backtesting tutorial](https://anh0ang.github.io/zukunft/tutorials/backtesting/)
+uses the same procedure to choose a model for each of four hourly series.
 
-See the [backtesting tutorial](https://anh0ang.github.io/zukunft/tutorials/backtesting/)
-to plot each fold and combine forecasts.
+## Build features with Polars
 
-### Build features from a Polars frame
-
-Start with one row per store per day. Each store plans promotions in advance
-and reports sales at the end of the day. Use `as_of(3)` to see
-which inputs are available after day 3.
+Use the training view to inspect predictors for January 1960. A rolling
+average that starts at lag 1 uses only earlier months.
 
 ```python
 import polars as pl
 import zukunft as zk
 
-sales = pl.LazyFrame(
-    {
-        "store": ["A"] * 4 + ["B"] * 4,
-        "day": [1, 2, 3, 4] * 2,
-        "units": [10, 12, 14, 20, 6, 9, 12, 8],
-        "promo": [False, False, False, True, False, False, False, False],
-    }
-)
-panel = zk.Panel(sales, keys="store", time="day", freq="1i", target="units", known="promo")
-
-yesterday = zk.lag("units", 1)
-features = [yesterday, yesterday.rolling_mean(3).alias("mean_3d")]
-rows = panel.as_of(3).featurize(features)
-print(rows.filter(pl.col("day") == 4).collect())
+train = zk.datasets.air_passengers().train
+last_month = zk.lag("y", 1)
+features = [last_month, zk.lag("y", 12), last_month.rolling_mean(3).alias("mean_3mo")]
+january = train.featurize(features).filter(pl.col("time") > train.cutoff).head(1).collect()
+assert january["y_lag1"].item() == 405
+assert january["y_lag12"].item() == 360
+print(january)
 ```
 
-| store | day | promo | units_lag1 | mean_3d |
-| --- | ---: | :---: | ---: | ---: |
-| A | 4 | true | 14 | 12.0 |
-| B | 4 | false | 12 | 9.0 |
+The most recent month had 405,000 passengers. The same month a year earlier
+had 360,000. To use your own series identifiers and dates, [create a panel
+from a Polars frame](https://anh0ang.github.io/zukunft/getting-started/your-data/).
 
-Day 4's promotion is visible. Each store's average uses only its sales on
-days 1 through 3. If your time column contains dates, use `freq="1d"` for
-daily data. The [feature guide](https://anh0ang.github.io/zukunft/how-to/features/)
-shows how to train a regression model with these expressions.
+## Explore the documentation
 
-## Resources
+- [Make a first forecast](https://anh0ang.github.io/zukunft/getting-started/first-forecast/) and plot it against the observations.
+- [Compare direct and recursive LightGBM forecasts](https://anh0ang.github.io/zukunft/tutorials/tabular/) on M4 Hourly.
+- [Train a quantile network](https://anh0ang.github.io/zukunft/tutorials/neural/) and measure coverage.
+- [Reconcile tourism forecasts](https://anh0ang.github.io/zukunft/tutorials/hierarchies/) so travel purposes add up to the national total.
+- [Test retail price plans](https://anh0ang.github.io/zukunft/tutorials/scenarios/) and [rebuild VN1 ensembles](https://anh0ang.github.io/zukunft/tutorials/vn1/).
+- [Save a fitted model and scan predictions](https://anh0ang.github.io/zukunft/how-to/persistence/) in Parquet files.
 
-- [Compare runtimes](https://anh0ang.github.io/zukunft/benchmarks/results/)
-  with StatsForecast, MLForecast, NeuralForecast, and tsfresh on CodSpeed or locally.
-- [Process large panels](https://anh0ang.github.io/zukunft/technical/lifecycle/) with
-  `ZUKUNFT_BATCH_SIZE` (default 4,096 series). Pass a directory to `sink=` to
-  write Parquet files and return a lazy scan. Some models still need the full panel in memory.
-- [Save and reload fitted models](https://anh0ang.github.io/zukunft/how-to/persistence/).
-  Load only trusted directories because saved models can contain Python pickle files.
-  [Pretrained models](https://anh0ang.github.io/zukunft/reference/dependencies/#pretrained-models) can download weights for local inference.
-- [Build from source](https://anh0ang.github.io/zukunft/development/#contributing)
-  with Rust and `uv sync --locked`. The repository includes a [contributing guide](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md)
-  and a [changelog](https://github.com/AnH0ang/zukunft/blob/main/CHANGELOG.md).
+## Contribute
+
+See the [contributing guide](CONTRIBUTING.md) to build the package, run tests,
+and update documentation. The [changelog](CHANGELOG.md) lists release changes.
 
 ## License
 

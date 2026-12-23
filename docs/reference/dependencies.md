@@ -1,47 +1,65 @@
-# Installation and optional dependencies
+# Install zukunft
 
-The distribution name and import name are both `zukunft`. Its runtime
-dependencies are Polars 2.2+, NumPy 2.1+, SciPy 1.14.1+, attrs 25.4+ and
-cattrs 25.3+. CPython 3.13 is the minimum version. The Rust plugin is included
-in the platform wheel. Building from source needs the repository's Rust
-toolchain and maturin.
+Use Python 3.13 or later. The core package includes statistical models,
+Polars panel operations, evaluation metrics, and the AirPassengers dataset.
 
-An extra adds packages for one use case. For example, the installation
-requirement `zukunft[gbm,plots]` combines the tabular learners and charts.
-Statistical models, panel operations and evaluation use the core installation.
+## Install the core package
 
-For a reproducible installation with model extras, use CPython 3.13.
-CI runs the core suite on 3.13. The repository lock
-selects PyTorch 2.11.0, which has no CPython 3.15 wheel. This affects
-the `torch` extra and all local checkpoint models. A package installer
-outside the locked environment can select other versions subject to
-each upstream package's requirements.
+Run the following command in your Python environment.
 
-| Extra | Libraries | Purpose |
+```shell
+python -m pip install zukunft
+```
+
+If you use uv to manage a project, run `uv add zukunft`.
+
+Check that Python can load the package and read the bundled data.
+
+```shell
+python -c "import zukunft as zk; print(zk.datasets.air_passengers().h)"
+```
+
+The command prints `12`, the number of months in the test set. You can now
+[forecast airline traffic](../getting-started/first-forecast.ipynb).
+
+## Add optional packages
+
+To run a notebook with charts and LightGBM, install both extras in the
+environment that runs your Jupyter kernel.
+
+```shell
+python -m pip install "zukunft[gbm,plots]"
+```
+
+Choose the extras you need. With uv, use `uv add "zukunft[gbm,plots]"`.
+
+| Extra | Libraries | Use |
 | --- | --- | --- |
-| `gbm` | scikit-learn, LightGBM, XGBoost, CatBoost | [Tabular models](../tutorials/tabular.ipynb) and their search spaces |
+| `plots` | Altair | [Interactive charts](../how-to/plots.ipynb) |
+| `gbm` | scikit-learn, LightGBM, XGBoost, CatBoost | [Tabular models](../tutorials/tabular.ipynb) |
 | `torch` | PyTorch, Lightning, Transformers | [Network training](../tutorials/neural.ipynb) |
 | `tune` | Optuna | [Parameter search](../how-to/tuning.ipynb) |
-| `plots` | Altair | [Interactive charts](api/plots.md) |
 | `holidays` | holidays | [Calendar features](../how-to/features.ipynb) |
+
+For a source checkout with model extras, use Python 3.13 to match the
+project environment. Optional libraries have their own Python version
+requirements. If you need to compile the extension, follow the
+[source build instructions](../development/index.md#contributing).
 
 ## Pretrained models
 
-The [model catalogue](models.md#pretrained-models) describes supported
-inputs and intervals. The [checkpoint tutorial](../tutorials/pretrained.ipynb)
-resolves those inputs without loading weights.
+[Check the model inputs](../tutorials/pretrained.ipynb) before you download
+weights. To run inference locally, install the extra for your checkpoint.
 
-| Extra | Package | Model and runtime |
+| Extra | Libraries | Supported inputs |
 | --- | --- | --- |
-| `chronos` | chronos-forecasting | Local Chronos pipelines |
-| `timesfm` | timesfm with its torch extra, JAX, scikit-learn | Local TimesFM with regression for static and known inputs |
+| `chronos` | chronos-forecasting | Target and, for supported checkpoints, known and observed columns |
+| `timesfm` | timesfm with PyTorch, JAX, scikit-learn | Target, static columns, and known columns |
 
-A local model can obtain its weights from a hub or an existing checkpoint
-directory. Hub access depends on the checkpoint's license and availability.
-The optional runtimes have independent Python and package requirements.
+Pass a checkpoint directory to reuse local weights. If you specify a hub
+identifier, the first fit can download weights. Access depends on the
+checkpoint's license and availability.
 
-The `timesfm` extra includes the CPU dependencies for the upstream
-XReg regression step. With only the upstream `timesfm[torch]` installed,
-the adapter reads the target alone unless both JAX and scikit-learn
-are available. Use `fc.inputs(panel)` to check which columns the
-forecaster passes to a checkpoint.
+TimesFM needs JAX and scikit-learn to use additional inputs. If you install
+only the upstream `timesfm[torch]` package, check the columns with
+`fc.inputs(panel)` before you fit the model.

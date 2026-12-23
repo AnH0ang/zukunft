@@ -1,54 +1,57 @@
-# Forecast with zukunft
+# Forecast time series with zukunft
 
-Start with one long Polars frame. Declare when each column is available,
-give the forecasting models names, and evaluate all of them with the same
-split and score definitions.
+Use zukunft to forecast one time series or thousands in a Polars DataFrame.
+For example, you can predict next month's passenger traffic or choose a
+different sales model for each product in a warehouse.
 
-1. [Fit a first forecast](getting-started/first-forecast.ipynb) on the bundled passenger series.
-2. [Compare models in a backtest](tutorials/backtesting.ipynb) and select a model for each series.
-3. [Explore the model catalogue](reference/models.md) and [forecast schema](reference/schemas.md).
-4. [Browse every public feature](reference/index.md) and jump to a working example.
+## Make your first forecast
 
-## Read the charts
+Install the core package with Python 3.13 or later.
 
-The tutorials and how-to guides include interactive charts. To run the chart
-cells locally, add the `plots` extra to your [installation](reference/dependencies.md),
-for example `pip install "zukunft[plots]"`. On forecast charts, a dashed line
-shows actual values when available. Shaded bands span the outermost forecast
-quantiles. For a single forecast time, vertical bars show the intervals and
-diamonds mark the actual values. Hover over a forecast for the exact values.
+```shell
+python -m pip install zukunft
+```
 
-Try [comparing validation folds](tutorials/backtesting.ipynb),
-[tracing a simulated week](tutorials/intervals.ipynb) or
-[spotting unusual observations](how-to/detectors.ipynb).
-The [plotting guide](how-to/plots.ipynb) shows how to select a series and
-customize the charts.
+The [AirPassengers dataset](https://stat.ethz.ch/R-manual/R-devel/library/datasets/html/AirPassengers.html)
+comes with zukunft. It records international airline traffic in thousands
+of passengers. Use the monthly counts through December 1959 to forecast 1960.
 
-## Technical details
+```python
+import zukunft as zk
 
-[Trace a forecast from input rows to scores](technical/index.md). Follow
-how the [forecaster binds and fits models](technical/forecaster.md), which
-observations [lag and window expressions](technical/features.md) can read,
-and how [Polars passes series to Rust](technical/kernels.md). The
-[prediction guide](technical/prediction.md) explains how fitted state
-becomes point forecasts, intervals and simulated paths.
+data = zk.datasets.air_passengers()
+model = zk.models.SeasonalNaive(season=12)
+forecast = zk.Forecaster({"last_year": model}).forecast(data.train, h=12)
+result = zk.with_actual(forecast, data.panel)
+print(result.select("time", "pred", "actual").head(3))
+```
 
-## Plan a forecast
+The model repeats each month's count from the previous year.
+Compare the forecasts with the first three months of 1960.
 
-- [Choose dependencies](reference/dependencies.md) for a model family.
-- [Inspect a dataset](how-to/datasets.ipynb) and keep its evaluation period fixed.
-- [Rebuild the top three VN1 ensembles](tutorials/vn1.ipynb) and compare them with the submitted forecasts.
-- [Understand column availability](explanation/availability.md) before deriving predictors.
-- [Build a feature plan](how-to/features.ipynb) with lags, calendars and summaries.
-- [Select time-series features](how-to/calculators.ipynb) and [compare outlier detectors](how-to/detectors.ipynb).
-- [Prepare incomplete history](how-to/prepare-history.ipynb) and inspect transform state.
-- [Choose a statistical model](tutorials/statistical.ipynb) for a daily series.
-- [Route series](how-to/routing.ipynb) according to their history.
-- [Compare models under asymmetric costs](how-to/scores.ipynb) and [review diagnostic charts](how-to/plots.ipynb).
-- [Interpret intervals and trajectories](explanation/uncertainty.md) when forecasting totals.
-- [Compare runtimes across libraries and commits](benchmarks/results.md).
+| Month | Forecast | Actual |
+| --- | ---: | ---: |
+| January | 360,000 | 417,000 |
+| February | 342,000 | 391,000 |
+| March | 406,000 | 419,000 |
 
-Most tutorials run on small panels. The VN1 tutorial uses all 15,053 series
-and downloads the competition archive on the first run. The how-to guides
-cover specific production tasks. See the [execution model](explanation/execution.md)
-for the relationship between cutoff dates, fitting and evaluation.
+All three forecasts are low. [Plot the full year and measure the error](getting-started/first-forecast.ipynb),
+then [test whether a model with a trend improves the forecast](tutorials/statistical.ipynb).
+
+## Start with your own data
+
+Put each observation on its own row. Identify the series, the time of the
+observation, and the value you want to predict. Follow
+[Use your own Polars data](getting-started/your-data.md) to check the time
+grid and create features without using future observations.
+
+## Find a guide
+
+| Goal | Start here |
+| --- | --- |
+| Work through a forecasting problem | [Tutorials by dataset](tutorials/index.md) |
+| Prepare data, compare forecasts, or reuse a model | [How-to guides](how-to/index.md) |
+| Understand training, validation, and testing | [Forecasting workflow](explanation/execution.md) |
+| Choose a model or check its inputs | [Model catalog](reference/models.md) |
+| Look up a function or a return value | [API reference](reference/api/index.md) and [frame schemas](reference/schemas.md) |
+| Install chart or model libraries | [Installation options](reference/dependencies.md) |
