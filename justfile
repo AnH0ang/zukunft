@@ -32,7 +32,7 @@ clean:
 [doc("Install all extras and development groups from the lockfile")]
 [group("Dev")]
 sync:
-    uv sync --all-extras --all-groups --locked
+    RUST_LOG=warn,uv_build_frontend=debug uv sync --all-extras --all-groups --locked
 
 [doc("Update both lockfiles and sync the environment")]
 [group("Dev")]
