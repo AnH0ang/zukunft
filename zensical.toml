@@ -4,81 +4,85 @@ site_url = "https://anh0ang.github.io/zukunft/"
 repo_url = "https://github.com/AnH0ang/zukunft"
 site_description = "Forecast panels of regular time series with Polars."
 docs_dir = "docs"
+exclude_docs = """
+docs_signatures.py
+__pycache__/
+"""
 extra_css = ["stylesheets/plots.css"]
 nav = [
   { "Home" = "index.md" },
-  { "First forecast" = "getting-started/first-forecast.ipynb" },
+  { "Get started" = [
+    { "Install zukunft" = "reference/dependencies.md" },
+    { "Forecast airline traffic" = "getting-started/first-forecast.ipynb" },
+    "getting-started/your-data.md",
+  ] },
   { "Tutorials" = [
+    "tutorials/index.md",
     "tutorials/statistical.ipynb",
+    "tutorials/backtesting.ipynb",
     "tutorials/tabular.ipynb",
     "tutorials/neural.ipynb",
     "tutorials/pretrained.ipynb",
-    "tutorials/backtesting.ipynb",
     "tutorials/intervals.ipynb",
     "tutorials/hierarchies.ipynb",
     "tutorials/scenarios.ipynb",
     "tutorials/vn1.ipynb",
   ] },
   { "How-to guides" = [
-    "how-to/datasets.ipynb",
-    "how-to/availability.ipynb",
-    "how-to/quality.ipynb",
-    "how-to/detectors.ipynb",
-    "how-to/prepare-history.ipynb",
-    "how-to/transform.ipynb",
-    "how-to/features.ipynb",
-    "how-to/calculators.ipynb",
-    "how-to/diagnostics.ipynb",
-    "how-to/scores.ipynb",
-    "how-to/ensemble.ipynb",
-    "how-to/routing.ipynb",
-    "how-to/tuning.ipynb",
-    "how-to/plots.ipynb",
-    "how-to/persistence.ipynb",
-    "how-to/model.ipynb",
+    "how-to/index.md",
+    { "Prepare data" = [
+      "how-to/datasets.ipynb",
+      "how-to/availability.ipynb",
+      "how-to/quality.ipynb",
+      "how-to/detectors.ipynb",
+      "how-to/prepare-history.ipynb",
+      "how-to/transform.ipynb",
+    ] },
+    { "Build features" = [
+      "how-to/features.ipynb",
+      "how-to/calculators.ipynb",
+    ] },
+    { "Evaluate and improve forecasts" = [
+      "how-to/diagnostics.ipynb",
+      "how-to/plots.ipynb",
+      "how-to/scores.ipynb",
+      "how-to/ensemble.ipynb",
+      "how-to/routing.ipynb",
+      "how-to/tuning.ipynb",
+    ] },
+    { "Reuse and extend models" = [
+      "how-to/persistence.ipynb",
+      "how-to/model.ipynb",
+    ] },
   ] },
   { "Concepts" = [
-    "explanation/availability.md",
     "explanation/execution.md",
+    "explanation/availability.md",
     "explanation/uncertainty.md",
-  ] },
-  { "Technical details" = [
-    "technical/index.md",
-    "technical/forecaster.md",
-    "technical/features.md",
-    "technical/transforms.md",
-    "technical/models.md",
-    "technical/kernels.md",
-    "technical/learning.md",
-    "technical/prediction.md",
-    "technical/validation.md",
-    "technical/hierarchies.md",
-    "technical/lifecycle.md",
   ] },
   { "Reference" = [
     "reference/index.md",
-    "reference/dependencies.md",
     "reference/schemas.md",
     "reference/models.md",
     "reference/glossary.md",
-    { "API" = [
-      "reference/api/index.md",
-      "reference/api/zukunft.md",
-      "reference/api/models.md",
-      "reference/api/datasets.md",
-      "reference/api/preprocessing.md",
-      "reference/api/transforms.md",
-      "reference/api/outliers.md",
-      "reference/api/ts.md",
-      "reference/api/metrics.md",
-      "reference/api/splits.md",
-      "reference/api/uncertainty.md",
-      "reference/api/adjustments.md",
-      "reference/api/scenarios.md",
-      "reference/api/spaces.md",
-      "reference/api/plots.md",
-      "reference/api/testing.md",
-    ] },
+  ] },
+  { "API reference" = [
+    "reference/api/index.md",
+    "reference/api/zukunft.md",
+    "reference/api/models.md",
+    "reference/api/datasets.md",
+    "reference/api/preprocessing.md",
+    "reference/api/transforms.md",
+    "reference/api/outliers.md",
+    "reference/api/ts.md",
+    "reference/api/metrics.md",
+    "reference/api/splits.md",
+    "reference/api/uncertainty.md",
+    "reference/api/adjustments.md",
+    "reference/api/scenarios.md",
+    "reference/api/spaces.md",
+    "reference/api/plots.md",
+    "reference/api/testing.md",
   ] },
   { "Benchmarks" = "benchmarks/results.md" },
   { "Development" = "development/index.md" },
@@ -90,6 +94,7 @@ nav = [
 include = ["*.ipynb"]
 execute = false
 allow_errors = false
+markdown_cell_processor = "mkdocs"
 
 [project.plugins.mkdocstrings.handlers.python]
 paths = ["."]
@@ -106,3 +111,4 @@ separate_signature = true
 show_root_toc_entry = false
 show_root_members_full_path = true
 members_order = ["__all__", "source"]
+extensions = ["docs/docs_signatures.py"]

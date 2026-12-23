@@ -2,11 +2,11 @@
 
 ## Forecasts
 
-One row describes a series at a predicted timestamp for a given model and
-cutoff. The key columns and time column retain the names and dtypes from the
-[panel](api/zukunft.md#zukunft.Panel). Repeated forecasts for the same date
-can come from overlapping folds. Keep the cutoff and any fold, level,
-scenario or sample labels when joining or comparing results.
+Each row gives one model's prediction for a series at a future timestamp.
+The key and time columns keep the names and types you declared in the
+[panel](api/zukunft.md#zukunft.Panel). When validation periods overlap, keep
+`cutoff` and `fold` to distinguish predictions for the same date.
+Include `level`, `scenario`, and `sample` in joins when those columns are present.
 
 | Column | Polars dtype | Present when |
 | --- | --- | --- |
@@ -26,14 +26,14 @@ Quantile levels must be unique and strictly between zero and one after
 rounding to four decimal places. Column names omit trailing zeros. The
 forecast sorts the values within each row so the endpoints cannot cross.
 
-Rows sort by keys, model, cutoff and time, followed by any fold, sample
-and scenario identifiers. A model call with a sink writes Parquet files
-and returns a lazy scan. The model has finished running when the call returns.
+Rows sort by keys, model, cutoff, and time, followed by any fold, sample,
+and scenario identifiers. If you pass `sink`, zukunft writes Parquet files
+and returns a lazy scan after the forecast finishes.
 
 ## Planning and data quality
 
-These reports are eager Polars data frames. Names in the final column
-supplement the grouping columns.
+These reports return Polars `DataFrame` objects. The last column lists
+the fields that accompany each group.
 
 | Report | One row per | Other columns |
 | --- | --- | --- |
@@ -68,30 +68,30 @@ null keys.
 
 | Report | Columns and interpretation |
 | --- | --- |
-| [report](api/zukunft.md#zukunft.Fitted.report) | Keys and `model` identify the requested fit. `status` is `fitted`, `fallback` or `skipped`. `reason` records a warning or failure. `used` identifies the actual implementation. `checkpoint` and `revision` describe pretrained inputs. Tabular predictions can add an `unseen` count |
+| [report](api/zukunft.md#zukunft.Fitted.report) | Keys and `model` identify the requested fit. `status` is `fitted`, `fallback`, or `skipped`. `reason` records a warning or failure. `used` identifies the actual implementation. `checkpoint` and `revision` describe pretrained inputs. Tabular predictions can add an `unseen` count |
 | [insample](api/zukunft.md#zukunft.Fitted.insample) | One-step predictions with `actual` on the original scale and a cutoff one period before the row |
 | [residuals](api/zukunft.md#zukunft.Fitted.residuals) | The same rows with `residual` equal to `actual` minus `pred` |
-| [importance](api/zukunft.md#zukunft.Fitted.importance) | `model` and `feature` names, `step` as UInt32 and `importance` as Float64 for supported estimators |
-| [components](api/zukunft.md#zukunft.Fitted.components) | Forecast identifiers and three Float64 contributions named `trend`, `seasonal` and `covariates` for models with a decomposition |
+| [importance](api/zukunft.md#zukunft.Fitted.importance) | `model` and `feature` names, `step` as UInt32, and `importance` as Float64 for supported estimators |
+| [components](api/zukunft.md#zukunft.Fitted.components) | Forecast identifiers and three Float64 contributions named `trend`, `seasonal`, and `covariates` for models with a decomposition |
 
 ## Fitted state
 
-The [fitted object](api/zukunft.md#zukunft.Fitted) exposes a mapping of names
-to data frames. A model has its own name. A transform has the model name,
-a dot and the stage name, such as `linear.scale`. A shared stage uses its
-own name. Naming the stages independently keeps multiple transformations
-of one type distinguishable.
+[`Fitted.state`](api/zukunft.md#zukunft.Fitted) maps names to Polars
+data frames. A model uses its name as the key. A transform uses the
+model name and the stage name, such as `linear.scale`. For a shared
+stage, use the stage name alone. For example, `fit.state["conformal"]`
+contains the calibration errors.
 
 | State | Grouping and stored values |
 | --- | --- |
-| Statistical model | Series keys, `selected` model, `sigma`, `loglik`, `aic`, lists for `params`, `coefficients`, `levels` and `fitted`, and an opaque binary payload |
+| Statistical model | Series keys, `selected` model, `sigma`, `loglik`, `aic`, lists for `params`, `coefficients`, `levels` and `fitted`, and a binary model state |
 | Learned ensemble | Grouping keys, member `model` and Float64 `weight` |
-| Direct and multi-output paths | Series, `fold`, `step` and held-out `error` cached under the model name with a `.paths` suffix when paths are requested |
+| Direct and multi-output paths | Series, `fold`, `step`, and held-out `error` cached under the model name with a `.paths` suffix when paths are requested |
 | `conformal` | Inner backtest rows, historical scale, signed `error` and normalized `score`. The score divides the error by the scale |
 | `multiplier` | Model and adjustment groups with `_factor`, the ratio of observed to predicted totals. A zero denominator uses one |
-| `scale` | `center`, `scale` and Boolean `zero_variance`. A zero or undefined scale is replaced by one |
+| `scale` | `center`, `scale`, and Boolean `zero_variance`. A zero or undefined scale is replaced by one |
 | `boxcox` and `log1p` | Estimated or fixed `lambda` for Box-Cox and `smearing` for the logarithmic transform |
-| `diff` and `auto_diff` | `period`, `order` and a list of recent values in `last` used for inversion |
+| `diff` and `auto_diff` | `period`, `order`, and a list of recent values in `last` used for inversion |
 | `detrend` and `deseasonalize` | `origin` and either `slope` and `intercept` or a list of `seasonal` effects |
 | Custom transformation | The explicitly named output columns of its state expressions |
 
@@ -100,11 +100,9 @@ single parameter set. When several columns are scaled or transformed by
 Box-Cox, their names prefix the corresponding state columns.
 Serialized parameters and columns beginning with an underscore are internal.
 
-The [saved directory](../how-to/persistence.ipynb) contains the specification
-in `spec.bin`, a `versions.json` stamp, state tables in `state/`, saved input
-frames in `data/` and separate model files in `models/` when needed. Its
-contents can include the original observations. Loading the specification
-can execute Python code, so only trusted directories are suitable for loading.
+A [saved fit](../how-to/persistence.ipynb) can include original observations
+and Python objects. Load only directories you trust. Loading the specification
+can execute Python code.
 
 ## Evaluation and search
 
@@ -115,4 +113,4 @@ can execute Python code, so only trusted directories are suitable for loading.
 | [weights](api/zukunft.md#zukunft.weights) | Group keys, `model` and normalized `weight` |
 | [Scenario comparison](api/scenarios.md#zukunft.scenarios.compare) | Forecast rows with `delta` from baseline and `ratio` to baseline. A zero baseline yields a null ratio |
 | [Counterfactual](api/scenarios.md#zukunft.scenarios.counterfactual) | Forecast rows with `actual` and `delta` equal to the edited prediction minus the recorded outcome |
-| [Tuning trials](api/zukunft.md#zukunft.tune) | `trial` number, `parameters` struct, `folds`, objective `scores`, trial `state` and elapsed `seconds` |
+| [Tuning trials](api/zukunft.md#zukunft.tune) | `trial` number, `parameters` struct, `folds`, objective `scores`, trial `state`, and elapsed `seconds` |

@@ -101,10 +101,15 @@ coverage *args:
 [group("Docs")]
 docs: docs-test docs-build
 
-[doc("Test Python examples in the technical documentation")]
+[doc("Test the README and documentation examples")]
 [group("Docs")]
 docs-test *args:
-    uv run --no-sync pytest -q --codeblocks docs/technical "$@"
+    uv run --no-sync pytest -q --codeblocks README.md docs "$@"
+    uv run --no-sync jupyter nbconvert --execute --to notebook --stdout \
+        docs/getting-started/first-forecast.ipynb \
+        docs/tutorials/statistical.ipynb docs/tutorials/pretrained.ipynb \
+        docs/how-to/availability.ipynb docs/how-to/datasets.ipynb docs/how-to/detectors.ipynb \
+        docs/how-to/diagnostics.ipynb docs/how-to/model.ipynb > /dev/null
 
 [doc("Run all or selected documentation notebooks and save their outputs in place")]
 [group("Docs")]
@@ -143,6 +148,6 @@ publish-dry-run:
 [doc("Check release readiness with optional extra Python coverage files")]
 [group("Release")]
 release-check *reports: verify test-rust && docs-build wheel
-    uv run --no-sync pytest -q tests --codeblocks docs/technical --cov=zukunft --cov-report=
+    uv run --no-sync pytest -q tests --codeblocks README.md docs --cov=zukunft --cov-report=
     if [ "$#" -gt 0 ]; then uv run --no-sync coverage combine --append --keep "$@"; fi
     uv run --no-sync coverage report --show-missing --fail-under=100

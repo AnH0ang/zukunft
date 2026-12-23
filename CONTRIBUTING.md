@@ -19,9 +19,16 @@ these exports to build each module's API reference.
 
 ## Documentation
 
-Run `just docs` to test the Python examples in `docs/technical` and build the
-site. Both `just docs-build` and `just docs-serve` render saved notebook outputs
-without running any cells.
+Run `just docs` to test the README and Markdown examples, run the offline
+AirPassengers notebooks, and build the site. For these checks,
+install the `docs` group and the `plots` extra. Both `just docs-build` and
+`just docs-serve` render the outputs saved in each notebook.
+
+Follow the [Google developer documentation style guide](https://developers.google.com/style/).
+Start a tutorial with a forecasting question, a public dataset, and the
+required packages. Keep test outcomes out of training and model selection.
+Explain how to read the result in the units of the original series.
+For a how-to guide, name the task and show how to verify the result.
 
 After `just sync`, run `just docs-notebooks docs/tutorials/backtesting.ipynb`
 to refresh one notebook or `just docs-notebooks` to refresh them all. Both
@@ -37,7 +44,7 @@ run the README forecast and feature examples, then run the Python suite.
 Tests for missing extras skip automatically. Select `quickstart_only` on
 a manual run to check just the examples. To run them locally after
 `just build`, use
-`uv run --no-sync pytest -q --codeblocks README.md docs/technical/features.md`.
+`uv run --no-sync pytest -q --codeblocks README.md docs/getting-started/your-data.md`.
 
 ## Source layout
 
@@ -65,7 +72,7 @@ For example, `statistical/auto_arima.py` defines `AutoARIMA`. Both
 `zukunft.models.AutoARIMA` and `zukunft.models.statistical.AutoARIMA`
 refer to that class. When adding a model, import it and include its name in
 `__all__` in both the family and model package initializers. Describe its
-inputs and interval support in the [model catalogue](docs/reference/models.md)
+inputs and interval support in the [model catalog](docs/reference/models.md)
 and add an example to the family's notebook.
 
 | Family | What belongs in the model module | Shared code |

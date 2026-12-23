@@ -1,48 +1,59 @@
-# Why an interval differs from a trajectory
+# Prediction intervals and sample paths
 
-An 80% central prediction interval spans the 10th and 90th percentiles.
-Each endpoint describes one future time. A series of daily upper endpoints
-says little about how often several unusually high days occur together.
+An 80% central prediction interval spans the 10th and 90th percentiles
+for one future observation. A sample path represents one possible sequence
+of observations. The distinction matters when you forecast a total.
 
-A sample path represents one possible future. Within a path the values
-share a sample identifier. The distribution of seven-day totals comes
-from the sums within paths. Adding the seven marginal 90th percentiles
-would assume an extreme dependence pattern. The same issue arises when
-combining store forecasts into a regional total.
+## Why quarterly intervals don't give an annual interval
 
-## Where uncertainty comes from
+Consider four quarters of [holiday travel](../tutorials/intervals.ipynb).
+A forecast can put the same upper bound on each quarter in two different
+situations. In one, a strong first quarter tends to lead to a strong year.
+In the other, an early holiday shifts travel out of the next quarter.
+The annual totals can differ even when the quarterly intervals match.
 
-| Method | Source of information |
+Each simulated path has a `sample` identifier. Summing the four values with
+the same identifier gives one possible annual total. Taking percentiles
+of those totals preserves the relationship between quarters in the simulation.
+Adding four quarterly 90th percentiles generally gives a different result.
+
+## Sources of uncertainty
+
+| Method | How zukunft estimates uncertainty |
 | --- | --- |
-| Native | A model's own predictive distribution or quantile outputs |
-| Quantile regression | Separate quantile objectives in supported direct regressors |
-| Bootstrap | Repeated simulation with errors drawn from fitted residuals |
-| Conformal | Forecast errors from validation periods earlier than the prediction cutoff |
+| Native intervals | Uses the model's predictive distribution or quantile estimates |
+| Quantile regression | Fits a supported direct regressor for each requested quantile |
+| Bootstrap | Simulates future values with errors drawn from fitted residuals |
+| Conformal calibration | Uses errors from earlier validation periods |
 
-Recursive forecasts feed simulated errors into later lag features.
-Differencing has a similar dependence across time because inversion
-accumulates changes. The uncertainty of the restored level therefore
-depends on the whole path. For a differenced target, conformal calibration
-or bootstrap intervals account for the restoration to the original scale.
+For a recursive model, simulated errors can change later lag features.
+For a differenced target, restoring the original level accumulates predicted
+changes. Both cases make the order of predictions matter.
 
 ## Calibration pools
 
 Conformal calibration groups validation errors by model and forecast step.
-Optional grouping columns split those pools further. Normalizing the error
-by the series scale lets large and small series contribute comparable
-scores. The distribution method combines each signed score with its
-reflection. The error method derives an interval radius from the absolute
-scores. The [state frame](../reference/schemas.md#fitted-state) retains
-the errors used for this calculation.
+Dividing errors by the series scale lets large and small series contribute
+to the same group. The [calibration state](../reference/schemas.md#fitted-state)
+contains the errors and normalized scores.
 
-A more extreme endpoint needs more validation errors. The 10th and 90th
-percentiles require at least ten errors for every group and step. With
-five series and four folds a complete pool contains twenty errors. Dividing
-that pool by series leaves only four errors in each. Transfer can supply
-a pooled estimate to an unseen group. It cannot increase the historical
-sample size of a small existing group.
+The distribution method uses each signed score and its reflection around
+zero. The error method uses absolute scores to estimate the distance
+between the point prediction and each endpoint.
 
-[Measured coverage](../tutorials/intervals.ipynb) is the proportion of
-held-out observations that fall within the interval. It varies with sample
-size and changes in the process that generated the series. Interval width
-and pinball loss provide additional information when comparing forecasts.
+The 10th and 90th percentiles require at least 10 validation errors for
+each group and step. Four travel purposes and four folds supply 16 errors
+per step. Grouping by travel purpose leaves only four errors in each
+group. More folds or more series can increase the sample size. With
+`transfer=True`, an unseen group can use the pooled scores.
+
+## Coverage on new data
+
+Coverage measures the fraction of observations inside an interval. In the
+[tourism example](../tutorials/intervals.ipynb), 13 of the 16 observations
+fall inside the calibrated intervals. One additional miss would reduce
+coverage from 81.25% to 75%.
+
+A wider interval can increase coverage at the expense of precision.
+[Compare the Winkler score and pinball loss](../how-to/scores.ipynb)
+to assess interval width and the individual quantiles.
