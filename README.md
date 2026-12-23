@@ -78,8 +78,8 @@ import zukunft as zk
 
 data = zk.datasets.synthetic(n_series=4, length=90, h=7, seed=42)
 models = {
-	"last_week": zk.models.SeasonalNaive(season=7),
-	"four_weeks": zk.models.SeasonalWindowAverage(season=7, window=4),
+    "last_week": zk.models.SeasonalNaive(season=7),
+    "four_weeks": zk.models.SeasonalWindowAverage(season=7, window=4),
 }
 fc = zk.Forecaster(models)
 
@@ -120,15 +120,15 @@ which inputs are available after day 3.
 import polars as pl
 import zukunft as zk
 
-sales = pl.LazyFrame({
-	"store": ["A"] * 4 + ["B"] * 4,
-	"day": [1, 2, 3, 4] * 2,
-	"units": [10, 12, 14, 20, 6, 9, 12, 8],
-	"promo": [False, False, False, True, False, False, False, False],
-})
-panel = zk.Panel(
-	sales, keys="store", time="day", freq="1i", target="units", known="promo"
+sales = pl.LazyFrame(
+    {
+        "store": ["A"] * 4 + ["B"] * 4,
+        "day": [1, 2, 3, 4] * 2,
+        "units": [10, 12, 14, 20, 6, 9, 12, 8],
+        "promo": [False, False, False, True, False, False, False, False],
+    }
 )
+panel = zk.Panel(sales, keys="store", time="day", freq="1i", target="units", known="promo")
 
 yesterday = zk.lag("units", 1)
 features = [yesterday, yesterday.rolling_mean(3).alias("mean_3d")]
