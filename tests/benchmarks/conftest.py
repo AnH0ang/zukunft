@@ -1,26 +1,15 @@
-"""Time one execution of each benchmark, including expensive model fits."""
-
-import os
-from functools import cache, partial
+"""Deterministic panels, materialized before the timed operation."""
 
 import pytest
 
+import zukunft as zk
 
-@pytest.fixture
-def measure(benchmark, pytestconfig):
-    mode = pytestconfig.getoption("codspeed_mode", default=None)
-    if mode is None:
-        if "CODSPEED_ENV" in os.environ:
-            mode = os.getenv("CODSPEED_RUNNER_MODE")
-        elif pytestconfig.getoption("codspeed", default=False):
-            mode = "walltime"
 
-    def once(target, /, *args, **kwargs):
-        run = partial(target, *args, **kwargs)
-        if mode == "walltime":
-            # pytest-codspeed 5.1 calls the target again after timing to get its result.
-            # Only reuse that result in walltime mode. Profiling modes warm up first.
-            run = cache(run)
-        return benchmark.pedantic(run, rounds=1, iterations=1, warmup_rounds=0)
+@pytest.fixture(scope="module", params=[10, 100], ids=lambda n: f"{n}-series")
+def daily(request):
+    return zk.datasets.synthetic(n_series=request.param, length=365, h=14, season=7, seed=82)
 
-    return once
+
+@pytest.fixture(scope="module", params=[10, 1000], ids=lambda n: f"{n}-series")
+def panel(request):
+    return zk.datasets.synthetic(n_series=request.param, length=365, seed=82).panel

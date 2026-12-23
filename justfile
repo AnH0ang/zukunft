@@ -82,12 +82,15 @@ test-python *args:
     uv run --no-sync pytest -vv --show-capture=no --tb=line "$@"
 
 [group("Test")]
-[doc("Time each case once with pytest-benchmark or pass --codspeed")]
+[doc("Run benchmarks, optionally selecting -k tasks or -k comparisons")]
 benchmark *args:
     # Set limits before pytest plugins import NumPy and initialize BLAS.
     POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
     MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMBA_NUM_THREADS=1 \
-    uv run --no-sync pytest tests/benchmarks --benchmark-group-by=func "$@"
+    uv run --no-sync pytest tests/benchmarks -m benchmark \
+        --benchmark-name=short --benchmark-group-by=group,param \
+        --benchmark-min-rounds=3 --benchmark-sort=name \
+        --benchmark-columns=min,max,mean,median,stddev,rounds,iterations "$@"
 
 [group("Test")]
 [doc("Show uncovered Python lines")]

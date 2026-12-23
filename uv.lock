@@ -5285,16 +5285,21 @@ tune = [
 
 [package.dev-dependencies]
 benchmark = [
-    { name = "hierarchicalforecast" },
+    { name = "lightgbm" },
+    { name = "lightning" },
     { name = "mlforecast" },
     { name = "neuralforecast" },
+    { name = "pytest" },
     { name = "pytest-benchmark" },
     { name = "pytest-codspeed" },
     { name = "statsforecast" },
-    { name = "statsmodels" },
-    { name = "supersmoother" },
+    { name = "torch" },
     { name = "tsfresh" },
-    { name = "utilsforecast" },
+]
+benchmark-tools = [
+    { name = "pytest" },
+    { name = "pytest-benchmark" },
+    { name = "pytest-codspeed" },
 ]
 dev = [
     { name = "import-linter" },
@@ -5356,16 +5361,21 @@ provides-extras = ["chronos", "gbm", "holidays", "plots", "timesfm", "torch", "t
 
 [package.metadata.requires-dev]
 benchmark = [
-    { name = "hierarchicalforecast" },
+    { name = "lightgbm", specifier = ">=4" },
+    { name = "lightning", specifier = ">=2.5" },
     { name = "mlforecast" },
     { name = "neuralforecast" },
+    { name = "pytest", specifier = ">=8" },
     { name = "pytest-benchmark", specifier = ">=5" },
     { name = "pytest-codspeed", specifier = ">=5.1" },
     { name = "statsforecast" },
-    { name = "statsmodels" },
-    { name = "supersmoother", specifier = "==0.4" },
+    { name = "torch", specifier = ">=2.5" },
     { name = "tsfresh" },
-    { name = "utilsforecast" },
+]
+benchmark-tools = [
+    { name = "pytest", specifier = ">=8" },
+    { name = "pytest-benchmark", specifier = ">=5" },
+    { name = "pytest-codspeed", specifier = ">=5.1" },
 ]
 dev = [
     { name = "import-linter" },

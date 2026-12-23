@@ -38,8 +38,9 @@ then builds the site and executes the notebooks with Zensical.
 | Numerical kernel | Rust unit tests and Python tests of the Polars plugin |
 | Forecast performance | pytest benchmarks with the release extension and CodSpeed comparisons |
 
-The **CodSpeed** workflow runs the [benchmarks](../benchmarks/results.md)
-on pull requests and pushes to `main`. See the
+The **CodSpeed** workflow runs [library comparisons and zukunft tasks](../benchmarks/results.md)
+on ready pull requests and pushes to `main` that change the package, benchmarks
+or build inputs. Manual dispatch runs both suites on demand. See the
 [benchmark guide](https://github.com/AnH0ang/zukunft/tree/main/tests/benchmarks)
 for local timing and the [CodSpeed dashboard](https://app.codspeed.io/AnH0ang/zukunft)
 for runtime trends.

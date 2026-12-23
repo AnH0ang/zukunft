@@ -3,9 +3,9 @@
 Forecast panels of regular time series with Polars. The package pairs a lazy
 frame and explicit column roles with named models and a common forecast schema.
 
-[CodSpeed](https://app.codspeed.io/AnH0ang/zukunft) tracks elapsed time
-across commits. The [benchmarks](https://anh0ang.github.io/zukunft/benchmarks/results/)
-compare zukunft with StatsForecast, MLForecast, NeuralForecast and tsfresh.
+[CodSpeed](https://app.codspeed.io/AnH0ang/zukunft) tracks runtimes from panel
+validation through forecast evaluation. The [benchmarks](https://anh0ang.github.io/zukunft/benchmarks/results/)
+also compare zukunft with StatsForecast, MLForecast, NeuralForecast and tsfresh.
 You can also [run them locally](https://github.com/AnH0ang/zukunft/tree/main/tests/benchmarks).
 
 ## First forecast

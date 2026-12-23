@@ -3,8 +3,23 @@ name: CodSpeed
 on:
   push:
     branches: [main]
+    paths: &benchmark-paths
+      - "zukunft/**"
+      - "crates/**"
+      - "tests/benchmarks/**/*.py"
+      - tests/conftest.py
+      - "Cargo.*"
+      - rust-toolchain.toml
+      - .python-version
+      - pyproject.toml
+      - uv.lock
+      - justfile
+      - ".github/actions/setup/**"
+      - .github/workflows/codspeed.yml
   pull_request:
     branches: [main]
+    paths: *benchmark-paths
+    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
 
 permissions: {}
@@ -15,8 +30,9 @@ concurrency:
 
 jobs:
   benchmarks:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
       id-token: write
@@ -36,7 +52,7 @@ jobs:
       - name: Install benchmark dependencies
         run: >-
           uv sync --locked --no-install-project --python "${{ steps.python.outputs.python-path }}"
-          --group benchmark --extra gbm --extra torch
+          --group benchmark
 
       - name: Build the release extension
         run: just build-release
@@ -45,4 +61,7 @@ jobs:
         uses: CodSpeedHQ/action@v5
         with:
           mode: walltime
-          run: just benchmark --codspeed -v --durations=5
+          # Leave room for an uncached Rust build and the upload.
+          run: >-
+            just benchmark --codspeed --codspeed-warmup-time=0.1
+            --codspeed-max-time=1 -v --durations=5
