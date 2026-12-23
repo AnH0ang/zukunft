@@ -20,48 +20,74 @@ on:
     branches: [main]
     paths: *benchmark-paths
     types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "17 4 * * 1"
   workflow_dispatch:
+    inputs:
+      suite:
+        description: Benchmark suite
+        type: choice
+        options: [tasks, comparisons]
+        default: tasks
+      cold_rust_cache:
+        description: Build from an empty Rust cache
+        type: boolean
+        default: false
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.suite }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   benchmarks:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
     env:
       HF_HUB_OFFLINE: "1"
+      SUITE: ${{ github.event_name == 'schedule' && 'comparisons' || inputs.suite || 'tasks' }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          cold-rust-cache: ${{ inputs.cold_rust_cache }}
       # Use the GitHub Python build for CodSpeed's Python stack traces.
       - uses: actions/setup-python@v7
         id: python
         with:
           python-version: "3.13"
 
-      - name: Install benchmark dependencies
+      - name: Install dependencies for ${{ env.SUITE }}
         run: >-
           uv sync --locked --no-install-project --python "${{ steps.python.outputs.python-path }}"
-          --group benchmark
+          --group ${{ env.SUITE == 'comparisons' && 'benchmark' || 'benchmark-tools' }}
+
+      - name: Verify the cold build and use an empty Cargo home
+        if: inputs.cold_rust_cache
+        run: |
+          test ! -d target/release
+          echo "CARGO_HOME=$(mktemp -d)" >> "$GITHUB_ENV"
 
       - name: Build the release extension
         run: just build-release
 
-      - name: Measure elapsed time and upload results
+      - name: Record the runner CPU for cross-run comparisons
+        run: grep -m1 '^model name' /proc/cpuinfo >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure ${{ env.SUITE }} and upload results
         uses: CodSpeedHQ/action@v5
+        env:
+          COLUMNS: "160"
         with:
           mode: walltime
-          # Leave room for an uncached Rust build and the upload.
+          # Keep the workers on one CPU. The 14 tasks target 49 seconds in total.
           run: >-
-            just benchmark --codspeed --codspeed-warmup-time=0.1
-            --codspeed-max-time=1 -v --durations=5
+            taskset -c 1 just ${{ env.SUITE == 'comparisons' && 'benchmark-comparisons' || 'benchmark' }}
+            --codspeed --codspeed-warmup-time=0.5 --codspeed-max-time=3 -v --durations=5

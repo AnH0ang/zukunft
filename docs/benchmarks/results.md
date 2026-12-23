@@ -6,10 +6,10 @@ hide:
 
 # Benchmarks
 
-The [CodSpeed dashboard](https://app.codspeed.io/AnH0ang/zukunft) shows
-how long each workload takes across commits. Choose `comparisons` to compare
-libraries on the same panel size. Choose `tasks` to check which part of
-a forecasting workflow changed.
+The [CodSpeed dashboard](https://app.codspeed.io/AnH0ang/zukunft) tracks
+individual zukunft operations under `tasks` on pull requests and pushes to
+`main`. Choose `comparisons` for the weekly runs that time different libraries
+on the same panels. You can also run either suite on demand.
 
 ## Library comparisons
 
@@ -47,5 +47,7 @@ The [benchmark command](https://github.com/AnH0ang/zukunft/tree/main/tests/bench
 uses one thread, the release extension, and the versions in `uv.lock`. Input
 generation, format conversions, and output checks happen outside the timer.
 CodSpeed measures [wall time](https://codspeed.io/docs/instruments/walltime)
-after warm-up on a shared GitHub Actions runner. Look for changes that persist
-across runs, especially for fits long enough to get only one timed round.
+after warm-up. The GitHub Actions job summary shows the CPU model, median
+time per call and the range from the 25th to the 75th percentile. A wide
+range signals noisy measurements. Compare runs on the same CPU model and
+look for changes that persist across runs.

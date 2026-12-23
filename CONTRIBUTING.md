@@ -124,8 +124,8 @@ and loading a fitted forecaster.
   Put expected values directly in the test and name the independent
   implementation and version that produced them. Use tolerances appropriate
   to the quantity being checked. See [reference tests](docs/development/index.md#verification).
-- Run `just benchmark -k tasks` to time individual zukunft operations or
-  `just benchmark -k comparisons` to compare libraries. The
+- Run `just benchmark` to time individual zukunft operations or
+  `just benchmark-comparisons` to compare libraries. The
   [benchmark guide](tests/benchmarks/README.md) covers the release build,
   adding cases and comparing commits in CodSpeed.
 
