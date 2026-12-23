@@ -1,4 +1,5 @@
 //! Polars owns grouping and threading. Each invocation sees one ordered series.
+mod forecast;
 use polars::prelude::*;
 use pyo3::prelude::*;
 use pyo3_polars::derive::polars_expr;
@@ -317,6 +318,7 @@ fn smoothing(y: Vec<f64>, alpha: f64) -> PyResult<f64> {
 #[pymodule]
 fn _kernels(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add("__version__", env!("CARGO_PKG_VERSION"))?;
+    forecast::register(m)?;
     m.add_function(wrap_pyfunction!(smoothing, m)?)
 }
 

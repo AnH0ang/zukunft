@@ -1,4 +1,5 @@
 //! Single-series kernels. Rows are ordered and partitioned by the caller.
+pub mod ardl;
 mod arima;
 mod autoregressive;
 mod basic;
@@ -7,12 +8,14 @@ mod ces;
 mod ets;
 pub mod garch;
 mod intervals;
+pub mod kalman;
 mod mfles;
 mod model;
 mod mstl;
 pub mod numerics;
 mod sarima;
 mod smoothing;
+pub mod stl;
 mod tbats;
 mod theta;
 mod trend;

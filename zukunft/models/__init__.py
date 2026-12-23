@@ -2,15 +2,7 @@
 
 from .combined import Bag, Ensemble, Hurdle, Residual, Stack
 from .expressions import kernel
-from .external import (
-    ARDL,
-    SARIMAX,
-    VARMAX,
-    DynamicFactor,
-    Sktime,
-    STLForecast,
-    UnobservedComponents,
-)
+from .external import Sktime
 from .multivariate import VAR, VECM
 from .neural import (
     GRU,
@@ -55,6 +47,7 @@ from .neural import (
     xLSTM,
 )
 from .pretrained import Chronos, TimesFM
+from .statespace import ARDL, SARIMAX, VARMAX, DynamicFactor, STLForecast, UnobservedComponents
 from .statistical import (
     ADIDA,
     ARCH,

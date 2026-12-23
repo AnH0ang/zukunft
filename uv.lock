@@ -5299,9 +5299,6 @@ plots = [
 sktime = [
     { name = "sktime", marker = "python_full_version < '3.16'" },
 ]
-statsmodels = [
-    { name = "statsmodels" },
-]
 timesfm = [
     { name = "jax" },
     { name = "scikit-learn" },
@@ -5387,13 +5384,12 @@ requires-dist = [
     { name = "scikit-learn", marker = "extra == 'timesfm'", specifier = ">=1.6" },
     { name = "scipy", specifier = ">=1.14.1" },
     { name = "sktime", marker = "python_full_version < '3.16' and extra == 'sktime'", specifier = ">=1.3" },
-    { name = "statsmodels", marker = "extra == 'statsmodels'", specifier = ">=0.15" },
     { name = "timesfm", extras = ["torch"], marker = "extra == 'timesfm'" },
     { name = "torch", marker = "extra == 'torch'", specifier = ">=2.5" },
     { name = "transformers", marker = "extra == 'torch'", specifier = ">=4.45" },
     { name = "xgboost", marker = "extra == 'gbm'", specifier = ">=2" },
 ]
-provides-extras = ["chronos", "gbm", "holidays", "plots", "sktime", "statsmodels", "timesfm", "torch", "tune"]
+provides-extras = ["chronos", "gbm", "holidays", "plots", "sktime", "timesfm", "torch", "tune"]
 
 [package.metadata.requires-dev]
 benchmark = [

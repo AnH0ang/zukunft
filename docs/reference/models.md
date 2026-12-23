@@ -58,21 +58,31 @@ See [Forecast Australian tourism](../tutorials/hierarchies.ipynb).
 | [VAR](api/models.md#zukunft.models.VAR) | Multivariate | Aligned targets and shared known columns | Native, bootstrap |
 | [VECM](api/models.md#zukunft.models.VECM) | Multivariate | Aligned targets and shared known columns | Native, bootstrap |
 
-## Optional forecasting libraries
+## State-space models, distributed lags and seasonal decomposition
 
-Install the [matching extra](dependencies.md) and [compare the libraries on airline traffic](../tutorials/external.ipynb).
+All six models run with the core installation. The Rust kernels handle
+Kalman filtering, distributed lag regression and STL decomposition.
 Use complete, unflagged training histories. For each joint model, align all series
 and supply shared regressors as for VAR. These models accept new future inputs at
 the fitted cutoff. Fit again after changing the training observations or dates.
 
 | Class | Family | Inputs | Intervals |
 | --- | --- | --- | --- |
-| [SARIMAX](api/models.md#zukunft.models.SARIMAX) | statsmodels | Target and selected known columns | Native |
-| [ARDL](api/models.md#zukunft.models.ARDL) | statsmodels | Target and selected known columns | Native |
-| [STLForecast](api/models.md#zukunft.models.STLForecast) | statsmodels | Target and selected known columns | Native |
-| [UnobservedComponents](api/models.md#zukunft.models.UnobservedComponents) | statsmodels | Target and selected known columns | Native |
-| [VARMAX](api/models.md#zukunft.models.VARMAX) | statsmodels | Aligned targets and shared known columns | Native |
-| [DynamicFactor](api/models.md#zukunft.models.DynamicFactor) | statsmodels | Aligned targets and shared known columns | Native |
+| [SARIMAX](api/models.md#zukunft.models.SARIMAX) | Local | Target and selected known columns | Native |
+| [ARDL](api/models.md#zukunft.models.ARDL) | Local | Target and selected known columns | Native |
+| [STLForecast](api/models.md#zukunft.models.STLForecast) | Local | Target and selected known columns | Native |
+| [UnobservedComponents](api/models.md#zukunft.models.UnobservedComponents) | Local | Target and selected known columns | Native |
+| [VARMAX](api/models.md#zukunft.models.VARMAX) | Multivariate | Aligned targets and shared known columns | Native |
+| [DynamicFactor](api/models.md#zukunft.models.DynamicFactor) | Multivariate | Aligned targets and shared known columns | Native |
+
+## Optional forecasting libraries
+
+Install the [sktime extra](dependencies.md) to
+[compare native models with an sktime estimator](../tutorials/external.ipynb).
+Use complete, unflagged histories and refit after changing the training window.
+
+| Class | Family | Inputs | Intervals |
+| --- | --- | --- | --- |
 | [Sktime](api/models.md#zukunft.models.Sktime) | sktime | Target or aligned targets, optional known columns | Native if supported by estimator |
 
 ## Tabular strategies

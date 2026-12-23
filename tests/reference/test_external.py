@@ -57,20 +57,21 @@ def series():
             [-1.124176279, -0.609692585, -0.265701565, 0.004675568, 0.449631951, 0.915957668],
         ),
         (
+            # The default optimizer stops early near a variance boundary. Reference
+            # fit used method="bfgs", gtol=1e-8, maxiter=300 to refine that estimate.
             zk.models.DynamicFactor(known="x", fit_kwargs={"maxiter": 300}),
-            [-0.00998264, 0.427373122, 0.7801473, 0.895418822, 1.443065691, 1.884799967],
-            [-1.053471743, -0.616115999, -0.26334184, -0.022333905, 0.525299298, 0.967019906],
+            [-0.009882685, 0.430476965, 0.785674158, 0.895713940, 1.443401593, 1.885170261],
+            [-1.054403378, -0.614043729, -0.258846536, -0.022359809, 0.525327392, 0.967095607],
         ),
     ],
 )
 def test_statsmodels_estimates(series, model, point, lower, tmp_path):
-    pytest.importorskip("statsmodels")
     if not model.multivariate:
         series = series.replace(frame=series.frame.filter(id="a"))
     fitted = zk.Forecaster({"m": model}).fit(series, 3)
     pred = fitted.predict(quantiles=[0.1, 0.5, 0.9]).sort("id", "t")
     # The latent factor optimizer approaches a variance boundary.
-    tol = 0.005 if isinstance(model, zk.models.DynamicFactor) else 0.0002
+    tol = 0.0005 if isinstance(model, zk.models.DynamicFactor) else 0.0002
     np.testing.assert_allclose(pred["pred"], point, atol=tol)
     np.testing.assert_allclose(pred["q0.1"], lower, atol=tol)
     np.testing.assert_allclose(pred["q0.5"], pred["pred"])
@@ -81,7 +82,6 @@ def test_statsmodels_estimates(series, model, point, lower, tmp_path):
 
 
 def test_changed_future_covariate_and_cutoff(series):
-    pytest.importorskip("statsmodels")
     model = zk.models.ARDL(known="x", transforms=[zk.transforms.scale()])
     spec = zk.Forecaster({"m": model})
     fit = spec.fit(series, 3)
@@ -121,21 +121,19 @@ def test_sktime_clones_and_orders_series(series, tmp_path):
 
 
 def test_sktime_joint_and_calendar(series):
-    pytest.importorskip("statsmodels")
-    var = pytest.importorskip("sktime.forecasting.var")
+    var = pytest.importorskip("sktime.forecasting.var_reduce")
     grid = series.frame.with_columns(t=pl.date(2020, 1, 1) + pl.duration(days=pl.col("t")))
     dated = zk.Panel(grid, keys="id", time="t", target="y", freq="1d").as_of(date(2020, 2, 9))
-    model = zk.models.Sktime(var.VAR(maxlags=1), calendar=True, multivariate=True)
+    model = zk.models.Sktime(var.VARReduce(lags=1), calendar=True, multivariate=True)
     spec = zk.Forecaster({"sktime": model, "native": zk.models.VAR()})
     fitted = spec.fit(dated, 3)
     residuals = fitted.residuals().filter(model="sktime")
     assert len(residuals) == 2 * 39
     assert residuals["residual"].is_finite().all()
-    pred = fitted.predict(quantiles=zk.interval(0.8), where=pl.col("id") == "b")
-    for col in ("pred", "q0.1", "q0.9"):
-        np.testing.assert_allclose(
-            pred.filter(model="sktime")[col], pred.filter(model="native")[col]
-        )
+    pred = fitted.predict(where=pl.col("id") == "b")
+    np.testing.assert_allclose(
+        pred.filter(model="sktime")["pred"], pred.filter(model="native")["pred"]
+    )
 
 
 def test_sktime_calendar_preserves_timezone_and_precision():
@@ -161,15 +159,19 @@ def test_sktime_irregular_calendar_index(series):
         zk.Forecaster({"m": model}).fit(panel, 1)
 
 
-def test_sktime_known_inputs_and_fitted_values(series):
-    pytest.importorskip("statsmodels")
-    arima = pytest.importorskip("sktime.forecasting.arima")
-    model = zk.models.Sktime(arima.StatsModelsARIMA(order=(1, 0, 0)), known="x")
+def test_sktime_known_inputs(series):
+    compose = pytest.importorskip("sktime.forecasting.compose")
+    from sklearn.linear_model import LinearRegression
+
+    estimator = compose.make_reduction(LinearRegression(), window_length=3)
+    model = zk.models.Sktime(estimator, known="x")
     fit = zk.Forecaster({"m": model}).fit(series, 3)
-    np.testing.assert_allclose(
-        fit.predict().filter(id="a")["pred"], [-0.023775197, 0.430888525, 0.785815152], atol=2e-4
+    scenario = series.replace(
+        frame=series.frame.with_columns(
+            x=pl.when(pl.col("t") > 39).then(pl.col("x") + 3).otherwise("x")
+        )
     )
-    assert len(fit.insample()) == 80
+    assert not fit.predict()["pred"].equals(fit.predict(data=scenario)["pred"])
 
 
 def test_sktime_decline_curve():
@@ -193,12 +195,6 @@ def test_sktime_fixed_horizon(series):
         fit.insample()
 
 
-def test_statsmodels_must_keep_results(series):
-    pytest.importorskip("statsmodels")
-    with pytest.raises(ValueError, match="fitted result"):
-        zk.Forecaster({"m": zk.models.SARIMAX(fit_kwargs={"return_params": True})}).fit(series, 1)
-
-
 def test_external_local_per_series_cutoffs(series):
     naive = pytest.importorskip("sktime.forecasting.naive")
     cuts = pl.DataFrame({"id": ["a", "b"], "fold": 0, "cutoff": [35, 38]})
@@ -215,8 +211,7 @@ def test_external_local_per_series_cutoffs(series):
 
 
 @pytest.mark.parametrize("model", [zk.models.ARDL(known="x"), zk.models.VARMAX()])
-def test_differenced_external_predictions(series, model):
-    pytest.importorskip("statsmodels")
+def test_differenced_native_predictions(series, model):
     diff = model.replace(transforms=[zk.transforms.diff()])
     spec = zk.Forecaster({"m": diff}, uncertainty=zk.uncertainty.conformal(cv=2))
     predictions = spec.forecast(series, h=2, quantiles=[0.25, 0.75]).sort("id", "t")
@@ -244,23 +239,35 @@ def test_sktime_arar_intervals():
     np.testing.assert_allclose(result["q0.1"], [191.55010087, 196.55034903, 201.09122866])
 
 
+def test_sktime_insample_propagates_unrelated_errors(series, monkeypatch):
+    naive = pytest.importorskip("sktime.forecasting.naive")
+    spec = zk.Forecaster({"m": zk.models.Sktime(naive.NaiveForecaster())})
+    fitted = spec.fit(series, 3)
+
+    def missing_label(self, **kwargs):
+        raise KeyError("missing label")
+
+    monkeypatch.setattr(naive.NaiveForecaster, "predict", missing_label)
+    with pytest.raises(KeyError, match="missing label"):
+        fitted.insample()
+
+
 def test_sktime_output_order_and_missing_labels(series, monkeypatch):
-    pytest.importorskip("statsmodels")
-    var = pytest.importorskip("sktime.forecasting.var")
-    spec = zk.Forecaster({"joint": zk.models.Sktime(var.VAR(maxlags=1), multivariate=True)})
+    var = pytest.importorskip("sktime.forecasting.var_reduce")
+    spec = zk.Forecaster({"joint": zk.models.Sktime(var.VARReduce(lags=1), multivariate=True)})
     fitted = spec.fit(series, 3)
     expected = fitted.predict()
-    predict = var.VAR.predict
+    predict = var.VARReduce.predict
 
     def reverse_estimates(self, **kwargs):
         return predict(self, **kwargs).iloc[::-1, ::-1]
 
-    monkeypatch.setattr(var.VAR, "predict", reverse_estimates)
+    monkeypatch.setattr(var.VARReduce, "predict", reverse_estimates)
     assert_frame_equal(fitted.predict(), expected)
 
     def rename_estimates(self, **kwargs):
         return predict(self, **kwargs).rename(columns={"y1": "y2"})
 
-    monkeypatch.setattr(var.VAR, "predict", rename_estimates)
+    monkeypatch.setattr(var.VARReduce, "predict", rename_estimates)
     with pytest.raises(ValueError, match="target names"):
         fitted.predict()

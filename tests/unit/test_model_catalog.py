@@ -11,6 +11,7 @@ def test_catalog_links_every_exported_model_once():
     families = (
         models.statistical,
         models.multivariate,
+        models.statespace,
         models.external,
         models.tabular,
         models.neural,

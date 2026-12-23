@@ -1,4 +1,4 @@
-"""Fit optional forecasting libraries on ordered, cutoff-safe arrays."""
+"""Fit models on ordered local or joint windows at a fixed forecast origin."""
 
 from __future__ import annotations
 
@@ -48,7 +48,7 @@ class Window:
             if values.shape != (len(dates), len(self.keys)) and not (
                 len(self.keys) == 1 and values.shape == (len(dates),)
             ):
-                raise ValueError(f"Unexpected {name} shape from forecast library")
+                raise ValueError(f"Unexpected {name} shape from forecast model")
             result = result.with_columns(pl.Series(name, values.T.ravel(), dtype=pl.Float64))
         return result
 
@@ -66,14 +66,14 @@ class Window:
 
 
 def _windows(
-    spec: External, panel: Panel, h: int
+    spec: WindowModel, panel: Panel, h: int
 ) -> Iterator[tuple[Key, Window, pl.Series, np.ndarray | None]]:
     differenced = any(getattr(stage, "differenced", False) for stage in spec.transforms)
     known = spec.known
     if spec.multivariate:
         data = aligned(panel, known, h)
         if not data.eligible.all():
-            raise ValueError("Joint external models require unflagged history")
+            raise ValueError("Joint window models require unflagged history")
         n = len(data.y)
         window = Window(data.keys, data.time.head(n), data.y, data.x[:n] if known else None)
         if differenced:
@@ -89,10 +89,10 @@ def _windows(
             or group[panel.time][n - 1] != group["cutoff"][0]
             or group["_zk_flag"].head(n).any()
         ):
-            raise ValueError("External models require unflagged history through the cutoff")
+            raise ValueError("Window models require unflagged history through the cutoff")
         x = group.select(pl.col(*known).cast(pl.Float64)).to_numpy() if known else None
         if x is not None and not np.isfinite(x).all():
-            raise ValueError("External models require finite known values through the horizon")
+            raise ValueError("Window models require finite known values through the horizon")
         window = Window(
             group.select(panel.keys).head(1),
             group[panel.time].head(n),
@@ -105,7 +105,7 @@ def _windows(
 
 
 class _Backend(Protocol):
-    """Fitted per-window interface shared by the optional libraries."""
+    """Fitted per-window interface shared by the window models."""
 
     def forecast(
         self, dates: pl.Series, x: np.ndarray | None, quantiles: Sequence[float]
@@ -115,10 +115,10 @@ class _Backend(Protocol):
 
 
 @define(eq=False)
-class FittedExternal:
+class FittedWindows:
     """Fitted estimators, keyed by their training series."""
 
-    spec: External
+    spec: WindowModel
     models: dict[Key, tuple[Window, _Backend]]
 
     def predict(
@@ -128,7 +128,7 @@ class FittedExternal:
         parts = []
         for key, window, dates, x in _windows(self.spec, panel, h):
             if key not in self.models or not self.models[key][0].matches(window):
-                raise ValueError("Refit the external model after changing its training history")
+                raise ValueError("Refit the model after changing its training history")
             result = self.models[key][1].forecast(dates, x, quantiles or ())
             parts.append(window.rows(dates, result))
         return pl.concat(parts)
@@ -144,8 +144,8 @@ class FittedExternal:
 
 
 @frozen(kw_only=True)
-class External(ABC):
-    """Common role and transform handling for optional external estimators."""
+class WindowModel(ABC):
+    """Common role and transform handling for models fitted to contiguous windows."""
 
     known: tuple[str, ...] = field(default=(), converter=name_tuple)
     transforms: tuple[TransformStage, ...] = field(default=(), converter=tuple)
@@ -171,18 +171,18 @@ class External(ABC):
         if len(set(self.known)) != len(self.known) or set(self.known) - set(panel.known):
             raise ValueError("known= requires distinct names declared in panel.known")
         if any(not panel.frame.collect_schema()[name].is_numeric() for name in self.known):
-            raise ValueError("External models require numeric known columns")
+            raise ValueError("Window models require numeric known columns")
         return (panel.target, *self.known)
 
     @abstractmethod
     def fit_window(self, window: Window, h: int) -> _Backend:
         """Train a fresh estimator for one set of targets."""
 
-    def fit(self, panel: Panel, h: int, quantiles: Sequence[float] | None = None) -> FittedExternal:
+    def fit(self, panel: Panel, h: int, quantiles: Sequence[float] | None = None) -> FittedWindows:
         """Train at the panel cutoff and retain the series order for prediction."""
         models = {}
         for key, window, _, _ in _windows(self, panel, 0):
             if not np.isfinite(window.y).all():
-                raise ValueError("External models require finite target history")
+                raise ValueError("Window models require finite target history")
             models[key] = (window, self.fit_window(window, h))
-        return FittedExternal(self, models)
+        return FittedWindows(self, models)

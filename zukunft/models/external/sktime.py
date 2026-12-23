@@ -12,8 +12,7 @@ from attrs import define, field, frozen
 
 from zukunft.frames import qname
 from zukunft.models.capabilities import Capabilities
-
-from .base import External, Window
+from zukunft.models.window import Window, WindowModel
 
 
 class _Location(Protocol):
@@ -22,6 +21,8 @@ class _Location(Protocol):
 
 class _Labeled(Protocol):
     loc: _Location
+
+    def reindex(self, index: object) -> Self: ...
 
 
 class _Quantiles(Protocol):
@@ -98,12 +99,20 @@ class SktimeResults:
             "requires-fh-in-fit"
         ):
             raise ValueError("This sktime model does not expose fitted values")
-        result = self.model.predict(fh=list(range(1 - self.n, 1)), X=None)
+        fh = list(range(1 - self.n, 1))
+        try:
+            result = self.model.predict(fh=fh, X=None)
+        except KeyError:
+            # Lagged reductions can only index the rows after the initial lag window.
+            lags = getattr(self.model, "lags", None)
+            if not isinstance(lags, int) or not 0 < lags < self.n:
+                raise
+            result = self.model.predict(fh=fh[lags:], X=None).reindex(self.index)
         return self._values(result, self.index)
 
 
 @frozen(kw_only=True)
-class Sktime(External):
+class Sktime(WindowModel):
     """Clone an sktime forecaster for each series or fit one multivariate clone.
 
     Parameters

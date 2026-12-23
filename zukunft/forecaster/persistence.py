@@ -52,7 +52,6 @@ def version_stamp() -> dict[str, str]:
         "sklearn",
         "torch",
         "lightning",
-        "statsmodels",
         "sktime",
     ):
         if library in sys.modules:

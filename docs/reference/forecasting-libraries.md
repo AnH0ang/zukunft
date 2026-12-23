@@ -74,19 +74,30 @@ propagate each innovation through the joint system.
 | --- | --- |
 | AutoReg, ARIMA | Core `AutoRegressive`, `ARIMA`. Set `method="ml"` for the Gaussian likelihood on differenced observations |
 | Holt, exponential smoothing, ETS, Theta | Core `Holt`, `HoltWinters`, `AutoETS`, `Theta` or `AutoTheta` |
-| [SARIMAX and structural time series](https://www.statsmodels.org/stable/statespace.html) | `SARIMAX` and `UnobservedComponents` with the `statsmodels` extra |
-| [Distributed lags](https://www.statsmodels.org/stable/generated/statsmodels.tsa.ardl.ARDL.html) | `ARDL(lags=2, order=1, known="price")` with the `statsmodels` extra |
-| [STLForecast](https://www.statsmodels.org/stable/generated/statsmodels.tsa.forecasting.stl.STLForecast.html) | `STLForecast(season=12, order=(1, 0, 0))` with an ARIMA second stage and the `statsmodels` extra |
-| Multivariate state-space models | `VARMAX` and `DynamicFactor` with the `statsmodels` extra |
+| [SARIMAX and structural time series](https://www.statsmodels.org/stable/statespace.html) | `SARIMAX` and `UnobservedComponents` |
+| [Distributed lags](https://www.statsmodels.org/stable/generated/statsmodels.tsa.ardl.ARDL.html) | `ARDL(lags=2, order=1, known="price")` |
+| [STLForecast](https://www.statsmodels.org/stable/generated/statsmodels.tsa.forecasting.stl.STLForecast.html) | `STLForecast(season=12, order=(1, 0, 0))` with an ARIMA second stage |
+| Multivariate state-space models | `VARMAX` and `DynamicFactor` |
 
 In core `ARIMA`, pass three seasonal orders and a separate `season`.
 In `SARIMAX`, use the statsmodels four-element `seasonal_order`, including
-the period. The six optional classes call statsmodels directly, pass
-`fit_kwargs` to its fit method and use the predictive standard errors for
-Gaussian quantiles. Both optional libraries require complete, unflagged
-history. You can change future known inputs at the fitted origin. Refit
+the period. All these models run with the core installation.
+
+Zukunft implements `SARIMAX`, `UnobservedComponents`, `VARMAX` and
+`DynamicFactor` with a Rust Kalman filter. SciPy optimizes the Gaussian
+likelihood. Use `fit_kwargs={"maxiter": 100, "tol": 1e-8}` to adjust the
+iteration limit and convergence tolerance. Fitted coefficients can vary
+with initialization and solver settings.
+
+`ARDL` uses conditional least squares in Rust. `STLForecast` decomposes
+the series in Rust and fits the native ARIMA state-space model to the
+adjusted observations. Use `robust=True` to downweight extreme residuals.
+The decomposition accepts `inner_iter` and `outer_iter` in `fit_kwargs`.
+
+These six models require complete, unflagged history.
+You can change future known inputs at the fitted origin. Refit
 after moving the cutoff or revising historical values. For a differencing
-transform, use conformal calibration. The adapter omits the initial rows
+transform, use conformal calibration. Zukunft omits the initial rows
 where the lagged observations are unavailable.
 
 ## Nixtla
@@ -109,7 +120,7 @@ share one configurable class in Zukunft.
 | ADIDA, IMAPA, TSB, MSTL, MFLES, TBATS, ARCH and GARCH | Same names |
 | ConstantModel, ZeroModel, NaNModel | `Constant(value)`, `Constant(0)`, `Constant(None)`. Missing predictions use Polars nulls |
 | SklearnModel | `Direct(estimator, block="all", by="id")` with known regressors and `id` as the series key |
-| UCM on the upstream main branch | `UnobservedComponents(level="local level")` with the `statsmodels` extra. Other level choices include `"local linear trend"` and `"smooth trend"` |
+| UCM on the upstream main branch | `UnobservedComponents(level="local level")`. Other level choices include `"local linear trend"` and `"smooth trend"` |
 | [ConformalSeasonalPool](https://nixtlaverse.nixtla.io/statsforecast/docs/models/conformalseasonalpool.html) on the upstream main branch | `ConformalSeasonalPool(season=12, variant="adaptive")` or `variant="fixed"` |
 
 The seasonal pool mixes same-phase observations with recent signed seasonal

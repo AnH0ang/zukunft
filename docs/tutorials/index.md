@@ -12,7 +12,7 @@ contains 144 monthly observations. Use the same 12 test months in each example.
 
 1. [Make a first forecast](../getting-started/first-forecast.ipynb) and measure the error in passengers.
 2. [Compare statistical models](statistical.ipynb) on three earlier years and test the winner on 1960.
-3. [Compare sktime and statsmodels forecasts](external.ipynb) using the `sktime` and `statsmodels` extras.
+3. [Compare native and sktime forecasts](external.ipynb) using the `sktime` extra.
 4. [Check pretrained model inputs](pretrained.ipynb) before you download a checkpoint.
 
 ## Compare models on hourly data
