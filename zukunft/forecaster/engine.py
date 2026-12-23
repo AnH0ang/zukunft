@@ -12,6 +12,7 @@ from zukunft.models.capabilities import inputs
 from zukunft.models.combined import BaseNestedModel
 from zukunft.models.contracts import Batch
 from zukunft.models.dispatch import Trainable, is_frame_model, is_local, is_panel_model, transforms
+from zukunft.models.tabular.fitted import FittedTabular
 from zukunft.panel import Panel
 from zukunft.transforms import apply_transforms, fit_transforms, invert_transforms, smearing
 
@@ -114,6 +115,8 @@ class FittedModel:
             extended = scaled if grid is not None or complete else scaled.extend(h)
             pred = predict_local(model, extended, self.data, h, quantiles, update, components, grid)
         else:
+            if not complete and future is not None and isinstance(self.data, FittedTabular):
+                complete = self.data.covers_future(scaled, h, future)
             extended = scaled if complete else scaled.extend(h)
             if seed is not None and hasattr(self.data, "draw"):
                 pred = self.data.draw(extended, h, seed)

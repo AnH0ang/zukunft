@@ -10,7 +10,8 @@ import numpy as np
 import polars as pl
 from attrs import evolve, field, frozen, validators
 
-from zukunft.features import feature_names, featurize, rebase
+from zukunft.features import feature_names, featurize, ordered_lag, rebase
+from zukunft.features.plan import shared_features
 from zukunft.frames import expr_eq, name_tuple
 from zukunft.models.capabilities import Capabilities
 from zukunft.panel import Panel
@@ -18,7 +19,12 @@ from zukunft.panel import Panel
 from .adapter import Configurable
 from .estimators import adapter
 from .fitted import FittedTabular
-from .frames import pooled_groups, positive_steps
+from .frames import (
+    forecast_positions,
+    pooled_groups,
+    positive_steps,
+    training_grid,
+)
 from .training import fit_groups
 
 if TYPE_CHECKING:
@@ -149,9 +155,11 @@ class Tabular:
         df = self.training_rows(panel, names, clamp, h or clamp)
         return df.drop("__step")
 
-    def feature_inputs(self, p: Panel, names: tuple[str, ...], clamp: int) -> pl.LazyFrame:
+    def feature_inputs(
+        self, p: Panel, names: tuple[str, ...], clamp: int, *, shared: pl.DataFrame | None = None
+    ) -> pl.LazyFrame:
         """Compute features and retain the columns needed to identify each group."""
-        return featurize(p, self.features, step=clamp, ordered=True).select(
+        return featurize(p, self.features, step=clamp, ordered=True, shared=shared).select(
             *dict.fromkeys([*p.keys, p.time, *names, *self.by])
         )
 
@@ -166,7 +174,7 @@ class Tabular:
         features: pl.LazyFrame | None = None,
     ) -> pl.LazyFrame:
         """Align features, targets and weights and filter out ineligible rows."""
-        p = rebase(p, clamp)
+        p = rebase(p, clamp, ordered=indexed)
         if not indexed:
             # One-step recursive estimation sees the training history. Its
             # prediction loop appends known future rows through horizon h.
@@ -189,8 +197,16 @@ class Tabular:
             frame = frame.filter(pl.col("__step") > -positive_steps(self.history, p.freq))
         targets = self.targets(p, h)
         if len(targets) > 1:
+            # Series are contiguous. If the last target crosses a boundary,
+            # drop_nulls discards the whole row. A custom weight can inspect
+            # intermediate targets before that filter, so guard each one then.
+            last = len(targets) - 1
             frame = frame.with_columns(
-                pl.col(p.target).shift(-i).over(p.keys, order_by=p.time).alias(name)
+                (
+                    ordered_lag(p.keys, p.target, -i)
+                    if i == last or self.weight is not None
+                    else pl.col(p.target).shift(-i)
+                ).alias(name)
                 for i, name in enumerate(targets[1:], 1)
             )
         if self.weight is not None or p.weight:
@@ -204,10 +220,10 @@ class Tabular:
     def training_frames(self, fitted: FittedTabular) -> Iterator[tuple[int, pl.DataFrame]]:
         """Yield a training matrix for each distinct lag clamp."""
         for clamp in fitted.plan:
-            yield (
-                clamp,
-                self.training_rows(fitted.training, fitted.names, clamp, fitted.h).collect(),
-            )
+            # The estimator consumes the whole matrix. Avoid splitting
+            # shifts into chunks that then need reassembly for NumPy.
+            rows = self.training_rows(fitted.training, fitted.names, clamp, fitted.h)
+            yield clamp, rows.collect(engine="in-memory")
 
     def fit(self, panel: Panel, h: int, quantiles: Sequence[float] | None = None) -> FittedTabular:
         """Clone, partition, and train the estimators required by this strategy."""
@@ -234,19 +250,18 @@ class Tabular:
         parts = []
         # All horizon models use the same time-ordered input. Materialize
         # the grid once so each clamp only rebuilds the features.
-        grid = panel.indexed().filter(pl.col("__step") <= h).drop("cutoff").collect()
-        offsets = grid["__step"]
+        grid = training_grid(panel, h)
+        positions = forecast_positions(grid, fitted.plan)
         p = panel.replace(frame=grid.drop("__step"))
+        shared = shared_features(p, self.features, fitted.names, fitted.plan)
         for clamp, forecast_steps in fitted.plan.items():
-            selected = [s for s in forecast_steps if s <= h]
-            if not selected:
+            if forecast_steps[0] > h:
                 continue
-            positions = offsets.is_in(selected).arg_true()
             frame = (
-                featurize(p, self.features, step=clamp, ordered=True)
+                featurize(p, self.features, step=clamp, ordered=True, shared=shared)
                 .select(names)
-                .gather(positions)
-                .collect()
+                .gather(positions[clamp])
+                .collect(engine="in-memory")
             )
             parts.append(fitted.predict_groups(frame, ids, clamp, quantiles))
         if not parts:

@@ -60,6 +60,18 @@ class FittedTabular:
     future_rows: dict[int, pl.DataFrame] = field(factory=dict, repr=False)
     unseen: pl.DataFrame | None = None
 
+    def covers_future(self, panel: Panel, h: int, future: pl.DataFrame) -> bool:
+        """Check that the cached feature rows cover the exact forecast grid."""
+        if panel is not self.training or h != self.h or not self.future_rows:
+            return False
+        rows = self.future_rows.values()
+        if sum(map(len, rows)) != len(future):
+            return False
+        # A step number alone cannot distinguish an off-grid timestamp.
+        ids = [*panel.keys, panel.time]
+        cached = pl.concat([frame.select(ids) for frame in rows]).sort(ids)
+        return cached.equals(future.select(ids))
+
     def insample(self) -> pl.DataFrame:
         """Compute and cache fitted predictions for the earliest training step."""
         # Forecasts do not need a second inference pass over the entire

@@ -1,12 +1,13 @@
 import sys
 from datetime import date
+from math import log, nan
 
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from zukunft import Panel, recency
-from zukunft.features import across, fourier, history, holidays, lag, lags, window
+from zukunft import Panel, recency, transforms, ts
+from zukunft.features import across, featurize, fourier, history, holidays, lag, lags, window
 
 
 @pytest.fixture
@@ -49,6 +50,60 @@ def test_lags_respect_horizon_and_reporting_delay(sales):
     )
     assert {"y", "traffic", "secret"}.isdisjoint(result.columns)
     assert_frame_equal(result.select(expected.columns), expected)
+
+
+def test_clamped_lags_share_only_the_same_source_and_keep_output_order(sales):
+    features = [lag("traffic", 2), lag("y", 3), lag("y", 1), lag("traffic", 1), lag("y", 4)]
+    frame = sales.as_of(4).featurize(features, step=3).collect()
+
+    assert frame.columns[-5:] == ["traffic_lag2", "y_lag3", "y_lag1", "traffic_lag1", "y_lag4"]
+    assert frame.select(frame.columns[-5:]).row(5) == (101, 2, 2, 101, 1)
+    assert frame.select(frame.columns[-5:]).row(6) == (None,) * 5
+
+
+def test_scaled_lags_share_origin_and_keep_recursive_predictions():
+    rows = pl.DataFrame(
+        {"id": [1] * 6 + [2], "t": [1, 2, 3, 4, 5, 6, 1], "y": [-6, 0, 0, -4, None, None, 2]}
+    )
+    panel = Panel(rows, keys="id", time="t", freq="1i", target="y")
+    scaled = transforms.plan_transforms([transforms.scale("mean_abs", window=2)], panel)
+    predicted = scaled.frame.with_columns(
+        pl.when(pl.col("t") == 5).then(7.0).otherwise(pl.col("y")).alias("y")
+    )
+    result = scaled.replace(frame=predicted.reverse()).featurize(lags("y", 1, 2)).collect()
+
+    # At t=4 the all-zero window defaults to 1. At t=6 the new prediction
+    # has no raw target, while the two-step lag uses the last available scale.
+    assert result["y_lag1"].to_list() == [None, -1, 0, 0, -2, 7, None]
+    assert result["y_lag2"].to_list() == [None, None, -2, 0, 0, -1, None]
+
+
+def test_wide_ordered_lags_preserve_null_keys_and_input_types():
+    rows = pl.DataFrame(
+        {
+            "store": [None, None, "A", "A", "A", "A", "A"],
+            "item": [1, 1, 1, 1, 2, 2, 2],
+            "t": [1, 2, 1, 2, 1, 2, 3],
+            "y": [2, 4, 6, 8, 10, 12, 14],
+            "x": ["a", "b", "c", "d", "e", "f", "g"],
+        }
+    )
+    panel = Panel(rows, keys=["store", "item"], time="t", freq="1i", target="y", observed="x")
+    distances = range(1, 9)
+    features = [lags("x", *distances), lags("y", *distances)]
+    result = featurize(panel, features, ordered=True).collect()
+
+    expected = rows.select(
+        "store",
+        "item",
+        "t",
+        *(
+            pl.col(c).shift(k).over(["store", "item"]).alias(f"{c}_lag{k}")
+            for c in ("x", "y")
+            for k in distances
+        ),
+    )
+    assert_frame_equal(result, expected)
 
 
 def test_features_can_use_earlier_results_within_each_store(sales):
@@ -245,3 +300,49 @@ def test_step_must_be_positive(sales):
 def test_feature_length_must_be_positive(build):
     with pytest.raises(ValueError, match="positive"):
         build()
+
+
+def test_window_rows_align_for_uneven_series_with_nullable_keys():
+    rows = pl.DataFrame(
+        {
+            "store": [1] * 7,
+            "item": [None] * 4 + ["r"] * 3,
+            "t": [0, 1, 3, 7, 0, 1, 2],
+            "y": [1, 3, 4, 9, 10, 12, 16],
+        }
+    ).reverse()
+    panel = Panel(rows, keys=["store", "item"], time="t", freq="1i", target="y")
+    x = lag("y", 1)
+    stats = [x.alias("pairs"), ts.binned_entropy(x, 2).alias("entropy"), x.sum().alias("total")]
+
+    frame = panel.featurize(
+        [window(stats, 2), window(pl.col("total").sum().alias("running"))]
+    ).collect()
+
+    # Windows count rows even when timestamps have gaps. Both the Rust
+    # reduction and the dependent expanding sum restart at the key change.
+    expected = pl.DataFrame(
+        {
+            "pairs": [[None], [None, 1], [1, 3], [3, 4], [None], [None, 10], [10, 12]],
+            "entropy": [nan, 0.0, log(2), log(2), nan, 0.0, log(2)],
+            "running": [0, 1, 5, 12, 0, 10, 32],
+        }
+    )
+    assert_frame_equal(frame.select(expected.columns), expected)
+
+
+def test_history_uses_each_cutoff_before_a_dependent_shift(sales):
+    rows = sales.frame.with_columns(
+        pl.when((pl.col("store") == "a") | (pl.col("t") < 3)).then("y").alias("y")
+    )
+    p = sales.replace(frame=rows, cutoff="series")
+    features = [
+        history(pl.col("price").last().alias("last")),
+        (pl.col("last") - pl.col("price")).alias("distance"),
+        pl.col("distance").shift(1).alias("previous"),
+    ]
+
+    result = p.featurize(features).collect()
+
+    assert result["last"].to_list() == [17] * 6 + [20] * 6
+    assert result["previous"].to_list() == [None, 5, 4, 3, 2, 1, None, 2, 1, 0, -1, -2]

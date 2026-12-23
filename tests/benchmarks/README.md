@@ -27,6 +27,7 @@ and limit worker pools before importing libraries.
 
 | Goal | Command |
 | --- | --- |
+| Time tabular feature, transform, and forecast tasks | `just benchmark -k tabular` |
 | Time interval predictions | `just benchmark -k predict_intervals` |
 | Time AutoTheta backtests | `just benchmark-comparisons -k 'AutoTheta and backtest'` |
 | Check each task once without timing it | `just benchmark --benchmark-disable` |
@@ -70,9 +71,9 @@ and starts with an empty Cargo home. Python caching stays enabled.
 The 10-minute job limit covers installation, the release build, measurement,
 and upload. CI pins the benchmark process to one CPU. CodSpeed times one
 call per round and uses the warm-up to estimate how many rounds fit in the
-measurement window. The 14 tasks target 49 seconds in total, with 0.5 seconds
-of warm-up and 3 seconds of measurement per case. Check the slowest cases
-in the job log before expanding the suite.
+measurement window. Each case targets 0.5 seconds of warm-up and 3 seconds
+of measurement. Check the slowest cases in the job log before expanding
+the suite.
 
 The same timing targets apply to comparisons except for AutoTheta. A single
 backtest can take longer than three seconds, so both libraries get one
@@ -81,5 +82,10 @@ warm-up and five measured rounds per AutoTheta case with either timing tool.
 The action authenticates with [GitHub OIDC](https://codspeed.io/docs/integrations/ci/github-actions/configuration)
 and uploads timings to [CodSpeed](https://app.codspeed.io/AnH0ang/zukunft).
 A run on `main` establishes a baseline for new benchmark IDs.
+
+For tabular changes, compare `Direct` fitting and cached prediction separately.
+Check both `Recursive` prediction cases because lag updates and trailing windows
+use different code paths. The regular tests also count rows read during `Direct`
+fitting and prediction, so a repeated scan fails CI regardless of runner speed.
 See the [workload descriptions](../../docs/benchmarks/results.md) for the
 comparison settings.

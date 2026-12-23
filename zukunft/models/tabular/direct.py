@@ -7,13 +7,14 @@ from collections.abc import Iterator, Sequence
 import polars as pl
 from attrs import converters, field, frozen
 
-from zukunft.features import rolling_source
+from zukunft.features import iter_features, rolling_source
+from zukunft.features.plan import reusable_expr, shared_features
 from zukunft.panel import Panel
 
 from .base import Tabular
 from .estimators import adapter
 from .fitted import FittedTabular
-from .frames import positive_steps, training_grid
+from .frames import forecast_positions, positive_steps, training_grid
 
 
 @frozen(kw_only=True, slots=False)
@@ -111,24 +112,29 @@ class Direct(Tabular):
         panel, names, h = fitted.training, fitted.names, fitted.h
         grid = training_grid(panel, h)
         training = panel.replace(frame=grid)
-        future_steps = None
-        if panel.known and panel._masked is not None and rolling_source(panel) is None:
-            future_steps = grid["__step"]
-        for clamp, forecast_steps in fitted.plan.items():
+        shared = shared_features(training, self.features, names, fitted.plan)
+        positions = None
+        if (
+            grid["__step"].max() == h
+            and rolling_source(panel) is None
+            and all(reusable_expr(expr, scope) for expr, scope in iter_features(self.features))
+        ):
+            positions = forecast_positions(grid, fitted.plan)
+        for clamp in fitted.plan:
             features = None
-            if future_steps is not None:
+            if positions is not None:
                 # The feature pass for training already evaluated the future
-                # covariates on the masked panel. Keep only the rows assigned
+                # covariates on this grid. Keep only the rows assigned
                 # to this estimator, never the full training matrix.
-                matrix = self.feature_inputs(training, names, clamp).collect()
-                fitted.future_rows[clamp] = matrix[future_steps.is_in(forecast_steps).arg_true()]
+                matrix = self.feature_inputs(training, names, clamp, shared=shared).collect(
+                    engine="in-memory"
+                )
+                fitted.future_rows[clamp] = matrix[positions[clamp]]
                 features = matrix.lazy()
-            yield (
-                clamp,
-                self.training_rows(
-                    training, names, clamp, h, indexed=True, features=features
-                ).collect(),
-            )
+            elif shared is not None:
+                features = self.feature_inputs(training, names, clamp, shared=shared)
+            rows = self.training_rows(training, names, clamp, h, indexed=True, features=features)
+            yield clamp, rows.collect(engine="in-memory")
 
     def predict_steps(
         self,

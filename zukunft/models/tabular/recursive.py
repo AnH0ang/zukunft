@@ -166,38 +166,61 @@ class Recursive(Tabular):
         model: EstimatorSet,
     ) -> pl.DataFrame:
         """Forecast from numeric inputs by updating the target lags at each step."""
-        # Keep the recursive state in Polars. The estimator consumes only
-        # its numeric columns, and neither identifiers nor diagnostics are
-        # needed until the entire forecast path has been produced.
         ids = [*panel.keys, panel.time]
         names = list(model.encoder.names)
         backend = adapter(model.point)
         series = len(lagged.first)
         forecast = np.empty((series, h))
-        for s in range(1, h + 1):
-            frame = lagged.rows(names, s)
+
+        def matrix(frame: pl.DataFrame) -> np.ndarray:
             if all(dtype.is_float() for dtype in frame.dtypes):
-                matrix = frame.to_numpy(order="c", writable=True)
-                if not np.isfinite(matrix).all():
+                values = frame.to_numpy(order="c", writable=True)
+                if not np.isfinite(values).all():
                     # Preserve permitted nulls and reject explicit NaN / inf.
                     validate_finite(frame, names)
-                X = matrix.astype(model.encoder.dtype, copy=False)
+                return values.astype(model.encoder.dtype, copy=False)
+            validate_finite(frame, names)
+            return model.encoder.encode(frame)[0]
+
+        inputs = None
+        feedback: list[tuple[int, int]] = []
+        # Float matrices can hold null placeholders until predictions arrive.
+        if lagged.stepwise and not lagged.expressions and np.dtype(model.encoder.dtype).kind == "f":
+            # One row per forecast, with only target lags left to update.
+            # Encode the matrix once and fill those columns in place.
+            inputs = matrix(lagged.frame[names]).reshape(series, h, len(names))
+            feedback = [
+                (i, lagged.distances[name])
+                for i, name in enumerate(names)
+                if name in lagged.distances
+            ]
+        for s in range(1, h + 1):
+            if inputs is not None:
+                X = np.ascontiguousarray(inputs[:, s - 1])
             else:
-                validate_finite(frame, names)
-                X, _ = model.encoder.encode(frame)
+                X = matrix(lagged.rows(names, s))
             values = backend.predict(X)
             predicted = values if values.ndim == 1 else values[:, 0]
             if predicted.shape != (series,):
                 raise ValueError("Recursive estimator must return one prediction per series")
             forecast[:, s - 1] = predicted
-            lagged.update(s, h, pl.Series("pred", predicted))
+            if inputs is None:
+                lagged.update(s, h, pl.Series("pred", predicted))
+            else:
+                if not np.isfinite(predicted).all() and any(s + k <= h for _, k in feedback):
+                    raise ValueError("A recursive prediction used as an input is not finite")
+                for i, lag in feedback:
+                    if s + lag <= h:
+                        inputs[:, s + lag - 1, i] = predicted
 
         ids_frame = lagged.frame[ids]
         fitted.unseen = ids_frame[list(panel.keys)][lagged.first].with_columns(
             pl.lit(0, pl.UInt32).alias("unseen")
         )
-        positions = pl.int_ranges(lagged.first, lagged.first + h, eager=True).explode()
-        return ids_frame[positions].with_columns(pl.Series("pred", forecast.ravel()))
+        if not lagged.stepwise:
+            positions = pl.int_ranges(lagged.first, lagged.first + h, eager=True).explode()
+            ids_frame = ids_frame[positions]
+        return ids_frame.with_columns(pl.Series("pred", forecast.ravel()))
 
     def _step_features(
         self,

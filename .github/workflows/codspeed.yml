@@ -87,7 +87,7 @@ jobs:
           COLUMNS: "160"
         with:
           mode: walltime
-          # Keep the workers on one CPU. The 14 tasks target 49 seconds in total.
+          # Keep the workers on one CPU. Each task targets 3.5 seconds including warm-up.
           run: >-
             taskset -c 1 just ${{ env.SUITE == 'comparisons' && 'benchmark-comparisons' || 'benchmark' }}
             --codspeed --codspeed-warmup-time=0.5 --codspeed-max-time=3 -v --durations=5

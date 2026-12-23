@@ -69,12 +69,18 @@ def lag_names(features: Sequence[Feature]) -> dict[str, tuple[str, int]]:
     return references
 
 
+def _same_series(keys: tuple[str, ...], distance: int) -> pl.Expr:
+    # In key/time order, equal endpoint keys imply all intervening rows
+    # belong to this series. The shifted values handle the leading nulls.
+    if len(keys) == 1:
+        key = pl.col(keys[0])
+        return key.eq_missing(key.shift(distance))
+    return pl.all_horizontal(pl.col(key).eq_missing(pl.col(key).shift(distance)) for key in keys)
+
+
 def ordered_lag(keys: tuple[str, ...], column: str, distance: int) -> pl.Expr:
     """Shift a column in key and time order without crossing series boundaries."""
-    # In key/time order, equal endpoint keys imply all intervening rows
-    # belong to this series. The shifted value handles the leading nulls.
-    same = pl.all_horizontal(pl.col(key).eq_missing(pl.col(key).shift(distance)) for key in keys)
-    return pl.when(same).then(pl.col(column).shift(distance))
+    return pl.when(_same_series(keys, distance)).then(pl.col(column).shift(distance))
 
 
 def lag_frame(
@@ -87,9 +93,12 @@ def lag_frame(
     """Return visible columns and lags, and whether the rows are in key/time order."""
     visible = [*panel.keys, panel.time, *panel.static, *panel.known]
     if not roots:
-        return panel.frame.select(visible), ordered
+        return panel.frame.select(visible), ordered or panel._masked is not None
 
-    distances = {}
+    # A direct horizon or reporting delay can clamp many lags to the
+    # same source row. Shift once, then alias the result in feature order.
+    unique: dict[tuple[str, int], str] = {}
+    aliases = {}
     for name, (column, lag) in roots.items():
         if column == panel.target:
             clamp = step
@@ -100,29 +109,58 @@ def lag_frame(
                 f"lag({column!r}) requires a target or observed column. "
                 "Use pl.col for known inputs."
             )
-        distances[name] = (column, max(lag, clamp))
+        aliases[name] = unique.setdefault((column, max(lag, clamp)), name)
 
-    source = rolling_source(panel)
-    if ordered and source is None:
-        columns = [
-            ordered_lag(panel.keys, column, k).alias(name)
-            for name, (column, k) in distances.items()
-        ]
-        return panel.frame.select(*visible, *columns), True
+    frame, ordered = _shift_columns(panel, visible, unique, step, ordered)
+    if len(unique) < len(roots):
+        frame = frame.select(*visible, *(pl.col(c).alias(name) for name, c in aliases.items()))
+    return frame, ordered
+
+
+def _shift_columns(
+    panel: Panel,
+    visible: list[str],
+    distances: dict[tuple[str, int], str],
+    step: int,
+    ordered: bool,
+) -> tuple[pl.LazyFrame, bool]:
+    source = rolling_source(panel) if any(c == panel.target for c, _ in distances) else None
+    if ordered or source is not None:
+        frame = panel.frame if ordered else panel.frame.sort(*panel.keys, panel.time)
+        keys = panel.keys
+        # Compare compact run IDs instead of shifting composite or string keys
+        # for every lag. For narrow matrices, encoding costs more than it saves.
+        # Zero-lag names are reserved in a panel.
+        if len(distances) >= 16 and (
+            len(keys) > 1 or not frame.collect_schema()[keys[0]].is_numeric()
+        ):
+            series = "_zk_series_lag0"
+            frame = frame.with_columns(pl.struct(keys).rle_id().alias(series))
+            keys = (series,)
+        divisor = "_zk_scale_lag0"
+        if source is not None:
+            raw, n = source
+            scale = rolling_scale(panel, raw, n, step, ordered=True)
+            frame = frame.with_columns(scale.alias(divisor))
+        columns = []
+        for (column, k), name in distances.items():
+            value = pl.col(column).shift(k)
+            if source is not None and column == panel.target:
+                # Share the origin's divisor across every target lag. Recursive
+                # predictions have no raw observation yet, so use their scaled value.
+                value = pl.coalesce(pl.col(source[0]).shift(k) / pl.col(divisor), value)
+            columns.append(pl.when(_same_series(keys, k)).then(value).alias(name))
+        return frame.select(*visible, *columns), True
 
     # Small materialized frames cost less to shift directly in a window
     # than to plan two alternatives. Never scan a lazy source for its size.
     small = panel._eager_height is not None and panel._eager_height < 4096
-    if small or source is not None:
-        columns = []
-        for name, (column, k) in distances.items():
-            value = pl.col(column).shift(k).over(panel.keys, order_by=panel.time)
-            if source is not None and column == panel.target:
-                raw, n = source
-                shifted = pl.col(raw).shift(k).over(panel.keys, order_by=panel.time)
-                value = pl.coalesce(shifted / rolling_scale(panel, raw, n, step), value)
-            columns.append(value.alias(name))
-        return panel.frame.select(*visible, *columns), ordered
+    if small:
+        columns = [
+            pl.col(column).shift(k).over(panel.keys, order_by=panel.time).alias(name)
+            for (column, k), name in distances.items()
+        ]
+        return panel.frame.select(*visible, *columns), False
 
     # For single keys, a lazy scalar predicate selects exactly one branch.
     # An already sorted source avoids grouping, sorting and list copies.
@@ -138,15 +176,15 @@ def lag_frame(
         )
         aligned = [
             ordered_lag(panel.keys, column, k).alias(name)
-            for name, (column, k) in distances.items()
+            for (column, k), name in distances.items()
         ]
         fast = base.filter(in_order).select(*visible, *aligned)
         base = base.filter(~in_order)
 
     # Sort inside each series, then sort just the distinct keys. Explode
     # the aligned lists together to avoid sorting a wide frame per lag.
-    inputs = dict.fromkeys(column for column, _ in distances.values())
-    lagged = [pl.col(column).list.shift(k).alias(name) for name, (column, k) in distances.items()]
+    inputs = dict.fromkeys(column for column, _ in distances)
+    lagged = [pl.col(column).list.shift(k).alias(name) for (column, k), name in distances.items()]
     frame = (
         base.group_by(panel.keys)
         .agg(
@@ -155,7 +193,7 @@ def lag_frame(
         )
         .sort(panel.keys)
         .select(*visible, *lagged)
-        .explode([panel.time, *panel.static, *panel.known, *roots])
+        .explode([panel.time, *panel.static, *panel.known, *distances.values()])
     )
     if fast is not None:
         frame = pl.concat([fast, frame], parallel=False).set_sorted(panel.keys[0])

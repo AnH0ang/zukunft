@@ -36,6 +36,17 @@ def adapter[E: Predictor](estimator: E) -> Adapter[E]:
     return Adapter(estimator)
 
 
+def _one_hot(block: np.ndarray, codes: pl.Series) -> None:
+    """Set one indicator per known category and preserve missing rows as NaNs."""
+    block.fill(0.0)
+    if codes.null_count():
+        missing = codes.is_null().to_numpy()
+        block[missing] = np.array([np.nan], dtype=np.float32)
+        block[~missing, codes.drop_nulls().to_numpy()] = 1.0
+    else:
+        block[np.arange(len(codes)), codes.to_numpy()] = 1.0
+
+
 @frozen
 class Encoder:
     """Keep category codes tied to training data across calls and processes."""
@@ -90,35 +101,35 @@ class Encoder:
 
     def encode(self, df: pl.DataFrame) -> tuple[np.ndarray, pl.Series]:
         """Build the estimator matrix and count unseen categories in each row."""
-        columns = []
+        width = len(self.names)
+        if not self.native:
+            width += sum(len(levels) - 1 for levels in self.categories.values())
+        if not width:
+            raise ValueError("Estimator has no inputs, add a feature or a known column")
+        dtype = object if self.catboost and self.categories else self.dtype
+        # Write directly into the estimator's layout. In particular a one-hot
+        # column needs no temporary full-length array for each category.
+        matrix = np.empty((df.height, width), dtype=dtype, order="F" if self.column_major else "C")
         unseen = np.zeros(df.height, dtype=np.uint32)
+        i = 0
         for name in self.names:
             col = df[name]
             if name not in self.categories:
-                columns.append((col if col.dtype.is_float() else col.cast(pl.Float64)).to_numpy())
+                matrix[:, i] = (col if col.dtype.is_float() else col.cast(pl.Float64)).to_numpy()
+                i += 1
                 continue
             levels = self.categories[name]
             encoded = col.replace_strict(
                 levels, list(range(len(levels))), default=None, return_dtype=pl.Int32
             )
-            unseen += (col.is_not_null() & encoded.is_null()).to_numpy()
-            if self.catboost:
-                columns.append(encoded.fill_null(-1).to_numpy().astype(object))
-            elif self.native:
-                columns.append(encoded.to_numpy())
+            if encoded.null_count():
+                unseen += (col.is_not_null() & encoded.is_null()).to_numpy()
+            if self.native:
+                matrix[:, i] = (encoded.fill_null(-1) if self.catboost else encoded).to_numpy()
+                i += 1
             else:
-                columns.extend(
-                    (encoded == j).cast(pl.Float32).to_numpy() for j in range(len(levels))
-                )
-        if not columns:
-            raise ValueError("Estimator has no inputs, add a feature or a known column")
-        dtype = object if self.catboost and self.categories else self.dtype
-        # Cast while stacking, avoiding a second full-size allocation.
-        # LightGBM accepts column-major input directly from Polars columns.
-        if self.column_major:
-            matrix = np.stack(columns, dtype=dtype, casting="unsafe").T
-        else:
-            matrix = np.stack(columns, axis=1, dtype=dtype, casting="unsafe")
+                _one_hot(matrix[:, i : i + len(levels)], encoded)
+                i += len(levels)
         return matrix, pl.Series("unseen", unseen)
 
 

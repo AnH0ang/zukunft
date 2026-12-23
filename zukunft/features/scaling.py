@@ -15,19 +15,22 @@ def rolling_source(panel: Panel) -> tuple[str, int] | None:
     return None
 
 
-def rolling_scale(panel: Panel, source: str, n: int, step: int) -> pl.Expr:
+def rolling_scale(
+    panel: Panel, source: str, n: int, step: int, *, ordered: bool = False
+) -> pl.Expr:
     """Use the mean absolute value at each origin, falling back to one if empty or zero."""
-    avg = (
-        pl.col(source)
-        .abs()
-        .shift(step)
-        .rolling_mean(n, min_samples=1)
-        .over(panel.keys, order_by=panel.time)
-    )
-    return pl.when(avg > 0).then(avg).otherwise(1.0)
+    window = pl.col(source).abs().shift(step).rolling_mean(n, min_samples=1)
+    if ordered:
+        # Contiguous series emit exactly one result per input row.
+        avg = window.over(panel.keys, mapping_strategy="explode")
+    else:
+        avg = window.over(panel.keys, order_by=panel.time)
+    # A conditional referencing the window twice computes it twice.
+    # Normalize nonpositive and missing divisors on the single result.
+    return avg.clip(lower_bound=0).replace(0, 1).fill_null(1.0)
 
 
-def rebase(panel: Panel, step: int) -> Panel:
+def rebase(panel: Panel, step: int, *, ordered: bool = False) -> Panel:
     """Adjust row-wise target scales to the forecast origin of a direct model."""
     if step == 1:
         return panel
@@ -35,5 +38,5 @@ def rebase(panel: Panel, step: int) -> Panel:
     if source is None:
         return panel
     col, n = source
-    y = pl.col(col) / rolling_scale(panel, col, n, step)
+    y = pl.col(col) / rolling_scale(panel, col, n, step, ordered=ordered)
     return panel.replace(frame=panel.frame.with_columns(y.alias(panel.target)))
