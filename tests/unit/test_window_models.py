@@ -18,7 +18,6 @@ import zukunft as zk
         (zk.models.ARDL, {"causal": True}, "order"),
         (zk.models.ARDL, {"order": 2}, "known"),
         (zk.models.VARMAX, {"order": (0, 0)}, "positive"),
-        (zk.models.Sktime, {"forecaster": object()}, "forecaster"),
     ],
 )
 def test_bad_configuration(model, kwargs, error):

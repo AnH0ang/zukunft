@@ -1,8 +1,11 @@
 //! Single-series kernels. Rows are ordered and partitioned by the caller.
+pub mod arar;
 pub mod ardl;
 mod arima;
+pub mod arps;
 mod autoregressive;
 mod basic;
+mod bats;
 pub mod calculators;
 mod ces;
 mod ets;
@@ -13,6 +16,8 @@ mod mfles;
 mod model;
 mod mstl;
 pub mod numerics;
+pub mod probabilistic;
+pub mod prophet;
 mod sarima;
 mod smoothing;
 pub mod stl;
@@ -34,6 +39,11 @@ pub struct Spec {
     pub window: usize,
     pub degree: usize,
     pub with_intercept: bool,
+    pub box_cox_bounds: Option<[f64; 2]>,
+    pub use_box_cox: Option<bool>,
+    pub use_trend: Option<bool>,
+    pub use_damped_trend: Option<bool>,
+    pub use_arma_errors: bool,
     pub trend_offset: i64,
     pub n_knots: usize,
     pub extrapolation: String,

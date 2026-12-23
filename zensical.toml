@@ -19,7 +19,7 @@ nav = [
   { "Tutorials" = [
     "tutorials/index.md",
     "tutorials/statistical.ipynb",
-    "tutorials/external.ipynb",
+    "tutorials/seasonal-models.ipynb",
     "tutorials/backtesting.ipynb",
     "tutorials/tabular.ipynb",
     "tutorials/neural.ipynb",

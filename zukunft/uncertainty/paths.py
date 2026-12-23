@@ -58,6 +58,15 @@ def sample(
     method.check_request(fitted, h, ())
     seed = method.seed if seed is None else seed
     rng = np.random.default_rng(seed)
+    if fitted.spec.reconciles:
+        stage = fitted.spec.adjustments[-1]
+        if stage.reconciles is True and stage.intervals_method is not None:
+            from zukunft.hierarchy.probabilistic import reconcile_paths
+
+            if not method._native or errors != "bootstrap":
+                raise ValueError("intervals_method requires the default uncertainty and errors")
+            yield reconcile_paths(stage, fitted, panel, n, h, rng, dependence == "joint", update)
+            return
     point = fitted.predict_raw(panel, h, (), update).sort(*panel.keys, "model", "step")
     joint = dependence == "joint"
     if not len(point):

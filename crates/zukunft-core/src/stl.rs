@@ -25,10 +25,24 @@ fn bisquare(residuals: &mut [f64], weights: &mut [f64]) {
     }
 }
 
-/// Extract the seasonal component. Each outer pass updates robustness weights.
+/// Extract just the seasonal component with the standard seven-point smoother.
 pub fn seasonal(y: &[f64], season: usize, inner: usize, outer: usize) -> Result<Vec<f64>> {
+    Ok(components(y, season, 7, inner, outer)?.1)
+}
+
+/// Estimate the trend and seasonal cycles. Each outer pass updates robustness weights.
+pub fn components(
+    y: &[f64],
+    season: usize,
+    seasonal: usize,
+    inner: usize,
+    outer: usize,
+) -> Result<(Vec<f64>, Vec<f64>)> {
     if season < 2 || season > y.len() || y.iter().any(|v| !v.is_finite()) {
         return Err("STLForecast needs at least one complete season of finite observations".into());
+    }
+    if seasonal < 3 || seasonal.is_multiple_of(2) || inner == 0 {
+        return Err("STL requires an odd seasonal span >= 3 and positive inner iterations".into());
     }
     let mut trend = vec![0.; y.len()];
     let mut component = vec![0.; y.len()];
@@ -42,12 +56,12 @@ pub fn seasonal(y: &[f64], season: usize, inner: usize, outer: usize) -> Result<
             bisquare(&mut residuals, &mut weights);
         }
         let smoother = Seasonal::Linear {
-            span: 7,
+            span: seasonal,
             weights: &weights,
         };
         backfit(y, season, &mut component, &mut trend, smoother, inner);
     }
-    Ok(component)
+    Ok((trend, component))
 }
 
 #[cfg(test)]

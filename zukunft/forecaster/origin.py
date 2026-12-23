@@ -29,7 +29,12 @@ def prepare(panel: Panel, stages: Sequence[Stage]) -> tuple[Panel, pl.DataFrame]
                 "Series end apart or have no target. "
                 "Specify cutoff='latest', 'series', or a timestamp"
             )
-        cutoff = cut[0]
+        # A Python datetime loses fractional microseconds. Keep a nanosecond
+        # origin as its physical integer until the panel casts it back.
+        if isinstance(cut.dtype, pl.Datetime) and cut.dtype.time_unit == "ns":
+            cutoff = cut.to_physical()[0]
+        else:
+            cutoff = cut[0]
     p = preprocess(stages, panel.as_of(cutoff))
     report = p.validate()
     bad = report.filter(
@@ -73,7 +78,7 @@ def missing(panel: Panel, h: int, grid: pl.DataFrame | None = None) -> pl.DataFr
 
 def future_grid(panel: Panel, h: int, reports: Sequence[pl.DataFrame]) -> pl.DataFrame:
     """Reuse fitted keys for a common integer cutoff, otherwise build the panel's grid."""
-    if not reports or not isinstance(panel.cutoff, int):
+    if not reports or not isinstance(panel.cutoff, int) or not panel.dtype.is_integer():
         return panel.future(h).collect()
     keys = panel.keys
     series = (

@@ -83,9 +83,35 @@ fn stl_seasonal(y: Vec<f64>, season: usize, inner: usize, outer: usize) -> PyRes
     zukunft_core::stl::seasonal(&y, season, inner, outer).map_err(PyValueError::new_err)
 }
 
+#[pyfunction]
+fn stl_components(
+    y: Vec<f64>,
+    season: usize,
+    seasonal: usize,
+    inner: usize,
+    outer: usize,
+) -> PyResult<Pair> {
+    zukunft_core::stl::components(&y, season, seasonal, inner, outer).map_err(PyValueError::new_err)
+}
+
 pub fn register(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_function(wrap_pyfunction!(prophet_step, m)?)?;
     m.add_function(wrap_pyfunction!(kalman, m)?)?;
     m.add_function(wrap_pyfunction!(stl_seasonal, m)?)?;
+    m.add_function(wrap_pyfunction!(stl_components, m)?)?;
     m.add_function(wrap_pyfunction!(ardl_fit, m)?)?;
     m.add_function(wrap_pyfunction!(ardl_predict, m)?)
+}
+
+#[pyfunction]
+fn prophet_step(
+    py: Python<'_>,
+    columns: Vec<Vec<f64>>,
+    y: Vec<f64>,
+    scales: Vec<f64>,
+    tau: f64,
+    variance: f64,
+) -> PyResult<Vec<f64>> {
+    py.detach(|| zukunft_core::prophet::fit(&columns, &y, &scales, tau, variance))
+        .map_err(PyValueError::new_err)
 }

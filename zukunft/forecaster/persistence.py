@@ -52,7 +52,6 @@ def version_stamp() -> dict[str, str]:
         "sklearn",
         "torch",
         "lightning",
-        "sktime",
     ):
         if library in sys.modules:
             versions[library] = version("scikit-learn" if library == "sklearn" else library)

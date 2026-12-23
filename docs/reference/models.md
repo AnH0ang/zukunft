@@ -43,6 +43,7 @@ Statistical models fit each series separately. To use a regressor, declare it in
 | [MSTL](api/models.md#zukunft.models.MSTL) | Local | Target | Native, bootstrap |
 | [MFLES](api/models.md#zukunft.models.MFLES) | Local | Target | Native, bootstrap |
 | [TBATS](api/models.md#zukunft.models.TBATS) | Local | Target | Native, bootstrap |
+| [BATS](api/models.md#zukunft.models.BATS) | Local | Target | Native, bootstrap |
 | [ARCH](api/models.md#zukunft.models.ARCH) | Local | Target | Native, bootstrap |
 | [GARCH](api/models.md#zukunft.models.GARCH) | Local | Target | Native, bootstrap |
 | [Constant](api/models.md#zukunft.models.Constant) | Local | Target | Native, bootstrap |
@@ -75,19 +76,31 @@ the fitted cutoff. Fit again after changing the training observations or dates.
 | [VARMAX](api/models.md#zukunft.models.VARMAX) | Multivariate | Aligned targets and shared known columns | Native |
 | [DynamicFactor](api/models.md#zukunft.models.DynamicFactor) | Multivariate | Aligned targets and shared known columns | Native |
 
-## Optional forecasting libraries
+## Component models, curves and prescribed values
 
-Install the [sktime extra](dependencies.md) to
-[compare native models with an sktime estimator](../tutorials/external.ipynb).
-Use complete, unflagged histories and refit after changing the training window.
+These models run with the core installation. See how to
+[compare seasonal forecasts](../tutorials/seasonal-models.ipynb).
+Use complete, unflagged histories for the fitted models and refit after
+changing the training window. Supply prescribed values separately by key and date.
 
 | Class | Family | Inputs | Intervals |
 | --- | --- | --- | --- |
-| [Sktime](api/models.md#zukunft.models.Sktime) | sktime | Target or aligned targets, optional known columns | Native if supported by estimator |
+| [ARAR](api/models.md#zukunft.models.ARAR) | Local | Target | Native |
+| [ArpsExponential](api/models.md#zukunft.models.ArpsExponential) | Local | Rate | Native |
+| [ArpsHarmonic](api/models.md#zukunft.models.ArpsHarmonic) | Local | Rate | Native |
+| [ArpsHyperbolic](api/models.md#zukunft.models.ArpsHyperbolic) | Local | Rate | Native |
+| [CurveFit](api/models.md#zukunft.models.CurveFit) | Local | Target and time | Conformal only |
+| [ForecastKnownValues](api/models.md#zukunft.models.ForecastKnownValues) | Local | Separate schedule | Deterministic paths |
+| [MAPA](api/models.md#zukunft.models.MAPA) | Local | Target | Conformal only |
+| [Prophet](api/models.md#zukunft.models.Prophet) | Local | Target, time and selected known columns | Native |
+| [STLForecaster](api/models.md#zukunft.models.STLForecaster) | Local | Target and component regressors | Conformal only |
+| [ThetaModular](api/models.md#zukunft.models.ThetaModular) | Local | Target and component regressors | Conformal only |
 
 ## Tabular strategies
 
-A [tabular estimator](../tutorials/tabular.ipynb) trains across all series by default. Set `by` to fit one estimator per group. Quantile regression requires a supported estimator.
+The [tabular strategies](../tutorials/tabular.ipynb) train across all series by default,
+except for SklearnModel, which fits each series separately. Set `by` on a pooled
+strategy to fit one estimator per group. Quantile regression requires a supported estimator.
 
 | Class | Family | Inputs | Intervals |
 | --- | --- | --- | --- |
@@ -95,6 +108,7 @@ A [tabular estimator](../tutorials/tabular.ipynb) trains across all series by de
 | [DirRec](api/models.md#zukunft.models.DirRec) | Tabular | First-step features, static and known columns, and earlier predictions | Conformal only |
 | [MultiOutput](api/models.md#zukunft.models.MultiOutput) | Tabular | Static columns, known columns, and features. Target and observed values through lags | Conformal only |
 | [Recursive](api/models.md#zukunft.models.Recursive) | Tabular | Static columns, known columns, and features. Target and observed values through lags | Bootstrap |
+| [SklearnModel](api/models.md#zukunft.models.SklearnModel) | Local | Selected numeric known columns | Conformal only |
 
 ## Neural networks
 

@@ -33,6 +33,8 @@ ReconciliationMethod = Literal[
     "erm_reg_bu",
 ]
 Shares = Literal["historical", "average_proportions", "forecast"]
+IntervalsMethod = Literal["normality", "bootstrap", "permbu"]
+CovarianceType = Literal["diagonal", "full", "shrink"]
 
 _ERM = ("erm", "erm_reg", "erm_reg_bu")
 
@@ -51,6 +53,8 @@ class ReconciliationChanges(TypedDict, total=False):
     shares: Shares
     level: Names
     lambda_reg: float
+    intervals_method: IntervalsMethod | None
+    covariance_type: CovarianceType
 
 
 @frozen
@@ -61,6 +65,8 @@ class Reconciliation:
     shares: Shares
     level: tuple[str, ...] = field(converter=name_tuple)
     lambda_reg: float = 0.01
+    intervals_method: IntervalsMethod | None = None
+    covariance_type: CovarianceType = "diagonal"
     kind = "reconcile"
     _constraint = True
     reconciles: ClassVar[Literal[True]] = True
@@ -82,12 +88,23 @@ class Reconciliation:
             raise ValueError(
                 "Reconciliation shares must be historical, average_proportions or forecast"
             )
-        if self.method in {"top_down", "middle_out"}:
+        if self.intervals_method is not None and self.intervals_method not in get_args(
+            IntervalsMethod
+        ):
+            raise ValueError("intervals_method must be normality, bootstrap or permbu")
+        if self.covariance_type not in get_args(CovarianceType):
+            raise ValueError("covariance_type must be diagonal, full or shrink")
+        if self.covariance_type != "diagonal" and self.intervals_method != "normality":
+            raise ValueError("covariance_type requires normality")
+        if self.intervals_method == "permbu" and self.method != "bottom_up":
+            raise ValueError("permbu requires bottom_up reconciliation")
+        if self.method in {"top_down", "middle_out"} or self.intervals_method == "permbu":
             levels = self.hier.levels
             # Static dimensions are part of every bottom identity.
             nesting = (*levels[:-1], self.hier.dimensions)
             if any(not set(a) <= set(b) for a, b in pairwise(nesting)):
-                raise ValueError(f"{self.method} needs nested hierarchy levels")
+                name = "permbu" if self.intervals_method == "permbu" else self.method
+                raise ValueError(f"{name} needs nested hierarchy levels")
             if self.method == "middle_out" and self.level not in levels[1:-1]:
                 raise ValueError("middle_out requires an intermediate level")
 
@@ -237,6 +254,8 @@ def reconcile(
     shares: Shares = "historical",
     level: Names = None,
     lambda_reg: float = 0.01,
+    intervals_method: IntervalsMethod | None = None,
+    covariance_type: CovarianceType = "diagonal",
 ) -> Reconciliation:
     """Make forecasts agree across a hierarchy.
 
@@ -259,10 +278,22 @@ def reconcile(
     lambda_reg
         L1 penalty on the projection coefficients for erm_reg, or on their
         deviations from bottom-up for erm_reg_bu. Zero gives unpenalized ERM.
+    intervals_method
+        By default reconcile paths from the forecaster's uncertainty model.
+        Use "bootstrap" for joint blocks of historical errors or "normality"
+        for Gaussian draws scaled by each model's native 80% interval.
+        For nested bottom-up forecasts, "permbu" reorders Gaussian draws
+        using residual ranks at each level. Quantiles summarize the final
+        coherent paths and need not add up.
+    covariance_type
+        For "normality", choose independent shocks ("diagonal") or estimate
+        residual correlations directly ("full") or with shrinkage ("shrink").
 
     Returns
     -------
     Reconciliation
         The final adjustment in the forecaster pipeline.
     """
-    return Reconciliation(hier, method, nonnegative, shares, level, lambda_reg)
+    return Reconciliation(
+        hier, method, nonnegative, shares, level, lambda_reg, intervals_method, covariance_type
+    )

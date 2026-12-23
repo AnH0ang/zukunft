@@ -1,7 +1,7 @@
 //! Resolve public names to the same numerical family for fit, prediction and simulation.
 use crate::{
-    arima, autoregressive, basic, ces, ets, garch, mfles, mstl, tbats, theta, trend, Fit, Forecast,
-    Result, Spec, State,
+    arima, autoregressive, basic, bats, ces, ets, garch, mfles, mstl, tbats, theta, trend, Fit,
+    Forecast, Result, Spec, State,
 };
 
 enum Family {
@@ -13,6 +13,7 @@ enum Family {
     Garch,
     Mfles,
     Mstl,
+    Bats,
     Tbats,
     Theta,
     Trend,
@@ -28,6 +29,7 @@ impl Spec {
             "ARCH" | "GARCH" => Family::Garch,
             "MFLES" | "AutoMFLES" => Family::Mfles,
             "MSTL" => Family::Mstl,
+            "BATS" => Family::Bats,
             "TBATS" | "AutoTBATS" => Family::Tbats,
             "Theta" | "AutoTheta" => Family::Theta,
             "PolynomialTrend" | "SplineTrend" => Family::Trend,
@@ -52,6 +54,7 @@ impl Spec {
             Family::Ets | Family::Mstl => ets::propagate(self, state, errors, h),
             Family::Garch => garch::simulate(self, state, errors),
             Family::Mfles | Family::Trend => (),
+            Family::Bats => bats::simulate(state, errors, h)?,
             Family::Tbats => tbats::simulate(state, errors, h)?,
             Family::Theta => paths.for_each(|path| theta::propagate(state, path)),
         }
@@ -88,6 +91,7 @@ impl Model for Spec {
             Family::Ets => ets::fit(self, y, previous),
             Family::Mfles => mfles::fit(self, y, previous),
             Family::Mstl => mstl::fit(self, y, previous),
+            Family::Bats => bats::fit(self, y, previous),
             Family::Tbats => tbats::fit(self, y, previous),
             Family::Theta => theta::fit(self, y, previous),
         }
@@ -108,6 +112,7 @@ impl Model for Spec {
             Family::Garch => Ok(garch::predict(self, state, h)),
             Family::Mfles => mfles::predict(state, h),
             Family::Mstl => Ok(mstl::predict(self, state, h)),
+            Family::Bats => bats::predict(self, state, h),
             Family::Tbats => tbats::predict(self, state, h),
             Family::Theta => Ok(theta::predict(state, h, &self.quantiles)),
             Family::Trend => trend::predict(self, state, h, x),

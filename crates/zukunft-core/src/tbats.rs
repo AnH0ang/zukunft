@@ -32,7 +32,7 @@ fn pairwise(values: &[f64]) -> f64 {
 // Use the same elementary functions for the transform, Guerrero search and
 // score on every target. System libm differences can reorder near-tied
 // simplex vertices and lead to materially different forecast intervals.
-fn transform(x: f64, power: Option<f64>) -> f64 {
+pub(super) fn transform(x: f64, power: Option<f64>) -> f64 {
     match power {
         None => x,
         Some(p) if p.abs() < 1e-19 => pxfm::f_log(x),
@@ -51,7 +51,7 @@ fn inverse_state(x: f64, power: Option<f64>) -> f64 {
 
 // During estimation latent states may be negative. Forecasts instead use the
 // ordinary inverse Box-Cox and retain the transformed value outside its support.
-fn inverse(x: f64, power: Option<f64>) -> f64 {
+pub(super) fn inverse(x: f64, power: Option<f64>) -> f64 {
     if power.is_some_and(|p| p * x < -1.) {
         return x;
     }
@@ -139,7 +139,7 @@ fn stable(matrix: Matrix<f64>, limit: f64) -> bool {
         .is_some_and(|s| s.complex_eigenvalues().iter().all(|v| v.norm() < limit))
 }
 
-fn stationary(coefs: &[f64], sign: f64) -> bool {
+pub(super) fn stationary(coefs: &[f64], sign: f64) -> bool {
     let Some(order) = coefs.iter().rposition(|c| c.abs() > 1e-8).map(|i| i + 1) else {
         return true;
     };
@@ -153,6 +153,10 @@ fn stationary(coefs: &[f64], sign: f64) -> bool {
         }
     });
     stable(companion, 1. / 1.01)
+}
+
+pub(super) fn simplex(initial: Vec<f64>, cost: impl Fn(&[f64]) -> f64) -> (f64, Vec<f64>) {
+    search::simplex(initial, cost)
 }
 
 impl Structure {
@@ -428,7 +432,7 @@ impl Structure {
                 .collect::<Vec<_>>()
         };
         let x0 = initial.iter().zip(&scales).map(|(x, s)| x / s).collect();
-        let (cost, solution) = search::simplex(x0, |x| {
+        let (cost, solution) = simplex(x0, |x| {
             let model = self.system(&convert(x));
             if !self.admissible(&model) {
                 return 1e20;
