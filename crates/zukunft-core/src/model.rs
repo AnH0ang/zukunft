@@ -1,6 +1,6 @@
 //! Resolve public names to the same numerical family for fit, prediction and simulation.
 use crate::{
-    arima, autoregressive, basic, ces, ets, garch, mfles, mstl, tbats, theta, Fit, Forecast,
+    arima, autoregressive, basic, ces, ets, garch, mfles, mstl, tbats, theta, trend, Fit, Forecast,
     Result, Spec, State,
 };
 
@@ -15,6 +15,7 @@ enum Family {
     Mstl,
     Tbats,
     Theta,
+    Trend,
 }
 
 impl Spec {
@@ -29,6 +30,7 @@ impl Spec {
             "MSTL" => Family::Mstl,
             "TBATS" | "AutoTBATS" => Family::Tbats,
             "Theta" | "AutoTheta" => Family::Theta,
+            "PolynomialTrend" | "SplineTrend" => Family::Trend,
             _ => Family::Basic,
         }
     }
@@ -49,7 +51,7 @@ impl Spec {
             Family::Ces => paths.for_each(|path| ces::propagate(self, state, path)),
             Family::Ets | Family::Mstl => ets::propagate(self, state, errors, h),
             Family::Garch => garch::simulate(self, state, errors),
-            Family::Mfles => (),
+            Family::Mfles | Family::Trend => (),
             Family::Tbats => tbats::simulate(state, errors, h)?,
             Family::Theta => paths.for_each(|path| theta::propagate(state, path)),
         }
@@ -79,6 +81,7 @@ impl Model for Spec {
             Family::Basic => basic::fit(self, y, previous),
             Family::Arima => arima::fit(self, y, x, previous),
             Family::AutoRegressive => autoregressive::fit(self, y, x, previous),
+            Family::Trend => trend::fit(self, y, x, previous),
             Family::Ces => ces::fit(self, y, previous),
             Family::Garch => garch::fit(self, y, previous),
             _ if !x.is_empty() => Err("this model does not accept known regressors".into()),
@@ -107,6 +110,7 @@ impl Model for Spec {
             Family::Mstl => Ok(mstl::predict(self, state, h)),
             Family::Tbats => tbats::predict(self, state, h),
             Family::Theta => Ok(theta::predict(state, h, &self.quantiles)),
+            Family::Trend => trend::predict(self, state, h, x),
         }
     }
 }

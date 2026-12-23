@@ -5,12 +5,14 @@ from .models.neural.bitcn import bitcn
 from .models.neural.deep_ar import deepar
 from .models.neural.deep_npts import deepnpts
 from .models.neural.dilated_rnn import dilatedrnn
+from .models.neural.dlinear import dlinear
 from .models.neural.fedformer import fedformer
 from .models.neural.gru import gru
 from .models.neural.hint import hint
 from .models.neural.informer import informer
 from .models.neural.itransformer import itransformer
 from .models.neural.kan import kan
+from .models.neural.linear import linear
 from .models.neural.lstm import lstm
 from .models.neural.mlp import mlp
 from .models.neural.mlp_multivariate import mlpmultivariate
@@ -19,8 +21,10 @@ from .models.neural.nbeatsx import nbeatsx
 from .models.neural.nhits import nhits
 from .models.neural.nlinear import nlinear
 from .models.neural.patch_tst import patchtst
+from .models.neural.rbf import rbf
 from .models.neural.rmok import rmok
 from .models.neural.rnn import rnn
+from .models.neural.scinet import scinet
 from .models.neural.softs import softs
 from .models.neural.softs_sharp import softssharp
 from .models.neural.stem_gnn import stemgnn
@@ -59,7 +63,10 @@ __all__ = [
     "nbeats",
     "nbeatsx",
     "nhits",
+    "linear",
+    "dlinear",
     "nlinear",
+    "rbf",
     "tide",
     "deepnpts",
     "mlpmultivariate",
@@ -77,6 +84,7 @@ __all__ = [
     "xlstm",
     "tcn",
     "bitcn",
+    "scinet",
     "timesnet",
     "tft",
     "vanillatransformer",

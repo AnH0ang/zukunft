@@ -45,7 +45,16 @@ def version_stamp() -> dict[str, str]:
         "scipy": scipy.__version__,
         "python": platform.python_version(),
     }
-    for library in ("lightgbm", "catboost", "xgboost", "sklearn", "torch", "lightning"):
+    for library in (
+        "lightgbm",
+        "catboost",
+        "xgboost",
+        "sklearn",
+        "torch",
+        "lightning",
+        "statsmodels",
+        "sktime",
+    ):
         if library in sys.modules:
             versions[library] = version("scikit-learn" if library == "sklearn" else library)
     return versions

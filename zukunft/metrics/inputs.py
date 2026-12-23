@@ -37,8 +37,14 @@ class MetricInputs:
         self._columns.add(name)
         return name
 
-    def scale(self, name: str, season: int | str, error: Callable[[pl.Expr], pl.Expr]) -> pl.Expr:
-        """Join the mean seasonal error for each series through each forecast cutoff."""
+    def scale(
+        self,
+        name: str,
+        season: int | str,
+        error: Callable[[pl.Expr], pl.Expr],
+        aggregate: Callable[[pl.Expr], pl.Expr] = pl.Expr.mean,
+    ) -> pl.Expr:
+        """Join the seasonal error scale for each series through each forecast cutoff."""
         from zukunft.panel import steps
 
         panel = self.panel
@@ -60,7 +66,7 @@ class MetricInputs:
             .join(history, on=keys, nulls_equal=True)
             .filter(pl.col(panel.time) <= pl.col("cutoff"))
             .group_by(on)
-            .agg(pl.col("_error").mean().alias(column))
+            .agg(aggregate(pl.col("_error")).alias(column))
         )
         self.frame = self.frame.join(scales, on=on, how="left", nulls_equal=True)
         return pl.col(column)

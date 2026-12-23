@@ -290,3 +290,129 @@ def test_invalid_forecast_input(method, columns, error):
 
     with pytest.raises(ValueError, match=error):
         reconcile.apply(forecasts)
+
+
+@pytest.mark.parametrize("method", ["mint_cov", "emint"])
+def test_rank_deficient_reconciliation_is_finite_and_coherent(single_store, method):
+    stage = zk.adjustments.reconcile(STORES, method)
+    fc = zk.Forecaster({"one": zk.models.Constant(1)}, adjustments=[stage])
+    pred = fc.forecast(single_store, 1)
+    assert pred["pred"].is_finite().all()
+    totals = pred.group_by("level").agg(pl.sum("pred"))["pred"]
+    np.testing.assert_allclose(totals, totals[0])
+
+
+def test_average_shares_ignore_zero_totals_and_observations_after_cutoff():
+    frame = pl.DataFrame(
+        {
+            "store": "A",
+            "category": ["x"] * 4 + ["y"] * 4,
+            "t": [0, 1, 2, 3] * 2,
+            "y": [0, 2, 3, 2000, 0, 6, 1, 0],
+        }
+    )
+    panel = zk.Panel(frame, keys=LEAVES, time="t", target="y", freq="1i").as_of(2).aggregate(STORES)
+    stage = zk.adjustments.reconcile(STORES, "top_down", shares="average_proportions")
+    fc = zk.Forecaster({"one": zk.models.Constant(20)}, adjustments=[stage])
+    pred = fc.forecast(panel, 1).filter(level="store/category")
+    np.testing.assert_allclose(pred["pred"], [10, 10])
+
+
+@pytest.mark.parametrize("method, level", [("top_down", None), ("middle_out", "store")])
+@pytest.mark.parametrize("shares", ["historical", "average_proportions", "forecast"])
+def test_shares_exclude_masked_and_censored_labels(method, level, shares):
+    frame = pl.DataFrame(
+        {
+            "store": "A",
+            "category": ["x"] * 4 + ["y"] * 4,
+            "t": [0, 1, 2, 3] * 2,
+            "y": [10, 10000, 5000, 10, 10, 10, 10, 10],
+        }
+    ).reverse()
+    panel = zk.Panel(frame, keys=LEAVES, time="t", target="y", freq="1i").aggregate(STORES)
+    exclusions = [zk.preprocessing.mask(1, 1), zk.preprocessing.censor(when=pl.col("t") == 2)]
+    stage = zk.adjustments.reconcile(STORES, method, level=level, shares=shares)
+    fc = zk.Forecaster(
+        {"mean": zk.models.HistoricAverage()}, preprocessing=exclusions, adjustments=[stage]
+    )
+
+    pred = fc.forecast(panel, 1).filter(level="store/category")
+
+    np.testing.assert_allclose(pred["pred"], [10, 10])
+
+
+@pytest.mark.parametrize("method", ["erm", "erm_reg", "erm_reg_bu"])
+def test_erm_uses_forecast_dates_independently_of_sample_count(by_store, method):
+    fitted = zk.Forecaster({"mean": zk.models.HistoricAverage()}).fit(by_store, h=2)
+    forecast = fitted.predict()
+    paths = forecast.join(pl.DataFrame({"sample": [1, 2, 3]}), how="cross")
+    stage = zk.adjustments.reconcile(STORES, method)
+
+    point = stage.apply(forecast, fitted=fitted)
+    result = stage.apply(paths.lazy(), fitted=fitted).collect()
+
+    for sample in [1, 2, 3]:
+        assert_frame_equal(result.filter(sample=sample).drop("sample"), point)
+
+
+def test_regularized_erm_preserves_a_perfect_bottom_up_forecast():
+    frame = pl.DataFrame({"id": [1] * 3 + [2] * 3, "t": [0, 1, 2] * 2, "y": [1] * 3 + [4] * 3})
+    hier = zk.Hierarchy([], ["id"])
+    panel = zk.Panel(frame, keys="id", time="t", target="y", freq="1i").aggregate(hier)
+    stage = zk.adjustments.reconcile(hier, "erm_reg_bu")
+    fc = zk.Forecaster({"last": zk.models.Naive()}, adjustments=[stage])
+
+    result = fc.forecast(panel, 2).sort("id", "t")
+
+    np.testing.assert_allclose(result["pred"], [5, 5, 1, 1, 4, 4])
+
+
+@pytest.mark.parametrize("method", ["erm", "erm_reg", "erm_reg_bu"])
+def test_unpenalized_erm_uses_one_aligned_date_for_a_longer_horizon(naive, single_store, method):
+    stage = zk.adjustments.reconcile(STORES, method, lambda_reg=0)
+    fc = naive.replace(adjustments=[stage])
+
+    result = fc.forecast(single_store, 2).filter(level="store/category")
+
+    # Each leaf's one-step prediction was 1 and its actual value was 2.
+    np.testing.assert_allclose(result["pred"], [4] * 4)
+
+
+def test_erm_requires_aligned_validation_data(naive, single_store):
+    stage = zk.adjustments.reconcile(STORES, "erm")
+    with pytest.raises(ValueError, match="aligned"):
+        naive.replace(adjustments=[stage]).forecast(single_store.as_of(0), 1)
+
+
+@pytest.mark.parametrize("penalty", [-1.0, np.inf, np.nan])
+def test_invalid_erm_regularization(penalty):
+    stage = zk.adjustments.reconcile(STORES, "erm_reg")
+    with pytest.raises(ValueError, match="lambda_reg"):
+        stage.replace(lambda_reg=penalty)
+
+
+def test_regularized_erm_reports_solver_failure(naive, single_store, monkeypatch):
+    from scipy.optimize import OptimizeResult
+
+    def failed(*args, **kwargs):
+        return OptimizeResult(success=False, status=2, message="abnormal termination")
+
+    monkeypatch.setattr("scipy.optimize.minimize", failed)
+    stage = zk.adjustments.reconcile(STORES, "erm_reg")
+    with pytest.raises(ValueError, match=r"ERM did not converge.*abnormal termination"):
+        naive.replace(adjustments=[stage]).forecast(single_store, 1)
+
+
+def test_regularized_erm_warns_on_iteration_limit(naive, single_store, monkeypatch):
+    from scipy.optimize import OptimizeResult
+
+    def stopped(objective, initial, **kwargs):
+        return OptimizeResult(
+            success=False, status=1, message="iteration limit", x=initial, fun=objective(initial)[0]
+        )
+
+    monkeypatch.setattr("scipy.optimize.minimize", stopped)
+    stage = zk.adjustments.reconcile(STORES, "erm_reg_bu")
+    with pytest.warns(RuntimeWarning, match="iteration limit"):
+        result = naive.replace(adjustments=[stage]).forecast(single_store, 1)
+    np.testing.assert_allclose(result.filter(level="store/category")["pred"], [2, 2])

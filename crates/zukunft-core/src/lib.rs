@@ -15,6 +15,7 @@ mod sarima;
 mod smoothing;
 mod tbats;
 mod theta;
+mod trend;
 
 pub use model::Model;
 use serde::{Deserialize, Serialize};
@@ -28,6 +29,11 @@ pub struct Spec {
     pub kind: String,
     pub periods: Vec<usize>,
     pub window: usize,
+    pub degree: usize,
+    pub with_intercept: bool,
+    pub trend_offset: i64,
+    pub n_knots: usize,
+    pub extrapolation: String,
     pub value: Option<f64>,
     pub alpha: Option<f64>,
     pub beta: Option<f64>,
@@ -40,6 +46,7 @@ pub struct Spec {
     pub seasonal_order: [usize; 3],
     pub lags: Vec<usize>,
     pub model: String,
+    pub error_type: String,
     pub max_models: usize,
     pub max_rounds: usize,
     pub differenced: bool,
@@ -82,7 +89,7 @@ pub struct Fit {
 impl Fit {
     fn new(y: &[f64], mut state: State, fitted: Vec<f64>) -> Self {
         state.n = y.len();
-        let mut count = 0;
+        let mut count: usize = 0;
         let mut sse = 0.;
         for (observed, expected) in y.iter().zip(&fitted) {
             if expected.is_finite() {
@@ -92,9 +99,11 @@ impl Fit {
         }
         let df = match state.selected.as_str() {
             "HistoricAverage" => 1,
+            "SeasonalAverage" => state.levels.len(),
+            "PolynomialTrend" | "SplineTrend" => state.params.len(),
             _ => 0,
         };
-        state.sigma = (sse / (count - df).max(1) as f64).sqrt();
+        state.sigma = (sse / count.saturating_sub(df).max(1) as f64).sqrt();
         let likelihood = (count > 0 && sse > 0.).then(|| {
             -0.5 * count as f64 * ((std::f64::consts::TAU * sse / count as f64).ln() + 1.)
         });

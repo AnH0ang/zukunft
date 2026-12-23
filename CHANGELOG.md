@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Added seasonal averages and pooled seasonal intervals, polynomial and
+  spline trends, VAR and VECM. Holt and Holt-Winters support multiplicative
+  errors, and AutoCES can fit a specified form.
+- Added six optional statsmodels estimators and an adapter for sktime
+  forecasters. See the [forecasting library comparison](docs/reference/forecasting-libraries.md)
+  for installation options, model names and differences.
+- Added Linear, DLinear, RBF and SCINet networks, direct-recursive regression
+  and horizon-specific feature selection for direct forecasts.
+- Added 19 forecast scores, KPSS, Ljung–Box and Box–Pierce diagnostics,
+  covariance and empirical MinT, empirical risk minimization and average
+  historical proportions for reconciliation.
+- Excluded masked and censored observations from historical hierarchy shares.
+
 ## 0.2.0
 
 - **Breaking change.** Forecasting types now use attrs. The shared `Spec`

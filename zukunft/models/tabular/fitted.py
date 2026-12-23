@@ -100,12 +100,12 @@ class FittedTabular:
         self, frame: pl.DataFrame, ids: list[str], clamp: int, qs: Sequence[float], index: int = 0
     ) -> pl.DataFrame:
         """Predict each group with its fitted estimator for the given step."""
-        validate_finite(frame, self.names)
         rows = []
         for group, df in partition_groups(frame, self.spec.by, self.merged).items():
             if (clamp, group) not in self.models:
                 raise ValueError(f"No fitted estimator for group {group}, refit the model")
             model = self.models[clamp, group]
+            validate_finite(df, model.encoder.names)
             rows.append(df[ids].hstack(model.predict(df, qs, index)))
         return rows[0] if len(rows) == 1 else pl.concat(rows)
 

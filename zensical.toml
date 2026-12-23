@@ -19,6 +19,7 @@ nav = [
   { "Tutorials" = [
     "tutorials/index.md",
     "tutorials/statistical.ipynb",
+    "tutorials/external.ipynb",
     "tutorials/backtesting.ipynb",
     "tutorials/tabular.ipynb",
     "tutorials/neural.ipynb",
@@ -64,6 +65,7 @@ nav = [
     "reference/index.md",
     "reference/schemas.md",
     "reference/models.md",
+    "reference/forecasting-libraries.md",
     "reference/glossary.md",
   ] },
   { "API reference" = [

@@ -26,11 +26,14 @@ class Bootstrap(Uncertainty):
 
     def check_model(self, name: str, model: Trainable) -> None:
         """Reject models without support for residual simulation."""
-        from zukunft.models.dispatch import is_local
+        from zukunft.models.dispatch import uses_local_interface
+        from zukunft.models.multivariate import VAR, VECM
         from zukunft.models.tabular import Recursive
 
-        if not (is_local(model) or isinstance(model, Recursive)):
-            raise ValueError(f"{name} bootstrap requires a statistical or Recursive model")
+        if not (uses_local_interface(model) or isinstance(model, (Recursive, VAR, VECM))):
+            raise ValueError(
+                f"{name} bootstrap requires a statistical, VAR, VECM or Recursive model"
+            )
 
 
 def bootstrap(n: int = 500, seed: int = 0) -> Bootstrap:

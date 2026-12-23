@@ -43,6 +43,8 @@ torch = ["torch>=2.5", "lightning>=2.5", "transformers>=4.45"]
 tune = ["optuna>=4"]
 plots = ["altair>=5"]
 holidays = ["holidays>=0.60"]
+statsmodels = ["statsmodels>=0.15"]
+sktime = ["sktime>=1.3; python_version < '3.16'"]
 chronos = ["chronos-forecasting"]
 # TimesFM's xreg extra adds CUDA to JAX. Its regression path also runs on CPU.
 timesfm = ["timesfm[torch]", "jax", "scikit-learn>=1.6"]

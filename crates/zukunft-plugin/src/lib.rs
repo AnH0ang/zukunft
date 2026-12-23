@@ -109,7 +109,7 @@ fn fit_volatility(y: &[f64], spec: &Spec) -> PolarsResult<State> {
     })
 }
 
-fn fit_group(inputs: &[Series], kwargs: Spec) -> PolarsResult<Series> {
+fn fit_group(inputs: &[Series], mut kwargs: Spec) -> PolarsResult<Series> {
     let y = values(&inputs[0])?;
     let (previous, x) = if inputs
         .last()
@@ -127,6 +127,15 @@ fn fit_group(inputs: &[Series], kwargs: Spec) -> PolarsResult<Series> {
         )
     } else {
         (None, &inputs[1..])
+    };
+    // On a trend update, the integer index counts steps from this series'
+    // original training date. All regressors arrive as Float64.
+    let x = match x.split_last() {
+        Some((index, regressors)) if index.dtype() == &DataType::Int64 => {
+            kwargs.trend_offset = index.i64()?.min().unwrap_or_default();
+            regressors
+        }
+        _ => x,
     };
     let x = x.iter().map(values).collect::<PolarsResult<Vec<_>>>()?;
     let start = if kwargs.differenced {

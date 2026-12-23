@@ -12,7 +12,7 @@ from zukunft.frames import qname, quantiles
 from .base import BaseDerivedMetric, Metric, custom, metric_fields
 from .inputs import MetricInputs
 
-_actual = pl.col("actual")
+_actual = pl.col("actual").cast(pl.Float64)
 
 
 def pinball_loss(levels: tuple[float, ...]) -> pl.Expr:
@@ -97,7 +97,7 @@ def bounds(lo: float, hi: float) -> tuple[pl.Expr, pl.Expr]:
     quantiles([lo, hi])
     if lo >= hi:
         raise ValueError("lower quantile must precede upper quantile")
-    return pl.col(qname(lo)), pl.col(qname(hi))
+    return pl.col(qname(lo)).cast(pl.Float64), pl.col(qname(hi)).cast(pl.Float64)
 
 
 def coverage(lower: float, upper: float) -> Metric:
@@ -117,6 +117,45 @@ def coverage(lower: float, upper: float) -> Metric:
     """
     low, high = bounds(lower, upper)
     return custom(_actual.is_between(low, high).mean().alias("coverage"), False)
+
+
+def interval_width(lower: float, upper: float) -> Metric:
+    """Mean prediction interval width in target units.
+
+    Parameters
+    ----------
+    lower
+        Probability of the lower prediction quantile.
+    upper
+        Probability of the upper prediction quantile.
+
+    Returns
+    -------
+    Metric
+        A score named interval_width to minimize at comparable coverage.
+    """
+    low, high = bounds(lower, upper)
+    return custom((high - low).mean().alias("interval_width"))
+
+
+def constraint_violation(lower: float, upper: float) -> Metric:
+    """Mean distance to the interval, counting observations inside it as zero.
+
+    Parameters
+    ----------
+    lower
+        Probability of the lower prediction quantile.
+    upper
+        Probability of the upper prediction quantile.
+
+    Returns
+    -------
+    Metric
+        A score named constraint_violation to minimize.
+    """
+    low, high = bounds(lower, upper)
+    distance = (low - _actual).clip(0) + (_actual - high).clip(0)
+    return custom(distance.mean().alias("constraint_violation"))
 
 
 def winkler(lower: float, upper: float) -> Metric:

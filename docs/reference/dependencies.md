@@ -40,6 +40,11 @@ Choose the extras you need. With uv, use `uv add "zukunft[gbm,plots]"`.
 | `torch` | PyTorch, Lightning, Transformers | [Network training](../tutorials/neural.ipynb) |
 | `tune` | Optuna | [Parameter search](../how-to/tuning.ipynb) |
 | `holidays` | holidays | [Calendar features](../how-to/features.ipynb) |
+| `statsmodels` | statsmodels | [State-space models, ARDL and STL forecasts](models.md#optional-forecasting-libraries) |
+| `sktime` | sktime | [Clone an sktime forecaster](../tutorials/external.ipynb) |
+
+Use Python 3.13–3.15 with the sktime extra. Some sktime estimators have
+additional dependencies. Install those in the same environment as zukunft.
 
 For a source checkout with model extras, use Python 3.13 to match the
 project environment. Optional libraries have their own Python version

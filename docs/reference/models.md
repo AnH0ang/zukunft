@@ -4,7 +4,8 @@ Select a class to see its parameters and defaults. Use `fc.inputs(panel)`
 to check the columns a model reads from your data. The tables list the
 interval methods available in addition to
 [conformal calibration](../explanation/uncertainty.md#calibration-pools).
-See [installation options](dependencies.md) for required extras.
+See [installation options](dependencies.md) for required extras or
+[look up a model from another forecasting library](forecasting-libraries.md).
 
 ## Statistical models
 
@@ -16,12 +17,16 @@ Statistical models fit each series separately. To use a regressor, declare it in
 | [Naive](api/models.md#zukunft.models.Naive) | Local | Target | Native, bootstrap |
 | [RandomWalkWithDrift](api/models.md#zukunft.models.RandomWalkWithDrift) | Local | Target | Native, bootstrap |
 | [SeasonalNaive](api/models.md#zukunft.models.SeasonalNaive) | Local | Target | Native, bootstrap |
+| [SeasonalAverage](api/models.md#zukunft.models.SeasonalAverage) | Local | Target | Native, bootstrap |
+| [ConformalSeasonalPool](api/models.md#zukunft.models.ConformalSeasonalPool) | Local | Target | Native, bootstrap |
 | [WindowAverage](api/models.md#zukunft.models.WindowAverage) | Local | Target | Native, bootstrap |
 | [SeasonalWindowAverage](api/models.md#zukunft.models.SeasonalWindowAverage) | Local | Target | Native, bootstrap |
 | [SimpleExponentialSmoothing](api/models.md#zukunft.models.SimpleExponentialSmoothing) | Local | Target | Native, bootstrap |
 | [SeasonalExponentialSmoothing](api/models.md#zukunft.models.SeasonalExponentialSmoothing) | Local | Target | Native, bootstrap |
 | [Holt](api/models.md#zukunft.models.Holt) | Local | Target | Native, bootstrap |
 | [HoltWinters](api/models.md#zukunft.models.HoltWinters) | Local | Target | Native, bootstrap |
+| [PolynomialTrend](api/models.md#zukunft.models.PolynomialTrend) | Local | Target and selected known columns | Native, bootstrap |
+| [SplineTrend](api/models.md#zukunft.models.SplineTrend) | Local | Target and selected known columns | Native, bootstrap |
 | [AutoARIMA](api/models.md#zukunft.models.AutoARIMA) | Local | Target and selected known columns | Native, bootstrap |
 | [AutoETS](api/models.md#zukunft.models.AutoETS) | Local | Target | Native, bootstrap |
 | [AutoTheta](api/models.md#zukunft.models.AutoTheta) | Local | Target | Native, bootstrap |
@@ -42,6 +47,34 @@ Statistical models fit each series separately. To use a regressor, declare it in
 | [GARCH](api/models.md#zukunft.models.GARCH) | Local | Target | Native, bootstrap |
 | [Constant](api/models.md#zukunft.models.Constant) | Local | Target | Native, bootstrap |
 
+## Multivariate statistical models
+
+Fit at least two series jointly. The series must have the same dates and cutoff.
+Each known regressor must have one numeric value per date, shared by every series.
+See [Forecast Australian tourism](../tutorials/hierarchies.ipynb).
+
+| Class | Family | Inputs | Intervals |
+| --- | --- | --- | --- |
+| [VAR](api/models.md#zukunft.models.VAR) | Multivariate | Aligned targets and shared known columns | Native, bootstrap |
+| [VECM](api/models.md#zukunft.models.VECM) | Multivariate | Aligned targets and shared known columns | Native, bootstrap |
+
+## Optional forecasting libraries
+
+Install the [matching extra](dependencies.md) and [compare the libraries on airline traffic](../tutorials/external.ipynb).
+Use complete, unflagged training histories. For each joint model, align all series
+and supply shared regressors as for VAR. These models accept new future inputs at
+the fitted cutoff. Fit again after changing the training observations or dates.
+
+| Class | Family | Inputs | Intervals |
+| --- | --- | --- | --- |
+| [SARIMAX](api/models.md#zukunft.models.SARIMAX) | statsmodels | Target and selected known columns | Native |
+| [ARDL](api/models.md#zukunft.models.ARDL) | statsmodels | Target and selected known columns | Native |
+| [STLForecast](api/models.md#zukunft.models.STLForecast) | statsmodels | Target and selected known columns | Native |
+| [UnobservedComponents](api/models.md#zukunft.models.UnobservedComponents) | statsmodels | Target and selected known columns | Native |
+| [VARMAX](api/models.md#zukunft.models.VARMAX) | statsmodels | Aligned targets and shared known columns | Native |
+| [DynamicFactor](api/models.md#zukunft.models.DynamicFactor) | statsmodels | Aligned targets and shared known columns | Native |
+| [Sktime](api/models.md#zukunft.models.Sktime) | sktime | Target or aligned targets, optional known columns | Native if supported by estimator |
+
 ## Tabular strategies
 
 A [tabular estimator](../tutorials/tabular.ipynb) trains across all series by default. Set `by` to fit one estimator per group. Quantile regression requires a supported estimator.
@@ -49,6 +82,7 @@ A [tabular estimator](../tutorials/tabular.ipynb) trains across all series by de
 | Class | Family | Inputs | Intervals |
 | --- | --- | --- | --- |
 | [Direct](api/models.md#zukunft.models.Direct) | Tabular | Static columns, known columns, and features. Target and observed values through lags | Quantile regression |
+| [DirRec](api/models.md#zukunft.models.DirRec) | Tabular | First-step features, static and known columns, and earlier predictions | Conformal only |
 | [MultiOutput](api/models.md#zukunft.models.MultiOutput) | Tabular | Static columns, known columns, and features. Target and observed values through lags | Conformal only |
 | [Recursive](api/models.md#zukunft.models.Recursive) | Tabular | Static columns, known columns, and features. Target and observed values through lags | Bootstrap |
 
@@ -62,10 +96,14 @@ Install the `torch` extra to [train a network](../tutorials/neural.ipynb). Multi
 | [NBEATS](api/models.md#zukunft.models.NBEATS) | Univariate | Target | Quantile and distribution losses |
 | [NBEATSx](api/models.md#zukunft.models.NBEATSx) | Univariate | Target, static, known, and observed | Quantile and distribution losses |
 | [NHITS](api/models.md#zukunft.models.NHITS) | Univariate | Target, static, known, and observed | Quantile and distribution losses |
+| [Linear](api/models.md#zukunft.models.Linear) | Univariate | Target | Quantile and distribution losses |
+| [DLinear](api/models.md#zukunft.models.DLinear) | Univariate | Target | Quantile and distribution losses |
+| [RBF](api/models.md#zukunft.models.RBF) | Univariate | Target | Quantile and distribution losses |
 | [NLinear](api/models.md#zukunft.models.NLinear) | Univariate | Target | Quantile and distribution losses |
 | [TiDE](api/models.md#zukunft.models.TiDE) | Univariate | Target, static, known, and observed | Quantile and distribution losses |
 | [DeepNPTS](api/models.md#zukunft.models.DeepNPTS) | Univariate | Target, static, known, and observed | Quantile and distribution losses |
 | [MLPMultivariate](api/models.md#zukunft.models.MLPMultivariate) | Multivariate | Target, static, known, and observed | Quantile and distribution losses |
+| [SCINet](api/models.md#zukunft.models.SCINet) | Multivariate | Target | Quantile and distribution losses |
 | [SOFTS](api/models.md#zukunft.models.SOFTS) | Multivariate | Target, static, known, and observed | Quantile and distribution losses |
 | [SOFTSSharp](api/models.md#zukunft.models.SOFTSSharp) | Multivariate | Target, static, known, and observed | Quantile and distribution losses |
 | [TimeMixer](api/models.md#zukunft.models.TimeMixer) | Multivariate | Target, static, known, and observed | Quantile and distribution losses |

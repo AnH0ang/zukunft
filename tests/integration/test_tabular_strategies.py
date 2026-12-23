@@ -9,7 +9,7 @@ from polars.testing import assert_frame_equal
 
 import zukunft as zk
 from zukunft import spaces
-from zukunft.models.tabular import Direct, MultiOutput, Recursive
+from zukunft.models.tabular import Direct, DirRec, MultiOutput, Recursive
 
 LAG = zk.lag("y", 1)
 PEAK = pl.col("event").max().alias("peak")
@@ -168,6 +168,164 @@ def test_direct_training_uses_last_step_in_each_block(panel, direct, step, lag):
     assert train.select("t", "y_lag1").rows() == expected * 2
 
 
+@pytest.fixture
+def offers(events):
+    t = pl.col("t")
+    frame = events.frame.with_columns(
+        # A missing input on an unrelated step must not discard a training row.
+        offer1=pl.when(t > 0).then(t + 10),
+        offer2=pl.when((t <= 5) | (t == 7)).then(t + 20).otherwise(float("nan")),
+    )
+    return events.replace(frame=frame, known=["offer1", "offer2", "event"]).as_of(5)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"horizon_features": {1: ["offer1"], 2: ["offer2"]}},
+        {"horizon_feature_templates": ["offer{h}"]},
+    ],
+)
+def test_direct_selects_known_columns_by_step(offers, options, tmp_path):
+    model = Direct(NextValue(), by="s", **options)
+    rows = model.training_frame(offers, step=2, h=3).collect()
+    assert rows.columns == ["s", "t", "offer2", "event", "y", "w", "_zk_weight"]
+    assert len(rows) == 12
+    fitted = zk.Forecaster({"direct": model}).fit(offers, h=3)
+    forecast = fitted.predict()
+    assert forecast["pred"].to_list() == [17, 28, 9] * 2
+    assert_frame_equal(forecast, fitted.predict(data=offers))
+    assert_frame_equal(forecast.filter(step=1), fitted.predict(h=1))
+    fitted.save(tmp_path)
+    restored = zk.load(tmp_path)
+    assert_frame_equal(forecast, restored.predict())
+    assert_frame_equal(fitted.insample(), restored.insample())
+
+
+def test_direct_sparse_horizon_features_with_quantiles(offers):
+    model = Direct(
+        histogram(),
+        steps=[1, 3],
+        features=[LAG],
+        horizon_features={1: ["offer1"], 2: ["offer2"]},
+        monotone={"offer1": 1},
+    )
+    fit = model.fit(offers, h=3, quantiles=[0.1, 0.9])
+    assert fit.models[1, ()].encoder.names == ("offer1", "event", "y_lag1")
+    assert fit.models[3, ()].encoder.names == ("event", "y_lag1")
+    forecast = fit.predict(offers, h=3, quantiles=[0.1, 0.9])
+    assert forecast["t"].to_list() == [6, 8, 6, 8]
+    assert np.isfinite(forecast.select("pred", "q0.1", "q0.9").to_numpy()).all()
+
+
+@pytest.mark.parametrize(
+    "options,error",
+    [
+        ({"horizon_features": ["event"]}, "map steps"),
+        ({"horizon_features": {0: ["event"]}}, "positive integers"),
+        ({"horizon_features": {1: "event"}}, "column names"),
+        ({"horizon_features": {1: ["event"]}, "horizon_feature_templates": ["a{h}"]}, "only one"),
+        ({"horizon_feature_templates": ["sale_{h}_{h}"]}, "exactly one"),
+        ({"horizon_feature_templates": ["a{h}"], "block": "all"}, "block=1"),
+        ({"horizon_features": {1: ["obs"]}}, "known input"),
+        ({"horizon_features": {1: ["event"]}, "exclude": ["event"]}, "known input"),
+        ({"horizon_features": {4: ["event"]}}, "exceed h"),
+        ({"horizon_features": {3: ["event"]}, "steps": [1, 2]}, "largest requested step"),
+        ({"horizon_feature_templates": ["unmatched_{h}"]}, "No known columns"),
+    ],
+)
+def test_invalid_horizon_features(events, direct, options, error):
+    with pytest.raises(ValueError, match=error):
+        direct.replace(**options).fit(events, h=3)
+
+
+def test_templates_reject_conflicting_matches(events, direct):
+    data = events.replace(frame=events.frame.with_columns(x12=pl.col("event")), known="x12")
+    with pytest.raises(ValueError, match="Conflicting"):
+        direct.replace(horizon_feature_templates=["x1{h}", "x{h}"]).fit(data, h=12)
+
+
+def test_horizon_features_require_available_inputs(events):
+    model = Direct(NextValue(), horizon_features={2: ["event"]})
+    with pytest.raises(ValueError, match="no inputs for step 1"):
+        model.fit(events, h=2)
+    with pytest.raises(ValueError, match="lead shorter"):
+        model.inputs(events.replace(lead={"event": 1}))
+
+
+class LastPlusWidth:
+    def fit(self, X, y, **kwargs):
+        self.inputs = X
+        self.labels = y
+        self.coef_ = np.arange(1, X.shape[1] + 1)
+
+    def predict(self, X):
+        return X[:, -1] + X.shape[1]
+
+
+def test_dirrec_trains_complete_windows_and_predicts_from_prior_steps(panel, tmp_path):
+    model = DirRec(LastPlusWidth(), features=[LAG], by="s")
+    trained = model.fit(panel, h=3)
+    for step in (1, 2, 3):
+        rows = model.training_frame(panel, step=step, h=3).collect().filter(s="a")
+        previous = [f"_zk_target_{i}" for i in range(1, step)]
+        estimator = trained.models[step, ("a",)].point
+        assert rows["t"].to_list() == list(range(1, 8))
+        assert rows["y"].to_list() == list(range(step, step + 7))
+        np.testing.assert_array_equal(rows.select("y_lag1", *previous).to_numpy(), estimator.inputs)
+        np.testing.assert_array_equal(rows["y"], estimator.labels)
+
+    fc = zk.Forecaster({"chain": model})
+    fitted = fc.fit(panel, h=3)
+    assert fitted.predict()["pred"].to_list() == [10, 12, 15] * 2
+    fitted.save(tmp_path)
+    restored = zk.load(tmp_path)
+    assert restored.predict(h=2)["pred"].to_list() == [10, 12] * 2
+    assert_frame_equal(restored.insample(), fitted.insample())
+    assert_frame_equal(restored.importance(), fitted.importance())
+    assert set(fitted.importance().filter(step=3)["feature"]) == {
+        "y_lag1",
+        "_zk_target_1",
+        "_zk_target_2",
+    }
+
+
+def test_dirrec_anchors_known_columns_at_first_step_and_ignores_future_targets(events):
+    model = DirRec(NextValue(), by="s", min_series=2)
+    fit = model.fit(events, h=3)
+    assert len(fit.models) == 3
+    # Step one reads event=6. Later known values vary but the inputs stay at the origin.
+    expected = fit.predict(events, h=3)
+    assert expected["pred"].to_list() == [7, 7, 7] * 2
+    changed = pl.when(pl.col("t") > 5).then(-100).otherwise("y")
+    updated = events.replace(frame=events.frame.with_columns(changed.alias("y")).reverse())
+    assert_frame_equal(model.fit(updated, h=3).predict(updated, h=3), expected)
+
+
+def test_dirrec_excludes_windows_containing_masked_targets(panel):
+    model = DirRec(NextValue(), features=[LAG])
+    fc = zk.Forecaster({"chain": model}, preprocessing=[zk.preprocessing.mask(5, 5)])
+    rows = fc.training_frame(panel, "chain", step=3).collect()
+    expected = [
+        (1, 0, 1, 2, 3),
+        (2, 1, 2, 3, 4),
+        (6, 5, 6, 7, 8),
+        (7, 6, 7, 8, 9),
+    ]
+    assert rows.select("t", "y_lag1", "_zk_target_1", "_zk_target_2", "y").rows() == expected * 2
+
+
+def test_dirrec_invalid_step_or_window(panel):
+    model = DirRec(NextValue(), features=[LAG])
+    with pytest.raises(ValueError, match="between 1 and h"):
+        model.training_frame(panel, step=3, h=2)
+    with pytest.raises(ValueError, match="No training rows"):
+        model.fit(panel, h=10)
+    collision = model.replace(features=[LAG.alias("_zk_target_1")])
+    with pytest.raises(ValueError, match="conflict"):
+        collision.fit(panel, h=2)
+
+
 def test_multioutput_limits_known_values_to_requested_horizon(events):
     model = MultiOutput(NextValue(), features=[PEAK], exclude=["event"])
     fitted = model.fit(events, h=3)
@@ -249,7 +407,7 @@ def test_invalid_direct_options(options, error):
         Direct(NextValue(), **options)
 
 
-@pytest.mark.parametrize("strategy", [Direct, Recursive, MultiOutput])
+@pytest.mark.parametrize("strategy", [Direct, DirRec, Recursive, MultiOutput])
 def test_tabular_strategies_require_a_regressor(strategy):
     with pytest.raises(TypeError, match="fit and predict"):
         strategy(object())
@@ -298,7 +456,7 @@ def test_direct_rejects_untrained_forecasts(panel, direct, h, quantiles, error):
         fitted.predict(panel.extend(h), h, quantiles)
 
 
-@pytest.mark.parametrize("strategy", [Recursive, MultiOutput])
+@pytest.mark.parametrize("strategy", [Recursive, MultiOutput, DirRec])
 def test_prediction_requires_fitted_groups(panel, strategy):
     fitted = strategy(NextValue(), features=[LAG], by="s").fit(panel, h=3)
     unseen = panel.replace(frame=panel.frame.with_columns(pl.col("s") + "_new"))
@@ -335,12 +493,13 @@ class Incomplete(NextValue):
     "model,error",
     [
         (MultiOutput(Scalar(), features=[LAG]), "predict 3 values"),
+        (DirRec(Incomplete(), features=[LAG]), "one prediction per series"),
         (
             Recursive(Incomplete(), features=[pl.col("t").alias("tick")]),
             "one prediction per series",
         ),
     ],
-    ids=["scalar-multi-output", "missing-series"],
+    ids=["scalar-multi-output", "incomplete-dirrec", "missing-series"],
 )
 def test_wrong_estimator_output_shape(panel, model, error):
     fitted = model.fit(panel, h=3)
@@ -455,6 +614,24 @@ def test_early_stopping_leaves_a_gap_before_validation(panel):
 
     assert estimator.training == {1, 2, 3, 4, 5}
     assert estimator.validation == {8, 9}
+
+
+def test_dirrec_holdout_reserves_the_complete_target_window(panel):
+    ensemble = pytest.importorskip("sklearn.ensemble")
+
+    class RecordRows(ensemble.HistGradientBoostingRegressor):
+        def fit(self, X, y, **kwargs):
+            self.training = set(y)
+            self.validation = set(kwargs["y_val"])
+
+    split = zk.splits.holdout(3, gap=1)
+    model = DirRec(RecordRows(), features=[LAG], early_stopping=split, refit_full=False)
+    fitted = model.fit(panel, h=3)
+    # Training windows end by t=5. The single validation window covers t=7..9.
+    for step in (1, 2, 3):
+        estimator = fitted.models[step, ()].point
+        assert estimator.training == {step, step + 1, step + 2}
+        assert estimator.validation == {step + 6}
 
 
 @pytest.fixture
