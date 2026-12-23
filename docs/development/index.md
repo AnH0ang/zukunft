@@ -24,9 +24,13 @@ The source checkout includes the full contributor instructions in
 Export public objects through `__all__` and give each a NumPy-style docstring.
 mkdocstrings renders the [API reference](../reference/api/index.md)
 from those exports. Update the relevant tutorial or how-to guide and link it
-from the [feature guide](../reference/index.md). Clear notebook outputs before
-committing. `just docs` runs the Python examples in `docs/technical` with pytest,
-then builds the site and executes the notebooks with Zensical.
+from the [feature guide](../reference/index.md).
+
+`just docs` tests the Python examples in `docs/technical` with pytest, then
+builds the site using the outputs saved in each notebook. To update those
+outputs, run `just docs-notebooks` for all notebooks or pass specific paths,
+for example `just docs-notebooks docs/tutorials/backtesting.ipynb`. Review
+and commit the updated `.ipynb` files with their outputs.
 
 ## Verification
 

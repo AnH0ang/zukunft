@@ -104,6 +104,12 @@ docs-test *args:
     uv run --no-sync pytest -q --codeblocks docs/technical "$@"
 
 [group("Docs")]
+[doc("Run all or selected documentation notebooks and save their outputs in place")]
+docs-notebooks *paths:
+    POLARS_MAX_THREADS=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 \
+    uv run --no-sync python scripts/run_notebooks.py "$@"
+
+[group("Docs")]
 [doc("Build the documentation")]
 docs-build:
     uv run --no-sync zensical build --clean --strict

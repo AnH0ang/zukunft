@@ -11,13 +11,25 @@ the compiled extension is missing. Tests use the installed build directly.
 
 Run `just fmt` to format code, `just check` to lint Python and `just typecheck`
 to check types. Run `just verify` for all static checks and `just test` for
-Rust and Python tests.
+Rust and Python tests. Run `just coverage` to see uncovered Python lines.
 
 Give each public object type annotations and a short NumPy-style docstring.
 Export it through `__all__` and link to a guide or tutorial. mkdocstrings uses
-these exports to build each module's API reference. Keep notebooks free of output.
-Run `just docs` to test the Python examples in `docs/technical`, execute
-notebooks and build the site. Run `just coverage` to see uncovered Python lines.
+these exports to build each module's API reference.
+
+## Documentation
+
+Run `just docs` to test the Python examples in `docs/technical` and build the
+site. Both `just docs-build` and `just docs-serve` render saved notebook outputs
+without running any cells.
+
+After `just sync`, run `just docs-notebooks docs/tutorials/backtesting.ipynb`
+to refresh one notebook or `just docs-notebooks` to refresh them all. The
+command saves each notebook in place after it finishes successfully. It
+prints standard error to the terminal so local paths and training logs stay
+out of the results. Review and commit the updated `.ipynb` files.
+
+## Pull request checks
 
 For pull requests to `main`, **Tests and quickstart** builds one Linux
 wheel with Python 3.13 and runs the Rust tests once. Python 3.13, 3.14 and
