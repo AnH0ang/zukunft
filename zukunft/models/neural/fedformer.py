@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class FEDformer(Neural):
-    """Fourier mode mixing with trend decomposition.
+    """Filter the residual of a moving average in the frequency domain.
+
+    This variant subtracts a five-step moving average and learns complex weights for
+    the lowest Fourier frequencies of the residual. An inverse transform returns the
+    filtered signal to the time domain. The forecast adds linear projections of the
+    trend and the filtered signal.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class FEDformer(Neural):
     -------
     FEDformer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Tian Zhou et al. (2022). "FEDformer: Frequency Enhanced Decomposed Transformer for
+    Long-term Series Forecasting"](https://arxiv.org/abs/2201.12740).
     """
 
     modes: int = 8

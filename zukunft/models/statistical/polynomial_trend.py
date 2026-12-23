@@ -11,8 +11,11 @@ from .base import BaseTrend
 class PolynomialTrend(BaseTrend):
     """Extrapolate a polynomial fitted to equally spaced observations.
 
-    The first observation has index zero. Native Gaussian prediction
-    intervals account for estimation of the regression coefficients.
+    Starting at index zero, the model fits powers of the time index and
+    any known regressors by least squares. It evaluates the polynomial at
+    each future index and adds the effect of the future regressors.
+    Native Gaussian prediction intervals account for estimation of the
+    regression coefficients.
 
     Parameters
     ----------
@@ -32,6 +35,11 @@ class PolynomialTrend(BaseTrend):
     -------
     PolynomialTrend
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [sktime developers. "PolynomialTrendForecaster" in the sktime
+    API](https://www.sktime.net/docs/api-reference/sktimeforecastingtrendpolynomialtrendforecaster/).
     """
 
     degree: int = field(default=1)

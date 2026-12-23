@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class DeepAR(Neural):
-    """Autoregressive recurrent decoder with a probabilistic head.
+    """Predict one conditional distribution at a time with an LSTM.
+
+    The LSTM learns to predict the next value from past targets and available
+    covariates. By default it estimates the location, scale and degrees of freedom of
+    a Student’s t distribution. For longer horizons it carries the recurrent state
+    forward and feeds back the predicted location at each step.
 
     Parameters
     ----------
@@ -41,6 +46,11 @@ class DeepAR(Neural):
     -------
     DeepAR
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [David Salinas et al. (2017). "DeepAR: Probabilistic Forecasting with Autoregressive
+    Recurrent Networks"](https://arxiv.org/abs/1704.04110).
     """
 
     loss: str = "student_t"

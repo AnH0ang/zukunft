@@ -38,6 +38,11 @@ def _same_values(full: pl.Series, tail: pl.Series) -> bool:
 class Recursive(Tabular):
     """Feed each prediction back into the feature plan for the next step.
 
+    The regressor learns to predict one step ahead from historical examples.
+    At each future date it makes a prediction, appends that value to the
+    target history and updates the lagged features. Reusing the same
+    regressor this way lets it forecast beyond the training horizon.
+
     Parameters
     ----------
     estimator
@@ -80,6 +85,12 @@ class Recursive(Tabular):
     -------
     Recursive
         Estimator strategy for a Forecaster.
+
+    References
+    ----------
+    [Souhaib Ben Taieb et al. (2012). "A review and comparison of strategies
+    for multi-step ahead time series forecasting based on the NN5 forecasting
+    competition"](https://doi.org/10.1016/j.eswa.2012.01.039).
     """
 
     lookback: int | str | None = None

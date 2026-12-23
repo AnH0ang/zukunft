@@ -12,7 +12,11 @@ from .parameters import Durations, period_size, positive_integer
 
 @frozen
 class WindowAverage(Statistical):
-    """Average the last window observations.
+    """Forecast the mean of the most recent observations.
+
+    The model gives equal weight to the last `window` observations and
+    discards older values. It computes the mean once at the forecast
+    cutoff and uses it for every future step.
 
     Parameters
     ----------
@@ -27,6 +31,11 @@ class WindowAverage(Statistical):
     -------
     WindowAverage
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Nixtla. "WindowAverage" in the StatsForecast
+    API](https://nixtlaverse.nixtla.io/statsforecast/src/core/models.html#windowaverage).
     """
 
     window: Length = field(default=1)

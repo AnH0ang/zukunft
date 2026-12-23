@@ -47,6 +47,11 @@ class _Decomposed:
 class STLForecast(Native):
     """Remove STL seasonality, forecast with ARIMA and restore the last seasonal cycle.
 
+    STL uses local regressions to separate the seasonal pattern from the
+    trend and remainder. A nonseasonal ARIMA model forecasts the sum of
+    the trend and remainder. The final estimated cycle repeats across the
+    horizon and shifts both the point forecasts and the requested quantiles.
+
     Parameters
     ----------
     season
@@ -66,6 +71,14 @@ class STLForecast(Native):
     -------
     STLForecast
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Robert B. Cleveland et al. (1990). "STL: A Seasonal-Trend Decomposition
+    Procedure Based on Loess"](https://yairmau.com/time-series/seasonality/cleveland-1990-STL.pdf).
+
+    [Rob J. Hyndman and George Athanasopoulos (2021). "Forecasting with
+    decomposition"](https://otexts.com/fpp3/forecasting-decomposition.html).
     """
 
     season: int = field(validator=integer(2))

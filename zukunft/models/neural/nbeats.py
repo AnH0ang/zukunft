@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class NBEATS(Neural):
-    """Residual stacks with learned backcast and forecast bases.
+    """Build a forecast by fitting successive blocks to the unexplained history.
+
+    Each block reconstructs part of the window (the backcast) and predicts a
+    contribution to the forecast. The next block sees the history left after
+    subtracting the backcast. Blocks cycle through identity, polynomial trend and
+    Fourier bases, and their forecasts add to the last observed value.
 
     Parameters
     ----------
@@ -43,6 +48,11 @@ class NBEATS(Neural):
     -------
     NBEATS
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Boris N. Oreshkin et al. (2019). "N-BEATS: Neural basis expansion analysis for
+    interpretable time series forecasting"](https://arxiv.org/abs/1905.10437).
     """
 
     covariates: ClassVar[bool] = False

@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class LSTM(Neural):
-    """Long short-term memory encoder.
+    """Encode the history with long short-term memory cells.
+
+    As the network reads the window, input and forget gates control which new values
+    to store and which past values to retain. An output gate controls how much of that
+    memory enters the hidden state. A linear layer predicts every forecast step from
+    the final hidden state.
 
     Parameters
     ----------
@@ -37,6 +42,11 @@ class LSTM(Neural):
     -------
     LSTM
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Sepp Hochreiter and Jürgen Schmidhuber (1997). "Long Short-Term
+    Memory"](https://doi.org/10.1162/neco.1997.9.8.1735).
     """
 
     def build_network(self, shape: NetworkShape) -> Network:

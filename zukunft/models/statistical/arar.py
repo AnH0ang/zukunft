@@ -40,6 +40,11 @@ class _ARARFit:
 class ARAR(WindowModel):
     """Shorten the series memory and select a four-lag autoregression.
 
+    ARAR filters out persistent dependence, then fits autoregressions to
+    the centered, filtered series. It keeps lag one and the three other lags
+    that together minimize the estimated innovation variance. Combining the
+    filters gives a recursion for forecasts on the original scale.
+
     Parameters
     ----------
     max_ar_depth
@@ -58,6 +63,10 @@ class ARAR(WindowModel):
     -------
     ARAR
         An immutable model specification with Gaussian forecast intervals.
+
+    References
+    ----------
+    [Peter J. Brockwell et al. (1991). "ARAR"](https://doi.org/10.1007/978-1-4612-3116-5_7).
     """
 
     max_ar_depth: int | None = None

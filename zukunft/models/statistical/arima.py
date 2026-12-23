@@ -9,7 +9,13 @@ from .base import BaseRegression
 
 @frozen
 class ARIMA(BaseRegression):
-    """Fit an ARIMA(p, d, q) model with optional seasonal terms and regressors.
+    """Fit an ARIMA model with fixed orders and optional seasonal terms and regressors.
+
+    ARIMA(p, d, q) differences the series `d` times, then predicts the next
+    value from `p` past values and `q` past forecast errors. Seasonal terms
+    apply the same operations at multiples of the seasonal period. With known
+    regressors, ARIMA models the regression errors. Forecasting reverses the
+    differencing and adds back the regression contribution.
 
     Parameters
     ----------
@@ -33,6 +39,14 @@ class ARIMA(BaseRegression):
     -------
     ARIMA
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [George E. P. Box et al. (2008). "Time Series Analysis: Forecasting and
+    Control"](https://doi.org/10.1002/9781118619193).
+
+    [Rob J. Hyndman and Yeasmin Khandakar (2008). "Automatic Time Series
+    Forecasting: The forecast Package for R"](https://www.jstatsoft.org/article/view/v027i03).
     """
 
     order: tuple[int, int, int] = field(default=(0, 0, 0), converter=tuple)

@@ -15,6 +15,11 @@ from .varmax import companion, covariance, covariance_start
 class DynamicFactor(StateSpace):
     """Estimate latent factors driving aligned targets by maximum likelihood.
 
+    Each series is a weighted sum of shared factors, known inputs and a
+    series-specific error. The factors follow a vector autoregression, and
+    each error can depend on its own past. A Kalman filter estimates these
+    hidden states from all series and projects them forward together.
+
     Parameters
     ----------
     k_factors
@@ -36,6 +41,12 @@ class DynamicFactor(StateSpace):
     -------
     DynamicFactor
         A joint model specification for a Forecaster.
+
+    References
+    ----------
+    [Mark W. Watson and Robert F. Engle (1983). "Alternative algorithms for
+    the estimation of dynamic factor, mimic and varying coefficient regression
+    models"](https://doi.org/10.1016/0304-4076(83)90066-0).
     """
 
     k_factors: int = field(default=1, validator=integer(1))

@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TimesNet(Neural):
-    """Two-dimensional convolutions over dominant temporal periods.
+    """Find recurring patterns with two-dimensional convolutions.
+
+    The model selects periods from peaks in the Fourier spectrum and arranges each
+    window in grids with one row per cycle. Convolutions capture variation within and
+    across cycles. A linear layer forecasts from the last input embedding plus
+    features weighted by spectral amplitude.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class TimesNet(Neural):
     -------
     TimesNet
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Haixu Wu et al. (2022). "TimesNet: Temporal 2D-Variation Modeling for General Time Series
+    Analysis"](https://arxiv.org/abs/2210.02186).
     """
 
     top_k: int = 3

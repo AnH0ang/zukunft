@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class RNN(Neural):
-    """Elman recurrent encoder.
+    """Encode a window with an Elman recurrent network.
+
+    The network reads the history in time order. At each step it combines the current
+    input and previous hidden state through a learned linear transformation and a
+    hyperbolic tangent. A linear layer maps the final hidden state to the full
+    forecast horizon.
 
     Parameters
     ----------
@@ -37,6 +42,11 @@ class RNN(Neural):
     -------
     RNN
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Jeffrey L. Elman (1990). "Finding Structure in
+    Time"](https://doi.org/10.1207/s15516709cog1402_1).
     """
 
     def build_network(self, shape: NetworkShape) -> Network:

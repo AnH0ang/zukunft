@@ -18,6 +18,11 @@ from .base import BaseNamedModel
 class Ensemble(BaseNamedModel[pl.DataFrame | None]):
     """Combine named members on their original target scale.
 
+    At each date, the ensemble takes the mean, median or trimmed mean
+    of the member forecasts. Alternatively, it uses backtest scores to
+    weight members by inverse error or select the best member for each
+    group. The same rule applies separately to each requested quantile.
+
     Parameters
     ----------
     members
@@ -37,6 +42,11 @@ class Ensemble(BaseNamedModel[pl.DataFrame | None]):
     -------
     Ensemble
         A combination on the original scale.
+
+    References
+    ----------
+    [J. M. Bates and C. W. J. Granger (1969). "The Combination of
+    Forecasts"](https://doi.org/10.1057/jors.1969.103).
     """
 
     method: str

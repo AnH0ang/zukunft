@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TSMixerx(Neural):
-    """Time and series mixing with exogenous inputs.
+    """Extend TSMixer with exogenous inputs.
+
+    A learned projection of past covariates adjusts each target window. Residual
+    blocks then alternate between mixing time steps within a series and mixing series
+    at each time step. The model adds a separate projection of future covariates to
+    the forecast.
 
     Parameters
     ----------
@@ -37,6 +42,11 @@ class TSMixerx(Neural):
     -------
     TSMixerx
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Si-An Chen et al. (2023). "TSMixer: An All-MLP Architecture for Time Series
+    Forecasting"](https://arxiv.org/abs/2303.06053).
     """
 
     multivariate: ClassVar[bool] = True

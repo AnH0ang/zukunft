@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class MLP(Neural):
-    """Feed-forward model over flattened windows.
+    """Forecast each series with a multilayer perceptron.
+
+    The network flattens the target history and past covariates into one vector, along
+    with static features and any known values through the forecast horizon. Dense
+    layers with ReLU activations process this vector and a linear layer predicts all
+    steps at once.
 
     Parameters
     ----------
@@ -41,6 +46,11 @@ class MLP(Neural):
     -------
     MLP
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [David E. Rumelhart et al. (1986). "Learning representations by back-propagating
+    errors"](https://www.nature.com/articles/323533a0).
     """
 
     _sample_windows = True

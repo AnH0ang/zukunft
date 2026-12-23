@@ -13,6 +13,10 @@ from .parameters import Durations, Lengths, normalize_lengths, period_size, reso
 class AutoRegressive(BaseRegression):
     """Fit an autoregression using all lags up to an order or explicit lag indices.
 
+    Least squares estimates an intercept and coefficients for the selected
+    target lags and any known regressors. Forecasts advance one step at a
+    time, using earlier predictions when a lag falls beyond the training data.
+
     Parameters
     ----------
     lags
@@ -28,6 +32,15 @@ class AutoRegressive(BaseRegression):
     -------
     AutoRegressive
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [G. U. Yule (1927). "On a Method of Investigating Periodicities in Disturbed
+    Series, with Special Reference to Wolfer's Sunspot
+    Numbers"](https://doi.org/10.1098/rsta.1927.0007).
+
+    [Rob J. Hyndman and George Athanasopoulos (2021). "Forecasting: Principles
+    and Practice", §9.3, Autoregressive models](https://otexts.com/fpp3/arima.html).
     """
 
     lags: Lengths = field(default=1, converter=normalize_lengths)

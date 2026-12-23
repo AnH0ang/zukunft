@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class SOFTSSharp(Neural):
-    """Core fusion with a sharpened stochastic pooling distribution.
+    """Give high-scoring series more weight when pooling SOFTS features.
+
+    For each feature, this variant doubles the scores before applying a
+    softmax across series. During training it samples one series per feature.
+    At prediction time it uses the corresponding weighted averages. A dense
+    network combines these shared features with the history of each series.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class SOFTSSharp(Neural):
     -------
     SOFTSSharp
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Lu Han et al. (2024). "SOFTS: Efficient Multivariate Time Series Forecasting with
+    Series-Core Fusion"](https://arxiv.org/abs/2404.14197).
     """
 
     multivariate: ClassVar[bool] = True

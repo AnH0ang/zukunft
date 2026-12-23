@@ -35,8 +35,11 @@ def _cointegration(y: np.ndarray, levels: np.ndarray, x: np.ndarray, rank: int) 
 class VECM(Multivariate):
     """Forecast cointegrated series with a vector error correction model.
 
-    Fit the long-run relations between levels and short-run responses to
-    changes jointly. Supply the original levels of all series.
+    Supply the original levels of all series. Reduced-rank regression
+    identifies long-run relationships between their levels. Deviations
+    from these relationships and recent changes across all series help
+    predict the next change in each series. The fitted system produces
+    forecasts in levels through an equivalent vector autoregression.
 
     Parameters
     ----------
@@ -58,6 +61,11 @@ class VECM(Multivariate):
     -------
     VECM
         A joint model specification for a Forecaster.
+
+    References
+    ----------
+    [Søren Johansen (1991). "Estimation and Hypothesis Testing of Cointegration
+    Vectors in Gaussian Vector Autoregressive Models"](https://doi.org/10.2307/2938278).
     """
 
     diff_lags: int = 1

@@ -13,8 +13,11 @@ from .base import Statistical
 class BATS(Statistical):
     """Fit exponential smoothing with a separate effect for each seasonal phase.
 
-    The model stores a full cycle of effects for every period. AIC selects
-    the optional components whose settings are left at ``None``.
+    BATS stores a full cycle of effects for each period. Each observation
+    updates the level, any trend and the current phase of each cycle.
+    Forecasts combine these components with any predictable ARMA error
+    and reverse the optional Box-Cox transformation. AIC selects the
+    optional components whose settings are left at ``None``.
 
     Parameters
     ----------
@@ -43,6 +46,11 @@ class BATS(Statistical):
     -------
     BATS
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Alysha M. De Livera et al. (2011). "Forecasting Time Series With Complex Seasonal
+    Patterns Using Exponential Smoothing"](https://doi.org/10.1198/jasa.2011.tm09771).
     """
 
     use_box_cox: bool | None = None

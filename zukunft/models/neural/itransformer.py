@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class iTransformer(Neural):
-    """Cross-channel attention with one token for each series.
+    """Use one token per series to learn relationships across series.
+
+    A linear layer embeds the entire history of each series into a single token.
+    Self-attention across these tokens lets each series draw on the histories of the
+    others. A shared output layer maps each updated token to its forecast.
 
     Parameters
     ----------
@@ -39,6 +43,11 @@ class iTransformer(Neural):
     -------
     iTransformer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Yong Liu et al. (2023). "iTransformer: Inverted Transformers Are Effective for Time
+    Series Forecasting"](https://arxiv.org/abs/2310.06625).
     """
 
     multivariate: ClassVar[bool] = True

@@ -129,6 +129,11 @@ class _Fit:
 class Prophet(WindowModel):
     """Fit a continuous segmented trend with sparse slope changes and Fourier terms.
 
+    Prophet fits the trend, seasonal cycles and known regressors together,
+    penalizing changes in slope at candidate changepoints. It extends the
+    final trend segment and evaluates the seasonal and regressor effects
+    at each future date. These effects can add to the trend or scale it.
+
     Parameters
     ----------
     growth
@@ -167,6 +172,11 @@ class Prophet(WindowModel):
     -------
     Prophet
         A local model specification with a Rust penalized regression solver.
+
+    References
+    ----------
+    [Sean J. Taylor and Benjamin Letham (2018).
+    "Forecasting at Scale"](https://doi.org/10.1080/00031305.2017.1380080).
     """
 
     growth: str = field(default="linear", validator=validators.in_(("linear", "flat", "logistic")))

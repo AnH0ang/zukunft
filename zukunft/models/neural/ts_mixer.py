@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TSMixer(Neural):
-    """Alternating temporal and cross-series mixing.
+    """Alternate between mixing time steps and mixing series.
+
+    Each block first uses a dense network to combine lags within each series, then
+    another to combine aligned series at each time step. Both networks add their
+    outputs to their inputs. A shared linear layer maps the resulting histories to the
+    forecast horizon.
 
     Parameters
     ----------
@@ -37,6 +42,11 @@ class TSMixer(Neural):
     -------
     TSMixer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Si-An Chen et al. (2023). "TSMixer: An All-MLP Architecture for Time Series
+    Forecasting"](https://arxiv.org/abs/2303.06053).
     """
 
     multivariate: ClassVar[bool] = True

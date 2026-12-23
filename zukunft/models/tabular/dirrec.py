@@ -61,6 +61,11 @@ class DirRec(HorizonWindow):
     -------
     DirRec
         Estimator strategy for a Forecaster.
+
+    References
+    ----------
+    [Antti Sorjamaa and Amaury Lendasse (2006). "Time Series Prediction using
+    DirRec Strategy"](https://www.esann.org/sites/default/files/proceedings/legacy/es2006-77.pdf).
     """
 
     _column_major = True

@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class BiTCN(Neural):
-    """Forward and backward temporal convolution stacks.
+    """Read the history in both directions with temporal convolutions.
+
+    In this variant, one stack of dilated convolutions processes the history in time
+    order and another processes the same window in reverse. Each layer adds a residual
+    update. A linear layer combines the final features from both directions to
+    forecast the full horizon.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class BiTCN(Neural):
     -------
     BiTCN
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Olivier Sprangers et al. (2021). "Parameter Efficient Deep Probabilistic
+    Forecasting"](https://arxiv.org/abs/2112.02905).
     """
 
     kernel_size: int = 3

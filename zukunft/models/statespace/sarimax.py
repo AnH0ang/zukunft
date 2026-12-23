@@ -84,10 +84,10 @@ def _initial(
 class SARIMAX(StateSpace):
     """Fit a seasonal ARIMA model with regression using the Kalman likelihood.
 
-    Regressors enter the observed series before differencing. Trend terms
-    enter the autoregressive equation for the differenced residual. The
-    state includes the integration steps so forecasts remain on the input
-    scale.
+    Regressors enter the observed series before differencing. The model
+    predicts the differenced residual from trend terms, earlier residuals
+    and past innovations at regular and seasonal lags. The Kalman filter
+    tracks the integration steps so forecasts remain on the input scale.
 
     Parameters
     ----------
@@ -113,6 +113,11 @@ class SARIMAX(StateSpace):
     -------
     SARIMAX
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Chad Fulton (2017). "Estimating time series models by state space methods
+    in Python: Statsmodels"](https://www.chadfulton.com/files/fulton_statsmodels_2017_v1.pdf).
     """
 
     order: tuple[int, int, int] = field(default=(1, 0, 0), converter=tuple, validator=orders(3))

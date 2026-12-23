@@ -18,7 +18,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class HINT(Neural):
-    """Mixture forecasting with optional linear hierarchical reconciliation.
+    """Forecast a hierarchy with a neural network and optional reconciliation.
+
+    By default a multilayer perceptron predicts the weights, means and scales of a
+    three-component Gaussian mixture for each series and step. If you supply a
+    reconciliation matrix, this implementation applies it across series to the decoded
+    forecasts, quantiles or draws at each step.
 
     Parameters
     ----------
@@ -43,6 +48,11 @@ class HINT(Neural):
     -------
     HINT
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Kin G. Olivares et al. (2023). "Hierarchically Coherent Multivariate Mixture
+    Networks"](https://arxiv.org/abs/2305.07089).
     """
 
     multivariate: ClassVar[bool] = True

@@ -33,7 +33,9 @@ def _criterion(ic: str, x: np.ndarray, y: np.ndarray) -> float:
 class VAR(Multivariate):
     """Forecast aligned series jointly with a vector autoregression.
 
-    Each equation uses lags of every target. Fit on stationary levels or
+    Least squares fits one equation per series using lags of every target
+    and any shared regressors. At each forecast step, the predictions for
+    all series become inputs for later steps. Fit on stationary levels or
     use a difference transform with bootstrap or conformal intervals.
 
     Parameters
@@ -56,6 +58,10 @@ class VAR(Multivariate):
     -------
     VAR
         A joint model specification for a Forecaster.
+
+    References
+    ----------
+    [Christopher A. Sims (1980). "Macroeconomics and Reality"](https://doi.org/10.2307/1912017).
     """
 
     lags: int = 1

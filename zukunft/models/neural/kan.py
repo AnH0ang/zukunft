@@ -16,7 +16,11 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class KAN(Neural):
-    """Learned univariate spline maps on network edges.
+    """Learn a separate nonlinear response to each lag with linear splines.
+
+    This single-layer variant evaluates triangular basis functions on a fixed grid for
+    each observation. It learns a weighted sum of those functions for each forecast
+    output and adds a linear projection of the inputs after a SiLU activation.
 
     Parameters
     ----------
@@ -39,6 +43,11 @@ class KAN(Neural):
     -------
     KAN
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ziming Liu et al. (2024). "KAN: Kolmogorov-Arnold
+    Networks"](https://arxiv.org/abs/2404.19756).
     """
 
     grid_size: int = 8

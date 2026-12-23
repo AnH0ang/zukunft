@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TCN(Neural):
-    """Dilated causal convolutions with residual connections.
+    """Forecast from a stack of dilated causal convolutions.
+
+    Each convolution uses only the current and earlier time steps and adds its output
+    to the input sequence. The spacing between filter taps doubles at each layer so
+    deeper layers can use more distant observations. A linear layer converts the final
+    time step’s features into a forecast.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class TCN(Neural):
     -------
     TCN
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Shaojie Bai et al. (2018). "An Empirical Evaluation of Generic Convolutional and
+    Recurrent Networks for Sequence Modeling"](https://arxiv.org/abs/1803.01271).
     """
 
     kernel_size: int = 3

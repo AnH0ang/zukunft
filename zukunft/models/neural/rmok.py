@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class RMoK(Neural):
-    """Routing between nonlinear basis experts for each series.
+    """Blend three nonlinear forecasts with weights learned from each window.
+
+    Three linear layers forecast each series using splines, Gaussian curves
+    and sine waves, respectively. A softmax assigns weights to their forecasts
+    based on the input window. This variant adds their weighted sum to a
+    baseline computed from the same window using a SiLU activation.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class RMoK(Neural):
     -------
     RMoK
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Xiao Han et al. (2024). "Are KANs Effective for Multivariate Time Series
+    Forecasting?"](https://arxiv.org/abs/2408.11306).
     """
 
     multivariate: ClassVar[bool] = True

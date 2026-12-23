@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class xLSTM(Neural):
-    """Stabilized exponential-gate recurrent memory.
+    """Encode a window with exponentially gated recurrent memory.
+
+    This version uses the scalar memory mechanism of xLSTM. Exponential input and
+    forget gates control how much each observation contributes, and a running
+    normalizer keeps the memory stable. A linear layer maps the final hidden state to
+    the forecast horizon.
 
     Parameters
     ----------
@@ -37,6 +42,11 @@ class xLSTM(Neural):
     -------
     xLSTM
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Maximilian Beck et al. (2024). "xLSTM: Extended Long Short-Term
+    Memory"](https://arxiv.org/abs/2405.04517).
     """
 
     def build_network(self, shape: NetworkShape) -> Network:

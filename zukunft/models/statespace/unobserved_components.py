@@ -51,11 +51,12 @@ _ALIASES = {
 class UnobservedComponents(StateSpace):
     """Estimate a structural time series by Gaussian maximum likelihood.
 
-    Combine a trend with optional seasonal, cyclical, and autoregressive
-    components. The trend, seasonal pattern and cycle have diffuse initial
-    states. The autoregression starts from its stationary distribution.
-    A fixed intercept or slope with no stochastic component includes
-    observation noise.
+    A Kalman filter estimates the trend and any seasonal, cyclical or
+    autoregressive components from the observations. The model projects
+    each component forward and sums them with any known regressor effects.
+    The trend, seasonal pattern and cycle have diffuse initial states, while
+    the autoregression starts from its stationary distribution. A fixed
+    intercept or slope with no stochastic component includes observation noise.
 
     Parameters
     ----------
@@ -84,6 +85,11 @@ class UnobservedComponents(StateSpace):
     -------
     UnobservedComponents
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Andrew C. Harvey (1989). "Forecasting, Structural Time Series Models
+    and the Kalman Filter"](https://doi.org/10.1017/CBO9781107049994).
     """
 
     level: str = field(default="local level", validator=validators.in_((*_TRENDS, *_ALIASES)))

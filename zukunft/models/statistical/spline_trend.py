@@ -12,6 +12,9 @@ from .parameters import positive_integer
 class SplineTrend(BaseTrend):
     """Extrapolate a least-squares B-spline trend with uniform knots.
 
+    The model fits a weighted sum of overlapping piecewise polynomials
+    along with any known regressors. Beyond the last knot, it can hold
+    the trend fixed, extend its tangent or continue the final polynomial.
     Native Gaussian prediction intervals account for estimation of the
     regression coefficients.
 
@@ -36,6 +39,11 @@ class SplineTrend(BaseTrend):
     -------
     SplineTrend
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Carl de Boor (1972). "On calculating with
+    B-splines"](https://doi.org/10.1016/0021-9045(72)90080-9).
     """
 
     n_knots: int = field(default=5)

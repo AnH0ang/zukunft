@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class NBEATSx(Neural):
-    """Residual basis expansion with exogenous inputs.
+    """Extend N-BEATS residual blocks with exogenous inputs.
+
+    This version adds a learned projection of past covariates to the target history.
+    Each block removes its reconstruction from the remaining history and adds its
+    forecast to a running total. A separate projection of future covariates adjusts
+    the total at each forecast step.
 
     Parameters
     ----------
@@ -39,6 +44,11 @@ class NBEATSx(Neural):
     -------
     NBEATSx
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Kin G. Olivares et al. (2021). "Neural basis expansion analysis with exogenous variables:
+    Forecasting electricity prices with NBEATSx"](https://arxiv.org/abs/2104.05522).
     """
 
     n_blocks: int = 3

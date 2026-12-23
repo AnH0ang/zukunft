@@ -14,7 +14,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TimeLLM(Neural):
-    """Reprogram temporal patches into a frozen language model.
+    """Map time series patches into a frozen language model’s embedding space.
+
+    This adaptation projects non-overlapping patches of the history into weighted
+    combinations of a subset of the model’s token embeddings. The frozen language
+    model processes those embeddings in order. A trainable linear layer maps the last
+    hidden state to the forecast horizon.
 
     Parameters
     ----------
@@ -41,6 +46,11 @@ class TimeLLM(Neural):
     -------
     TimeLLM
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Ming Jin et al. (2023). "Time-LLM: Time Series Forecasting by Reprogramming Large
+    Language Models"](https://arxiv.org/abs/2310.01728).
     """
 
     checkpoint: str = "openai-community/gpt2"

@@ -60,6 +60,10 @@ class _Fit:
 class CurveFit(WindowModel):
     """Fit a user-supplied curve to each series with SciPy nonlinear least squares.
 
+    The model converts timestamps to numbers and estimates the curve
+    parameters that minimize the sum of squared residuals. It evaluates
+    the fitted function at future timestamps on the same time scale.
+
     Parameters
     ----------
     function
@@ -81,6 +85,11 @@ class CurveFit(WindowModel):
     -------
     CurveFit
         A local point forecaster.
+
+    References
+    ----------
+    [SciPy developers. "scipy.optimize.curve_fit" API
+    reference](https://docs.scipy.org/doc/scipy/reference/generated/scipy.optimize.curve_fit.html).
     """
 
     function: Curve = field(validator=validators.is_callable())

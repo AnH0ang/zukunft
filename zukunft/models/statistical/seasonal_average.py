@@ -11,7 +11,9 @@ from .base import Statistical
 class SeasonalAverage(Statistical):
     """Forecast each seasonal position with its historical mean.
 
-    All observations contribute, including those in a partial cycle.
+    The model groups observations by their position in the cycle, including
+    any partial cycle, and repeats the sequence of means. For monthly data
+    with a yearly cycle, every January forecast is the mean of all past Januaries.
     Native intervals pool the residual variance across seasonal positions
     and account for the number of observations in each mean.
 
@@ -26,6 +28,11 @@ class SeasonalAverage(Statistical):
     -------
     SeasonalAverage
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [sktime developers. "NaiveForecaster", seasonal mean
+    strategy](https://www.sktime.net/docs/api-reference/sktimeforecastingnaivenaiveforecaster/).
     """
 
     _supports_batch = True

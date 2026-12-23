@@ -18,6 +18,10 @@ if TYPE_CHECKING:
 class TimeMixer(Neural):
     """Mix trend and seasonal signals at multiple temporal resolutions.
 
+    This variant averages each series over progressively wider intervals. At each
+    resolution a linear layer forecasts the moving average and a nonlinear network
+    forecasts the residual. The model sums their contributions across resolutions.
+
     Parameters
     ----------
     context
@@ -39,6 +43,11 @@ class TimeMixer(Neural):
     -------
     TimeMixer
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Shiyu Wang et al. (2024). "TimeMixer: Decomposable Multiscale Mixing for Time Series
+    Forecasting"](https://arxiv.org/abs/2405.14616).
     """
 
     multivariate: ClassVar[bool] = True

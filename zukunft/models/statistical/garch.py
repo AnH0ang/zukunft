@@ -11,6 +11,11 @@ from .arch import ARCH
 class GARCH(ARCH):
     """Model conditional variance with lagged squared innovations and variances.
 
+    GARCH adds weighted past variances to the ARCH recursion for squared
+    shocks. This lets a period of high volatility affect forecasts even
+    after the original shock leaves the lag window. The model estimates
+    the weights by maximizing the conditional Gaussian likelihood.
+
     Point forecasts are a simulated path, with an independent random stream
     restarted at seed 1 for each series. Following StatsForecast, each shock
     uses the conditional standard deviation and the native Gaussian interval
@@ -31,6 +36,11 @@ class GARCH(ARCH):
     -------
     GARCH
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Tim Bollerslev (1986). "Generalized autoregressive conditional
+    heteroskedasticity"](https://doi.org/10.1016/0304-4076(86)90063-1).
     """
 
     q: int = field(default=1)

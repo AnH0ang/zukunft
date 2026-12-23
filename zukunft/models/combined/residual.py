@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 class Residual(BaseNestedModel):
     """Model the one-step errors left by the base model.
 
+    A second model learns to predict the difference between each observation
+    and the base model's one-step prediction. Its forecast is added to the
+    base forecast at each horizon step. This generalizes Zhang's hybrid
+    approach by letting you choose both models.
+
     Parameters
     ----------
     base
@@ -35,6 +40,11 @@ class Residual(BaseNestedModel):
     -------
     Residual
         Additive forecast of level and corrections.
+
+    References
+    ----------
+    [G. Peter Zhang (2003). "Time series forecasting using a hybrid ARIMA
+    and neural network model"](https://doi.org/10.1016/S0925-2312(01)00702-0).
     """
 
     base: Trainable

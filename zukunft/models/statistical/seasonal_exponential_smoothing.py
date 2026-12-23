@@ -11,6 +11,11 @@ from .simple_exponential_smoothing import SimpleExponentialSmoothing
 class SeasonalExponentialSmoothing(SimpleExponentialSmoothing):
     """Fit a separate exponential smoother for each seasonal position.
 
+    The model works with complete cycles ending at the forecast cutoff.
+    It groups values one season apart and updates a level for each group
+    in time order. It estimates a separate smoothing weight per group
+    unless you supply `alpha`. The final levels repeat in seasonal order.
+
     Parameters
     ----------
     alpha
@@ -24,6 +29,11 @@ class SeasonalExponentialSmoothing(SimpleExponentialSmoothing):
     -------
     SeasonalExponentialSmoothing
         An immutable model specification for a Forecaster.
+
+    References
+    ----------
+    [Nixtla. "SeasonalExponentialSmoothing" in the StatsForecast
+    API](https://nixtlaverse.nixtla.io/statsforecast/src/core/models.html#seasonalexponentialsmoothing).
     """
 
     _supports_batch = True

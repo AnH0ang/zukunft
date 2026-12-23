@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class StemGNN(Neural):
-    """Graph spectral and temporal Fourier filtering.
+    """Filter variation across series and over time using a learned graph.
+
+    This variant removes a moving average from each series and learns links between
+    series from their embeddings. It filters the residuals in the graph Laplacian’s
+    eigenbasis and then in the temporal Fourier domain. The model transforms the
+    results back and adds their forecast to a separate trend forecast.
 
     Parameters
     ----------
@@ -37,6 +42,11 @@ class StemGNN(Neural):
     -------
     StemGNN
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Defu Cao et al. (2021). "Spectral Temporal Graph Neural Network for Multivariate
+    Time-series Forecasting"](https://arxiv.org/abs/2103.07719).
     """
 
     multivariate: ClassVar[bool] = True

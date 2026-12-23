@@ -63,6 +63,12 @@ def _match_templates(
 class Direct(Tabular):
     """Fit one independent regressor per horizon step or block.
 
+    Each regressor learns to predict its target directly from the history
+    available at the forecast origin and any known inputs. All steps can
+    be predicted independently because none uses an earlier forecast as
+    an input. Steps in a block share a regressor and use the lag limits
+    of the last step in that block.
+
     Parameters
     ----------
     estimator
@@ -112,6 +118,12 @@ class Direct(Tabular):
     -------
     Direct
         Estimator strategy for a Forecaster.
+
+    References
+    ----------
+    [Souhaib Ben Taieb et al. (2012). "A review and comparison of strategies
+    for multi-step ahead time series forecasting based on the NN5 forecasting
+    competition"](https://doi.org/10.1016/j.eswa.2012.01.039).
     """
 
     block: int | str = 1

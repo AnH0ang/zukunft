@@ -16,7 +16,12 @@ if TYPE_CHECKING:
 
 @frozen(kw_only=True)
 class TiDE(Neural):
-    """Residual dense encoder with a temporal decoder.
+    """Combine a linear forecast with a correction from a dense temporal decoder.
+
+    Residual layers encode the target history, static features and projected
+    covariates into one vector per window. A shared decoder combines each step’s
+    representation with its known future inputs. The model adds the resulting
+    corrections to a linear forecast of the target history.
 
     Parameters
     ----------
@@ -51,6 +56,11 @@ class TiDE(Neural):
     -------
     TiDE
         Network specification for a Forecaster.
+
+    References
+    ----------
+    [Abhimanyu Das et al. (2023). "Long-term Forecasting with TiDE: Time-series Dense
+    Encoder"](https://arxiv.org/abs/2304.08424).
     """
 
     decoder_size: int = field(default=32, validator=validators.ge(1))
