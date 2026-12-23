@@ -3145,6 +3145,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/03/bd/f7e92f928be51649fb5ab5b230a5a1ff86c43402836b8989d16c6491fe75/polars-2.2.0-py3-none-any.whl", hash = "sha256:892770de126ceb0233e7dee9084c69bd49dd3c8939f90c4a53eb7b5dc735d60f", size = 1031193, upload-time = "2026-11-24T18:15:56.74Z" },
 ]
 
+[package.optional-dependencies]
+cloudpickle = [
+    { name = "cloudpickle" },
+]
+
 [[package]]
 name = "polars-runtime-32"
 version = "2.2.0"
@@ -5249,7 +5254,7 @@ dependencies = [
     { name = "attrs" },
     { name = "cattrs" },
     { name = "numpy" },
-    { name = "polars" },
+    { name = "polars", extra = ["cloudpickle"] },
     { name = "scipy" },
 ]
 
@@ -5349,7 +5354,7 @@ requires-dist = [
     { name = "lightning", marker = "extra == 'torch'", specifier = ">=2.5" },
     { name = "numpy", specifier = ">=2.1.0" },
     { name = "optuna", marker = "extra == 'tune'", specifier = ">=4" },
-    { name = "polars", specifier = ">=2.2" },
+    { name = "polars", extras = ["cloudpickle"], specifier = ">=2.2" },
     { name = "scikit-learn", marker = "extra == 'gbm'", specifier = ">=1.6" },
     { name = "scikit-learn", marker = "extra == 'timesfm'", specifier = ">=1.6" },
     { name = "scipy", specifier = ">=1.14.1" },

@@ -10,7 +10,14 @@ license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
 requires-python = ">=3.13"
-dependencies = ["polars>=2.2", "numpy>=2.1.0", "scipy>=1.14.1", "attrs>=25.4", "cattrs>=25.3"]
+# Feature validation serializes Polars expressions, including Python callbacks.
+dependencies = [
+  "polars[cloudpickle]>=2.2",
+  "numpy>=2.1.0",
+  "scipy>=1.14.1",
+  "attrs>=25.4",
+  "cattrs>=25.3",
+]
 authors = [{ name = "An Hoang", email = "anhoang31415@gmail.com" }]
 classifiers = [
   "Intended Audience :: Developers",
