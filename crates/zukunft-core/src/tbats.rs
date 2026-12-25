@@ -135,8 +135,14 @@ struct System {
 }
 
 fn stable(matrix: Matrix<f64>, limit: f64) -> bool {
-    Schur::try_new(matrix, f64::EPSILON, 500)
-        .is_some_and(|s| s.complex_eigenvalues().iter().all(|v| v.norm() < limit))
+    // Platform hypot implementations can round a root just inside the
+    // stability boundary up to the limit and change the simplex search.
+    let limit_squared = limit * limit;
+    Schur::try_new(matrix, f64::EPSILON, 500).is_some_and(|s| {
+        s.complex_eigenvalues()
+            .iter()
+            .all(|v| v.norm_sqr() < limit_squared)
+    })
 }
 
 pub(super) fn stationary(coefs: &[f64], sign: f64) -> bool {
