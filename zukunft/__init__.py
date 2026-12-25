@@ -34,7 +34,7 @@ from .uncertainty import interval
 try:
     __version__ = version("zukunft")
 except PackageNotFoundError:
-    __version__ = "0.2.0"
+    __version__ = "0.2.1"
 
 __all__ = [
     "Batch",

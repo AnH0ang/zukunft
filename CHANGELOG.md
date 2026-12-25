@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - Added seasonal averages and pooled seasonal intervals, polynomial and
   spline trends, VAR and VECM. Holt and Holt-Winters support multiplicative
@@ -17,6 +17,13 @@
   support Gaussian, block bootstrap and PERMBU sample paths.
 - Preserved nanosecond precision in common forecast cutoffs.
 - Excluded masked and censored observations from historical hierarchy shares.
+- Reworked the forecasting guides around real datasets, added a tutorial
+  on three VN1 competition ensembles and documented the methods behind
+  each forecasting model.
+
+**Upgrading from 0.2.0.** Loading a saved model still requires the exact
+zukunft and Polars versions used to save it. If you saved a model with
+0.2.0, refit and save it again after upgrading.
 
 ## 0.2.0
 
