@@ -94,9 +94,18 @@ def empirical_risk(
 
     from scipy.optimize import Bounds, minimize
 
-    # Fit deviations from the chosen prior. Rescale each predictor to unit
-    # norm, adjusting the penalty to keep it in the original coefficient units.
     target = actual - matrix @ fitted[leaves] if bottom_up else actual
+    predictors = values
+    if np.all(fitted == fitted[:, :1]):
+        # Constant predictors are collinear. Any adjustment can be made with
+        # the smallest L1 penalty using only those of largest absolute value.
+        magnitude = np.abs(fitted[:, 0])
+        keep = magnitude == magnitude.max()
+        fitted = fitted[keep]
+        predictors = values[keep]
+
+    # Rescale each predictor to unit norm, keeping the penalty in the
+    # original coefficient units.
     scales = np.linalg.norm(fitted, axis=1)
     scales[scales == 0] = 1
     design = fitted / scales[:, None]
@@ -113,9 +122,16 @@ def empirical_risk(
         loss = 0.5 * (error**2).sum() + ((positive + negative) * penalty).sum()
         return float(loss), np.stack((penalty + gradient, penalty - gradient)).ravel()
 
+    if len(fitted) == 1:
+        # With one unit-norm predictor, start at each leaf's least-squares
+        # fit so the solver only needs to account for the penalty and totals.
+        coefficients = target[leaves] @ design.T
+        initial = np.stack((coefficients.clip(min=0), (-coefficients).clip(min=0)))
+    else:
+        initial = np.zeros(shape)
     solution = minimize(
         objective,
-        np.zeros(shape).ravel(),
+        initial.ravel(),
         method="L-BFGS-B",
         bounds=Bounds(0, np.inf),
         jac=True,
@@ -127,5 +143,5 @@ def empirical_risk(
             raise ValueError(message)
         warnings.warn(f"{message}. Using the last iterate.", RuntimeWarning, stacklevel=2)
     positive, negative = solution.x.reshape(shape)
-    adjustment = ((positive - negative) / scales) @ values
+    adjustment = ((positive - negative) / scales) @ predictors
     return adjustment + values[leaves] if bottom_up else adjustment

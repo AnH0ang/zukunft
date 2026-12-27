@@ -94,10 +94,14 @@ def test_fixed_gaussian_systems(model, params, loglik, mean, variance):
         ),
     ],
 )
-def test_estimated_seasonality(model, mean, lower):
+@pytest.mark.parametrize("rounded", [False, True], ids=["original", "rounded"])
+def test_estimated_seasonality(model, mean, lower, rounded):
     t = np.arange(92)
     noise = np.random.default_rng(42).normal(size=len(t))
     y = 3 + 0.3 * t + 5 * np.sin(t * np.pi / 2) + noise
+    if rounded:
+        # Roundoff in the input should not change the fitted cycle.
+        y = y.round(13)
     frame = pl.DataFrame({"id": 0, "t": t, "y": y})
     panel = zk.Panel(frame, keys="id", time="t", target="y", freq="1i")
     fc = zk.Forecaster({"m": model})

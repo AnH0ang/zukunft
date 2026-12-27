@@ -355,6 +355,29 @@ def test_erm_uses_forecast_dates_independently_of_sample_count(by_store, method)
         assert_frame_equal(result.filter(sample=sample).drop("sample"), point)
 
 
+@pytest.mark.parametrize("method", ["erm_reg", "erm_reg_bu"])
+def test_regularized_erm_with_constant_fits(method):
+    # Each node has the same fitted value on both validation dates.
+    history = [[-8, 7, 10], [17, 24, 28], [16, 21, 20], [2, 17, 20]]
+    frame = pl.DataFrame(
+        {
+            "store": ["A", "A", "B", "B"],
+            "category": ["x", "y"] * 2,
+            "t": [[0, 1, 2]] * 4,
+            "y": history,
+        }
+    ).explode("t", "y")
+    panel = zk.Panel(frame, keys=LEAVES, time="t", target="y", freq="1i").aggregate(STORES)
+    stage = zk.adjustments.reconcile(STORES, method, lambda_reg=0.01)
+    fc = zk.Forecaster({"mean": zk.models.HistoricAverage()}, adjustments=[stage])
+
+    result = fc.forecast(panel, 2).filter(level="store/category").sort(*LEAVES, "t")
+
+    # scikit-learn 1.7.2 Lasso on the last two dates, with either prior.
+    expected = [8.49982759, 25.99982759, 20.49982759, 18.49982759]
+    np.testing.assert_allclose(result["pred"], np.repeat(expected, 2), rtol=1e-7)
+
+
 def test_regularized_erm_preserves_a_perfect_bottom_up_forecast():
     frame = pl.DataFrame({"id": [1] * 3 + [2] * 3, "t": [0, 1, 2] * 2, "y": [1] * 3 + [4] * 3})
     hier = zk.Hierarchy([], ["id"])

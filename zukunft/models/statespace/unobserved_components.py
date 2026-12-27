@@ -139,17 +139,31 @@ class UnobservedComponents(StateSpace):
             deterministic = np.column_stack((deterministic, effects[:, 1:] - effects[:, :1]))
         design = np.column_stack((x, deterministic))
         coefficients: np.ndarray = np.linalg.lstsq(design, y, rcond=None)[0]
-        errors: np.ndarray = y - design @ coefficients
+        errors = y - design @ coefficients
         scale = max(float(np.sqrt(np.mean(errors**2))), 1e-5)
         if trend.level or trend.slope:
             scale = min(scale, max(float(np.std(np.diff(errors))), 1e-5))
+        ar = np.empty(0)
+        ar_scale = scale
+        if order:
+            lags = np.lib.stride_tricks.sliding_window_view(errors, order + 1)
+            ar_coefficients, residuals, _, _ = np.linalg.lstsq(
+                lags[:, :-1][:, ::-1], lags[:, -1], rcond=None
+            )
+            ar = unconstrained(ar_coefficients)
+            # Use the innovation scale after accounting for persistence.
+            # Short regressions and white noise starts retain the original scale.
+            if residuals.size and ar.any():
+                ar_scale = max(float(np.sqrt(residuals[0] / len(lags))), 1e-5)
         states = self._disturbances()
         irregular = trend.irregular or not states
         initial: list[float] = [scale] if irregular else []
         for state in states:
             # Start with small changes to the slope and seasonal pattern
             # when the level itself supplies the observation-to-observation noise.
-            if state == self._diffuse or (not irregular and state == states[0]):
+            if state == self._diffuse:
+                initial.append(ar_scale)
+            elif not irregular and state == states[0]:
                 initial.append(scale)
             elif not irregular or (state == 1 and trend.slope):
                 initial.append(0.1 * scale)
@@ -160,10 +174,7 @@ class UnobservedComponents(StateSpace):
             power = np.abs(np.fft.rfft(errors))
             peak = int(np.argmax(power[1 : (n + 1) // 2])) + 1
             initial.append(float(logit(2 * peak / n)))
-        if order:
-            lags = np.lib.stride_tricks.sliding_window_view(errors, order + 1)
-            ar: np.ndarray = np.linalg.lstsq(lags[:, :-1][:, ::-1], lags[:, -1], rcond=None)[0]
-            initial.extend(unconstrained(ar))
+        initial.extend(ar)
         initial.extend(coefficients[: x.shape[1]])
         return self.optimize(np.asarray(initial), window)
 
