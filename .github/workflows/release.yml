@@ -1,113 +1,45 @@
-name: Wheels and release
+# PyPI trusts this filename and the pypi environment. Renaming either breaks publishing.
+name: Release
 
 on:
-  workflow_dispatch:
-    inputs:
-      target:
-        description: Release destination
-        type: choice
-        options: [dry-run, testpypi, pypi]
-        default: dry-run
+  push:
+    branches: [main]
 
 permissions: {}
 
 jobs:
-  version:
+  # Keep the release pull request up to date. After it merges, tag the merge
+  # commit and draft the GitHub release.
+  release-please:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency: release-please
     permissions:
-      contents: read
+      contents: write
+      issues: write
+      pull-requests: write
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      release_created: ${{ steps.release.outputs.release_created }}
+      sha: ${{ steps.release.outputs.sha }}
+      tag: ${{ steps.release.outputs.tag_name }}
+      version: ${{ steps.release.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-      - name: Read the workspace version
-        id: version
-        env:
-          TARGET: ${{ inputs.target }}
-        run: |
-          version=$(yq -er '.workspace.package.version' Cargo.toml)
-          if [[ "$TARGET" == pypi ]]; then
-            if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-              echo "::error::Publish to PyPI from main"
-              exit 1
-            fi
-            if git show-ref --verify --quiet "refs/tags/v$version"; then
-              echo "::error::Tag v$version already exists"
-              exit 1
-            fi
-          fi
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: googleapis/release-please-action@v5
+        id: release
 
-  wheels:
-    needs: version
+  build:
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, target: x86_64, linux: auto }
-          - { os: ubuntu-24.04-arm, target: aarch64, linux: auto }
-          - { os: ubuntu-latest, target: x86_64, linux: musllinux_1_2 }
-          - { os: ubuntu-24.04-arm, target: aarch64, linux: musllinux_1_2 }
-          - { os: windows-latest, target: x64 }
-          - { os: macos-latest, target: aarch64 }
-          - { os: macos-15-intel, target: x86_64 }
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.13"
-      - uses: PyO3/maturin-action@v1
-        with:
-          maturin-version: "1.16.0"
-          target: ${{ matrix.target }}
-          manylinux: ${{ matrix.linux || 'auto' }}
-          args: --release --locked --out dist
-      - name: Verify the stable ABI wheel
-        shell: bash
-        env:
-          VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          wheels=(dist/*.whl)
-          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" && "${wheels[0]}" == "dist/zukunft-$VERSION-cp313-abi3-"*.whl ]]
-      - uses: actions/upload-artifact@v7
-        with:
-          name: wheels-${{ strategy.job-index }}
-          path: dist/*.whl
-          if-no-files-found: error
-
-  sdist:
-    needs: version
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - uses: PyO3/maturin-action@v1
-        with:
-          maturin-version: "1.16.0"
-          command: sdist
-          args: --out dist
-      - uses: actions/upload-artifact@v7
-        with:
-          name: sdist
-          path: dist/zukunft-${{ needs.version.outputs.version }}.tar.gz
-          if-no-files-found: error
+    uses: ./.github/workflows/wheels.yml
+    with:
+      ref: ${{ needs.release-please.outputs.sha }}
 
   publish:
-    needs: [wheels, sdist]
-    if: inputs.target == 'testpypi' || inputs.target == 'pypi'
+    needs: [release-please, build]
     runs-on: ubuntu-latest
-    environment: ${{ inputs.target }}
+    environment: pypi
     permissions:
       id-token: write
     steps:
@@ -115,24 +47,33 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      - name: Check that all seven wheels and the source distribution are present
+      - name: Check that all seven wheels and the source distribution match the release
+        env:
+          VERSION: ${{ needs.release-please.outputs.version }}
         run: |
-          wheels=(dist/*.whl)
-          sources=(dist/*.tar.gz)
-          [[ ${#wheels[@]} == 7 && ${#sources[@]} == 1 && -f "${sources[0]}" ]]
+          files=(dist/*)
+          wheels=(dist/zukunft-"$VERSION"-cp313-abi3-*.whl)
+          [[ ${#files[@]} == 8 && ${#wheels[@]} == 7 && -f "dist/zukunft-$VERSION.tar.gz" ]]
       - uses: pypa/gh-action-pypi-publish@v1.14.3
-        if: inputs.target == 'testpypi'
         with:
-          repository-url: https://test.pypi.org/legacy/
-      - uses: pypa/gh-action-pypi-publish@v1.14.3
-        if: inputs.target == 'pypi'
+          # Let a rerun finish an upload that stopped partway.
+          skip-existing: true
 
-  release:
-    needs: [version, publish]
-    if: inputs.target == 'pypi'
+  github-release:
+    needs: [release-please, publish]
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-      pull-requests: read
-    uses: ./.github/workflows/release-drafter.yml
-    with:
-      tag: v${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Attach distributions and publish the draft
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          gh release upload "$TAG" dist/* --clobber
+          gh release edit "$TAG" --draft=false

@@ -1,0 +1,74 @@
+name: Wheels
+
+on:
+  # Run this on any branch to build the distributions without publishing them.
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  wheels:
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, target: x86_64, linux: auto }
+          - { os: ubuntu-24.04-arm, target: aarch64, linux: auto }
+          - { os: ubuntu-latest, target: x86_64, linux: musllinux_1_2 }
+          - { os: ubuntu-24.04-arm, target: aarch64, linux: musllinux_1_2 }
+          - { os: windows-latest, target: x64 }
+          - { os: macos-latest, target: aarch64 }
+          - { os: macos-15-intel, target: x86_64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: "1.16.0"
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.linux || 'auto' }}
+          args: --release --locked --out dist
+      - name: Verify the stable ABI wheel
+        shell: bash
+        run: |
+          wheels=(dist/*.whl)
+          [[ ${#wheels[@]} == 1 && -f "${wheels[0]}" && "${wheels[0]}" == dist/zukunft-*-cp313-abi3-*.whl ]]
+      - uses: actions/upload-artifact@v7
+        with:
+          name: wheels-${{ strategy.job-index }}
+          path: dist/*.whl
+          if-no-files-found: error
+
+  sdist:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - uses: PyO3/maturin-action@v1
+        with:
+          maturin-version: "1.16.0"
+          command: sdist
+          args: --out dist
+      - uses: actions/upload-artifact@v7
+        with:
+          name: sdist
+          path: dist/zukunft-*.tar.gz
+          if-no-files-found: error

@@ -128,43 +128,68 @@ and loading a fitted forecaster.
   [benchmark guide](tests/benchmarks/README.md) covers the release build,
   adding cases and comparing commits in CodSpeed.
 
-## Release verification
+## Releases
 
-**Release Drafter** refreshes a draft on each push to `main`. Run it manually
-on `main` to pick up later edits to PR titles or labels. Use titles such as
-`fix(plots): align forecast intervals` or `feat(models)!: remove an adapter`.
-The [release rules](.github/release-drafter.yml) also recognize labels such as
-`bug`, `enhancement` and `breaking`. Use `skip changelog` or `release` to
-exclude a PR. Direct commits are included.
+[release-please](https://github.com/googleapis/release-please) handles version
+bumps, `CHANGELOG.md`, tags and GitHub releases. On each push to `main`, the
+**Release** workflow opens or updates a release pull request. Merge that pull
+request to publish the version it proposes.
 
-The initial draft is called `vNext` and covers changes since the source
-snapshot tagged `v0.1.0`. After the first stable GitHub release, breaking
-changes suggest a minor bump and other changes suggest a patch. Review
-the draft and start a release branch from `main`. With a clean working tree,
-run `just bump minor` (or `patch` or `major`). This updates the version in
-`pyproject.toml`, the Cargo workspace, the Python fallback and `Cargo.lock`.
-Record the highlights in `CHANGELOG.md` and label the PR `release`.
+### Commit messages
 
-Use `just release-check` with the development, documentation and model
-dependencies installed. The Python release threshold is 100% across the
-core and extras. When optional runtimes require separate environments,
-pass their coverage data files to `just release-check`. The recipe combines
-their measurements with the main test run before checking the threshold.
+release-please reads the commits on `main` and ignores any that don't follow
+[Conventional Commits](https://www.conventionalcommits.org/). When you squash
+a pull request, check that the commit title has a type, such as
+`fix(plots): align forecast intervals`.
 
-Before the first release, confirm that GitHub Pages uses the Actions
-deployment source and that PyPI trusts the
-`AnH0ang/zukunft` repository, `release.yml` workflow and `pypi` environment.
-Register a pending publisher in the PyPI account if needed.
+| Commit | Changelog | Version before 1.0 |
+| --- | --- | --- |
+| `feat!:`, `fix!:` or a `BREAKING CHANGE:` footer | Listed as breaking | Minor |
+| `feat`, `perf`, `fix`, `revert`, `refactor`, `docs` | Listed | Patch |
+| `build`, `chore`, `ci`, `test` | Hidden | No release on their own |
 
-Merge the version bump after the PR checks pass. Merging updates the draft.
-To publish, open **Actions → Wheels and release → Run workflow** on `main`.
+Don't edit the version or add changelog entries by hand. To reword an entry
+or split a pull request into several entries, add this block to the description of
+the merged pull request. The next push to `main` picks it up.
 
-1. Select `dry-run` (the default) to build the source distribution and seven
-   wheels. Optionally select `testpypi` to upload the builds to TestPyPI.
-2. Verify that CI and the dry run passed on the current `main` commit.
-3. Run the workflow again with `pypi`. It reads the version from the root
-   `Cargo.toml`, builds and publishes the distributions, then publishes the
-   GitHub release with those files and creates the `v` tag at the built commit.
+```text
+BEGIN_COMMIT_OVERRIDE
+feat(models): add VAR and VECM
 
-The workflow regenerates release notes at publication. Edits made directly
-to the draft will be overwritten.
+fix: preserve nanosecond precision in forecast cutoffs
+END_COMMIT_OVERRIDE
+```
+
+To choose the version yourself, merge a commit with a `Release-As: 1.0.0`
+footer. The settings are in
+[`release-please-config.json`](release-please-config.json).
+
+### Publish a release
+
+1. On the release pull request, select **Approve workflows to run**. GitHub
+   holds these checks because a workflow opened the pull request.
+2. To test the distributions, run **Actions → Wheels → Run workflow** on the
+   release branch. It builds the source distribution and seven wheels without
+   publishing them.
+3. Run `just release-check` with the development, documentation and model
+   dependencies installed. The Python release threshold is 100% across the
+   core and extras. When optional runtimes require separate environments,
+   pass their coverage data files to `just release-check`. The recipe combines
+   their measurements with the main test run before checking the threshold.
+4. Merge the pull request.
+
+The merge creates the `v` tag and a draft GitHub release, builds the
+distributions from the tagged commit and uploads them to PyPI. The GitHub
+release goes public with the same files once the upload succeeds.
+
+If a job fails, select **Re-run failed jobs** on that run. Don't re-run all
+jobs, because release-please won't report the same release twice. If the
+code needs a fix, merge the fix and release the next patch version.
+
+### Repository settings
+
+- Under **Settings → Actions → General**, turn on **Allow GitHub Actions to
+  create and approve pull requests**.
+- PyPI must trust the `AnH0ang/zukunft` repository, the `release.yml` workflow
+  and the `pypi` environment.
+- GitHub Pages must use the Actions deployment source.
