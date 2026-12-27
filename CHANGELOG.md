@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.2.2](https://github.com/AnH0ang/zukunft/compare/v0.2.1...v0.2.2) (2026-12-27)
+
+
+### Bug fixes
+
+* stabilize numerical forecasts and restore reference CI ([#67](https://github.com/AnH0ang/zukunft/issues/67)) ([318c8a0](https://github.com/AnH0ang/zukunft/commit/318c8a07b9a38f0d85b402d732d4c89d11ddde13))
+
 ## [0.2.1](https://github.com/AnH0ang/zukunft/compare/v0.2.0...v0.2.1) (2026-12-27)
 
 
