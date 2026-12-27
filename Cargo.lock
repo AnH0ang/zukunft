@@ -2745,7 +2745,7 @@ dependencies = [
 
 [[package]]
 name = "zukunft-core"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "anofox-forecast",
  "bincode 1.3.3",
@@ -2763,7 +2763,7 @@ dependencies = [
 
 [[package]]
 name = "zukunft-plugin"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "polars",
  "pyo3",
