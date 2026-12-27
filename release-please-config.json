@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "draft": true,
+      "force-tag-creation": true,
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "Cargo.toml",
+          "jsonpath": "$.workspace.package.version"
+        },
+        {
+          "type": "toml",
+          "path": "Cargo.lock",
+          "jsonpath": "$.package[?(@.name.value == 'zukunft-core' || @.name.value == 'zukunft-plugin')].version"
+        },
+        {
+          "type": "generic",
+          "path": "zukunft/__init__.py"
+        }
+      ],
+      "changelog-sections": [
+        { "type": "feat", "section": "Enhancements" },
+        { "type": "perf", "section": "Performance improvements" },
+        { "type": "fix", "section": "Bug fixes" },
+        { "type": "revert", "section": "Reverts" },
+        { "type": "refactor", "section": "Refactors" },
+        { "type": "docs", "section": "Documentation" },
+        { "type": "build", "section": "Internal", "hidden": true },
+        { "type": "chore", "section": "Internal", "hidden": true },
+        { "type": "ci", "section": "Internal", "hidden": true },
+        { "type": "test", "section": "Internal", "hidden": true }
+      ]
+    }
+  }
+}

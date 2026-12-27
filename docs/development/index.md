@@ -63,8 +63,9 @@ The **Documentation** workflow runs three offline AirPassengers notebooks,
 builds the site, and checks internal links. Successful builds on `main`
 and version tags deploy to GitHub Pages.
 
-The **Wheels and release** workflow builds a source distribution and
-wheels for Linux, macOS, and Windows. The default manual run builds
-the distributions without publishing them. See the
-[release checklist](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md#release-verification)
+The **Release** workflow maintains a release pull request with
+[release-please](https://github.com/googleapis/release-please). Merging it
+publishes a source distribution and wheels for Linux, macOS, and Windows
+to PyPI. To build them without publishing, run the **Wheels** workflow. See
+[Releases](https://github.com/AnH0ang/zukunft/blob/main/CONTRIBUTING.md#releases)
 before you publish a package.
