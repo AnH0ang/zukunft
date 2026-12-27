@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.2.1](https://github.com/AnH0ang/zukunft/compare/v0.2.0...v0.2.1) (2026-12-27)
+
+
+### Enhancements
+
+* expand forecasting models, diagnostics and reconciliation ([#63](https://github.com/AnH0ang/zukunft/issues/63)) ([5a68906](https://github.com/AnH0ang/zukunft/commit/5a6890602aa217c06c195506c38220edaed45e0a))
+
+
+### Documentation
+
+* Add author ([2635cce](https://github.com/AnH0ang/zukunft/commit/2635ccedd2f178d5fe77ab68ef4188b9371ef6a7))
+* add README highlights and runnable forecasting examples ([#54](https://github.com/AnH0ang/zukunft/issues/54)) ([4f7705b](https://github.com/AnH0ang/zukunft/commit/4f7705bfd64a2f0fa75432267466049d502f01b0))
+* explain all public forecasting models and cite their methods ([#65](https://github.com/AnH0ang/zukunft/issues/65)) ([b28d2ac](https://github.com/AnH0ang/zukunft/commit/b28d2ac8b2b499c6bcffa41c5b31c629e4af1f88))
+* format README examples with Ruff ([#56](https://github.com/AnH0ang/zukunft/issues/56)) ([93d7868](https://github.com/AnH0ang/zukunft/commit/93d7868e95006c31ef1484acfede5bcc187cd31c))
+* replace the forecasting guides from [#57](https://github.com/AnH0ang/zukunft/issues/57) with [#58](https://github.com/AnH0ang/zukunft/issues/58) ([#64](https://github.com/AnH0ang/zukunft/issues/64)) ([8b26304](https://github.com/AnH0ang/zukunft/commit/8b2630484302ae6ffd24d156da5d268411f3a70d))
+* reproduce the top three VN1 forecasting ensembles ([#50](https://github.com/AnH0ang/zukunft/issues/50)) ([2012ad9](https://github.com/AnH0ang/zukunft/commit/2012ad938fc2f11e6093edd8b20bcd38d4bc1e8b))
+* rewrite forecasting guides around real datasets ([#57](https://github.com/AnH0ang/zukunft/issues/57)) ([ca2a2a7](https://github.com/AnH0ang/zukunft/commit/ca2a2a74c09ee9c11350581e2b4de78ca0961315))
+* run notebooks manually and publish saved outputs ([#52](https://github.com/AnH0ang/zukunft/issues/52)) ([60d58da](https://github.com/AnH0ang/zukunft/commit/60d58dadb3c5ff9556a97075a26280202d9afa7f))
+
 ## 0.2.0
 
 - **Breaking change.** Forecasting types now use attrs. The shared `Spec`
